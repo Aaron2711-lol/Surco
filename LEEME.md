@@ -29,6 +29,16 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 - **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; al cerrarla, Surco se cierra. Si no, abre en tu navegador y se cierra con Ctrl+C en la terminal.
 - **Teclas multimedia.** Funcionan las teclas de reproducir, pausar, siguiente y anterior, y los controles de tu escritorio.
 
+## Letras
+
+El botón **Letra** de la barra de reproducción (y del disco abierto) muestra la letra de la pista que suena. Si la letra está sincronizada, la línea actual se resalta y el panel la sigue; haz clic en cualquier línea para saltar a ese momento. Con la rueda o el teclado puedes recorrerla libremente: el panel vuelve a seguir la canción a los pocos segundos.
+
+Surco busca la letra en este orden:
+
+1. Un archivo `.lrc` o `.txt` con el mismo nombre que la pista, en su misma carpeta (`03 - Canción.lrc` junto a `03 - Canción.flac`).
+2. La letra incrustada en las etiquetas: ID3 `SYLT` (sincronizada) y `USLT` en MP3, `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus, y `©lyr` en M4A. Si una letra incrustada viene en formato LRC, también se sincroniza.
+3. **LRCLIB**, solo si activas el interruptor «Buscar letras en LRCLIB» al pie del panel. Viene apagado: sin él, Surco nunca se conecta a internet. Cuando está encendido, envía artista, título, disco y duración a [lrclib.net](https://lrclib.net) únicamente para las pistas que no traen letra propia, y guarda la respuesta en `letras/` dentro de la carpeta de datos de Surco (nunca junto a tu música). Si LRCLIB no tiene la letra, vuelve a preguntar después de una semana.
+
 ## Opciones
 
 | Opción | Qué hace |
@@ -40,7 +50,7 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 
 ## Dónde guarda sus datos
 
-- Linux: `~/.local/share/surco/` (base de datos, caché de ALAC y la ventana)
+- Linux: `~/.local/share/surco/` (base de datos, caché de ALAC, letras de LRCLIB y la ventana)
 - Windows: `%APPDATA%\Surco\`
 
 Borrar esa carpeta reinicia Surco por completo; tu música no se toca.

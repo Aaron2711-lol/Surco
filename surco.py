@@ -12,7 +12,9 @@ import struct, subprocess, sys, threading, time, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlparse
+from urllib.request import Request, urlopen
 
 APP_DIR = Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
@@ -44,6 +46,7 @@ def data_dir():
 DATA = data_dir()
 CONFIG = DATA / "config.json"
 CACHE = DATA / "cache"
+LYRICS_CACHE = DATA / "letras"
 
 
 # ---------------------------------------------------------------- etiquetas
@@ -107,6 +110,8 @@ def vorbis(b, o, p=0, want_pic=False):
         k = k.upper()
         if k in VKEYS:
             set_tag(o, VKEYS[k], v)
+        elif k in ("LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"):
+            set_lyrics(o, v, "vorbis")
         elif k == "METADATA_BLOCK_PICTURE":
             try:
                 raw = base64.b64decode(v)
@@ -132,6 +137,48 @@ def dec_enc(e, b):
     if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return b.decode("utf-16", "replace")
     return b.decode("utf-16-le", "replace")
+
+
+def set_lyrics(o, text, src):
+    text = (text or "").replace("\0", "").strip()
+    if text and not o.get("_lyrics"):
+        o["_lyrics"], o["_lyrsrc"] = text, src
+
+
+def id3_str(d, i, e):
+    """Lee una cadena terminada en nulo desde d[i]; devuelve (texto, posición siguiente)."""
+    if e in (0, 3):
+        j = d.find(b"\0", i)
+        j = len(d) if j < 0 else j
+        return dec_enc(e, d[i:j]), j + 1
+    j = i
+    while j + 1 < len(d) and not (d[j] == 0 and d[j + 1] == 0):
+        j += 2
+    return dec_enc(e, d[i:j]), j + 2
+
+
+def id3_sylt(d):
+    """SYLT: texto sincronizado. Solo entiende marcas en milisegundos (formato 2)."""
+    e, fmt = d[0], d[4]
+    if fmt != 2:
+        return []
+    _, i = id3_str(d, 6, e)
+    out = []
+    while i < len(d):
+        txt, i = id3_str(d, i, e)
+        if i + 4 > len(d):
+            break
+        ms = struct.unpack_from(">I", d, i)[0]; i += 4
+        out.append((ms / 1000, txt))
+    if any(x.startswith(("\n", "\r")) for _, x in out):  # sílabas: une hasta el siguiente salto
+        lines = []
+        for ts, x in out:
+            if x.startswith(("\n", "\r")) or not lines:
+                lines.append([ts, x.lstrip("\r\n")])
+            else:
+                lines[-1][1] += x
+        out = [tuple(l) for l in lines]
+    return [{"t": round(ts, 3), "line": x.strip()} for ts, x in out]
 
 
 ID3K = {"TIT2": "title", "TT2": "title", "TPE1": "artist", "TP1": "artist", "TPE2": "albumartist", "TP2": "albumartist",
@@ -167,6 +214,17 @@ def id3(f, o):
         d = t[st:p]
         if fid in ID3K:
             set_tag(o, ID3K[fid], dec_enc(d[0], d[1:]))
+        elif fid in ("USLT", "ULT") and len(d) > 4:
+            try:
+                _, i = id3_str(d, 4, d[0])
+                set_lyrics(o, dec_enc(d[0], d[i:]), "uslt")
+            except Exception:
+                pass
+        elif fid in ("SYLT", "SLT") and len(d) > 6 and not o.get("_sylt"):
+            try:
+                o["_sylt"] = [x for x in id3_sylt(d) if x["line"] or x["t"]]
+            except Exception:
+                pass
         elif fid in ("APIC", "PIC"):
             e, i = d[0], 1
             if fid == "APIC":
@@ -352,6 +410,8 @@ def p_mp4(f, o, size):
             set_tag(o, m[t], b[s:d[1]].decode("utf-8", "replace"))
         elif t in ("trkn", "disk"):
             set_tag(o, "track" if t == "trkn" else "disc", str(struct.unpack_from(">H", b, s + 2)[0]))
+        elif t == "\xa9lyr":
+            set_lyrics(o, b[s:d[1]].decode("utf-8", "replace"), "mp4")
         elif t == "gnre":
             g = struct.unpack_from(">H", b, s)[0]
             set_tag(o, "genre", GENRES[g - 1] if 0 < g <= len(GENRES) else "")
@@ -640,6 +700,7 @@ def build_library():
             out = []
             for t in T:
                 pk = (artist + "|" + title + "|" + t["title"]).lower()
+                t.update(pk=pk, altitle=title, alartist=artist)
                 tracks[t["id"]] = t
                 kbps = 0
                 if t["duration"] and t["codec"] not in LOSSLESS:
@@ -653,6 +714,135 @@ def build_library():
         LIB.update(version=STATE["version"], covers=covers, tracks=tracks,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
+
+
+# ---------------------------------------------------------------- letras
+LRC_TS = re.compile(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")
+LRC_WORD = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
+LRC_META = re.compile(r"^\[[a-zA-Z#]+:[^\]]*\]$")
+
+
+def parse_lrc(text):
+    """Devuelve (sincronizada, simple). Entiende varias marcas por línea, [offset:] y marcas por palabra."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\ufeff")
+    off = 0.0
+    m = re.search(r"^\s*\[offset:\s*([+-]?\d+)\s*\]", text, re.I | re.M)
+    if m:
+        off = int(m.group(1)) / 1000
+    synced = []
+    for raw in text.split("\n"):
+        line, ts = raw.strip(), []
+        while True:
+            m = LRC_TS.match(line)
+            if not m:
+                break
+            ts.append(int(m.group(1)) * 60 + float(m.group(2).replace(":", ".")))
+            line = line[m.end():].lstrip()
+        if ts:
+            line = LRC_WORD.sub("", line).strip()
+            synced += [{"t": round(max(0.0, x - off), 3), "line": line} for x in ts]
+    if len(synced) < 2:
+        return [], text.strip()
+    synced.sort(key=lambda x: x["t"])
+    while synced and not synced[-1]["line"]:
+        synced.pop()
+    return synced, "\n".join(x["line"] for x in synced)
+
+
+def lyrics_pack(text, src):
+    synced, plain = parse_lrc(text)
+    return {"synced": synced, "plain": plain, "source": src} if plain else None
+
+
+def read_text(p, limit=1 << 20):
+    with open(p, "rb") as f:
+        b = f.read(limit)
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16", "replace")
+    try:
+        return b.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return b.decode("cp1252", "replace")
+
+
+def sidecar(path):
+    """Busca Pista.lrc / Pista.txt junto a la pista (sin importar mayúsculas en la extensión)."""
+    folder, base = os.path.split(path)
+    stem = os.path.splitext(base)[0]
+    try:
+        names = {n.lower(): n for n in os.listdir(folder)}
+    except OSError:
+        return None
+    for ext in ("lrc", "txt"):
+        n = names.get((stem + "." + ext).lower())
+        if n:
+            try:
+                r = lyrics_pack(read_text(os.path.join(folder, n)), ext)
+            except OSError:
+                r = None
+            if r:
+                return r
+    return None
+
+
+def lrclib(t):
+    """Consulta LRCLIB y guarda la respuesta en la carpeta de datos (nunca junto a la música)."""
+    artist = t.get("artist") or (t.get("alartist") if t.get("alartist") not in ("Varios artistas", "Artista desconocido") else "")
+    if not artist or not t.get("title"):
+        return None, ""
+    LYRICS_CACHE.mkdir(parents=True, exist_ok=True)
+    cf = LYRICS_CACHE / (hashlib.sha1(t["pk"].encode("utf-8", "surrogatepass")).hexdigest()[:20] + ".json")
+    try:
+        c = json.loads(cf.read_text("utf-8"))
+        if c.get("data") or time.time() - c.get("ts", 0) < 7 * 86400:  # un "no hay" se vuelve a preguntar en una semana
+            return c.get("data"), ""
+    except Exception:
+        pass
+    q = {"artist_name": artist, "track_name": t["title"], "album_name": t.get("altitle") or ""}
+    if t.get("duration"):
+        q["duration"] = round(t["duration"])
+    req = Request("https://lrclib.net/api/get?" + urlencode(q), headers={"User-Agent": "Surco/1.0"})
+    try:
+        with urlopen(req, timeout=8) as r:
+            j = json.loads(r.read().decode("utf-8"))
+    except HTTPError as e:
+        if e.code != 404:
+            return None, "LRCLIB no respondió bien (error %d)." % e.code
+        j = None
+    except Exception:
+        return None, "No pude conectar con LRCLIB."
+    data = None
+    if j:
+        data = lyrics_pack(j.get("syncedLyrics") or "", "lrclib") or lyrics_pack(j.get("plainLyrics") or "", "lrclib")
+        if not data and j.get("instrumental"):
+            data = {"synced": [], "plain": "", "source": "lrclib", "instrumental": True}
+    tmp = cf.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), "utf-8")
+    tmp.replace(cf)
+    return data, ""
+
+
+def find_lyrics(t):
+    empty = {"synced": [], "plain": "", "source": None}
+    if not os.path.isfile(t["path"]):
+        return empty
+    r = sidecar(t["path"])
+    if r:
+        return r
+    o = read_tags(t["path"], os.path.getsize(t["path"]))
+    if o.get("_sylt") and len(o["_sylt"]) > 1:
+        return {"synced": o["_sylt"], "plain": "\n".join(x["line"] for x in o["_sylt"]), "source": "sylt"}
+    if o.get("_lyrics"):
+        r = lyrics_pack(o["_lyrics"], o["_lyrsrc"])
+        if r:
+            return r
+    if load_config().get("lrclib"):
+        r, note = lrclib(t)
+        if r:
+            return r
+        if note:
+            return {**empty, "note": note}
+    return empty
 
 
 # ---------------------------------------------------------------- utilidades del sistema
@@ -730,7 +920,8 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/ping":
                 return self.send_json({"app": "surco"})
             if path == "/api/status":
-                return self.send_json({**STATE, "dirs": load_config().get("dirs", []), "ffmpeg": has_ffmpeg()})
+                cfg = load_config()
+                return self.send_json({**STATE, "dirs": cfg.get("dirs", []), "ffmpeg": has_ffmpeg(), "lrclib": bool(cfg.get("lrclib"))})
             if path == "/api/library":
                 lib = build_library()
                 self.send_response(200)
@@ -739,6 +930,9 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return self.wfile.write(lib["json"])
+            if path.startswith("/api/lyrics/"):
+                t = build_library()["tracks"].get(path[12:])
+                return self.send_json(find_lyrics(t)) if t else self.send_json({"error": "No encontré esa pista."}, 404)
             if path.startswith("/cover/"):
                 return self.cover(path[7:])
             if path.startswith("/audio/"):
@@ -779,6 +973,12 @@ class H(BaseHTTPRequestHandler):
                 with LIBLOCK:
                     LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
             return self.send_json({"ok": True})
+        if path == "/api/settings":
+            cfg = load_config()
+            if "lrclib" in data:
+                cfg["lrclib"] = bool(data["lrclib"])
+            save_config(cfg)
+            return self.send_json({"lrclib": bool(cfg.get("lrclib"))})
         if path == "/api/colors":
             rows = [(str(k)[:12], str(v)[:7]) for k, v in (data.get("colors") or {}).items()
                     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))]
