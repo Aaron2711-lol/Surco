@@ -8,12 +8,12 @@ ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
 import argparse, base64, hashlib, json, mimetypes, os, platform, re, shutil, sqlite3
-import struct, subprocess, sys, threading, time, webbrowser
+import struct, subprocess, sys, threading, time, unicodedata, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 APP_DIR = Path(__file__).resolve().parent
@@ -47,6 +47,7 @@ DATA = data_dir()
 CONFIG = DATA / "config.json"
 CACHE = DATA / "cache"
 LYRICS_CACHE = DATA / "letras"
+LISTS_DIR = DATA / "listas"
 
 
 # ---------------------------------------------------------------- etiquetas
@@ -512,6 +513,9 @@ CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, path TEXT UNIQUE, mtime R
 CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL);
 CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT);
 CREATE TABLE IF NOT EXISTS images(dir TEXT PRIMARY KEY, path TEXT);
+CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL);
+CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_key TEXT NOT NULL,
+ PRIMARY KEY(playlist_id, pos));
 """
 DBLOCK = threading.Lock()
 
@@ -630,7 +634,7 @@ def flush(batch):
 
 
 # ---------------------------------------------------------------- biblioteca
-LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}}
+LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}, "bypk": {}}
 LIBLOCK = threading.Lock()
 
 
@@ -711,7 +715,10 @@ def build_library():
             albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
                            "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
         payload = {"version": STATE["version"], "albums": albums}
-        LIB.update(version=STATE["version"], covers=covers, tracks=tracks,
+        bypk = {}
+        for t in tracks.values():
+            bypk.setdefault(t["pk"], t["id"])
+        LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
 
@@ -845,6 +852,175 @@ def find_lyrics(t):
     return empty
 
 
+# ---------------------------------------------------------------- listas de reproducción
+# Las pistas se guardan por su clave estable (artista|álbum|título, la misma de las reproducciones),
+# así que una lista sobrevive a un reescaneo o a mover los archivos.
+class Bad(Exception):
+    pass
+
+
+def pl_name(v):
+    v = re.sub(r"\s+", " ", str(v or "")).strip()[:120]
+    return v or "Lista sin nombre"
+
+
+def pl_keys(v):
+    if not isinstance(v, list):
+        raise Bad("Faltan las pistas.")
+    return [str(k)[:600] for k in v[:5000] if isinstance(k, str) and k.strip()]
+
+
+def pl_get(pid):
+    r = CON.execute("SELECT id,name,created FROM playlists WHERE id=?", (pid,)).fetchone()
+    if not r:
+        raise Bad("Esa lista ya no existe.")
+    items = [x[0] for x in CON.execute("SELECT track_key FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+    return {"id": r["id"], "name": r["name"], "created": r["created"], "items": items}
+
+
+def pl_save(pid, keys):
+    CON.execute("DELETE FROM playlist_items WHERE playlist_id=?", (pid,))
+    CON.executemany("INSERT INTO playlist_items VALUES(?,?,?)", [(pid, i, k) for i, k in enumerate(keys)])
+
+
+def pl_all():
+    with DBLOCK:
+        return [pl_get(r[0]) for r in CON.execute("SELECT id FROM playlists ORDER BY created, id").fetchall()]
+
+
+def pl_create(name, keys):
+    with DBLOCK:
+        pid = CON.execute("INSERT INTO playlists(name,created) VALUES(?,?)", (pl_name(name), time.time())).lastrowid
+        pl_save(pid, list(dict.fromkeys(keys)))
+        CON.commit()
+        return pl_get(pid)
+
+
+def pl_action(pid, act, data):
+    if act == "export":  # fuera de DBLOCK: build_library() también lo toma
+        with DBLOCK:
+            pl = pl_get(pid)
+        return {"path": export_m3u(pl)}
+    with DBLOCK:
+        pl = pl_get(pid)
+        items = pl["items"]
+        if act == "delete":
+            CON.execute("DELETE FROM playlist_items WHERE playlist_id=?", (pid,))
+            CON.execute("DELETE FROM playlists WHERE id=?", (pid,))
+            CON.commit()
+            return {"ok": True}
+        if act == "rename":
+            CON.execute("UPDATE playlists SET name=? WHERE id=?", (pl_name(data.get("name")), pid))
+        elif act == "add":
+            have = set(items)
+            new = [k for k in dict.fromkeys(pl_keys(data.get("keys"))) if k not in have]
+            pl_save(pid, items + new)
+            CON.commit()
+            return {"playlist": pl_get(pid), "added": len(new)}
+        elif act == "remove":
+            pos = data.get("positions")
+            if not isinstance(pos, list) or not all(isinstance(i, int) and 0 <= i < len(items) for i in pos):
+                raise Bad("Posiciones no válidas.")
+            drop = set(pos)
+            pl_save(pid, [k for i, k in enumerate(items) if i not in drop])
+        elif act == "move":
+            a, b = data.get("from"), data.get("to")
+            if not all(isinstance(x, int) and 0 <= x < len(items) for x in (a, b)):
+                raise Bad("Posiciones no válidas.")
+            items.insert(b, items.pop(a))
+            pl_save(pid, items)
+        else:
+            raise Bad("Acción desconocida.")
+        CON.commit()
+        return {"playlist": pl_get(pid)}
+
+
+def safe_name(n):
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", n).strip(" ._")
+    return n[:80] or "lista"
+
+
+def export_m3u(pl):
+    lib = build_library()
+    out = ["#EXTM3U", "#PLAYLIST:" + pl["name"]]
+    for k in pl["items"]:
+        t = lib["tracks"].get(lib["bypk"].get(k))
+        if not t:
+            out.append("# No está en la biblioteca: " + k)
+            continue
+        out += ["#EXTINF:%d,%s - %s" % (round(t["duration"] or 0) or -1, t["artist"] or t["alartist"], t["title"]), t["path"]]
+    LISTS_DIR.mkdir(parents=True, exist_ok=True)
+    dest = LISTS_DIR / (safe_name(pl["name"]) + ".m3u8")
+    with open(dest, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    return str(dest)
+
+
+def nkey(s):
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(s or "")).casefold()).strip()
+
+
+def import_m3u(path, name=None):
+    p = os.path.abspath(os.path.expanduser(str(path or "").strip()))
+    if not os.path.isfile(p):
+        raise Bad("No existe el archivo: " + p)
+    if os.path.splitext(p)[1].lower() not in (".m3u", ".m3u8"):
+        raise Bad("Solo puedo importar archivos .m3u o .m3u8.")
+    if os.path.getsize(p) > 8 << 20:
+        raise Bad("El archivo es demasiado grande para ser una lista.")
+    text, base, lib = read_text(p, 8 << 20), os.path.dirname(p), build_library()
+    bypath, byat = {}, {}
+    for t in lib["tracks"].values():
+        bypath[os.path.normcase(os.path.normpath(t["path"]))] = t
+        for a in (t["artist"], t["alartist"]):
+            if a:
+                byat.setdefault((nkey(a), nkey(t["title"])), t)
+    keys, missing, info, title = [], [], None, None
+    for line in text.splitlines():
+        line = line.strip().lstrip("\ufeff")
+        if not line:
+            continue
+        if line.startswith("#"):
+            if line[:8].upper() == "#EXTINF:":
+                info = line.split(",", 1)[1].strip() if "," in line else None
+            elif line[:10].upper() == "#PLAYLIST:":
+                title = line[10:].strip()
+            continue
+        entry = line
+        if entry.lower().startswith("file://"):
+            entry = unquote(urlparse(entry).path)
+            if re.match(r"^/[A-Za-z]:/", entry):  # file:///C:/...
+                entry = entry[1:]
+        elif re.match(r"^[a-z][a-z0-9+.-]*://", entry, re.I):  # transmisiones por red: no se pueden empatar
+            missing.append(info or line); info = None
+            continue
+        if os.sep == "/":
+            entry = entry.replace("\\", "/")
+        fp = entry if os.path.isabs(entry) else os.path.join(base, entry)
+        t = bypath.get(os.path.normcase(os.path.normpath(fp)))
+        if not t:
+            cands = []
+            if os.path.isfile(fp):
+                o = read_tags(fp, os.path.getsize(fp))
+                cands.append((o.get("artist") or o.get("albumartist"), o.get("title")))
+            if info and " - " in info:
+                cands.append(tuple(info.split(" - ", 1)))
+            stem = re.sub(r"^\d{1,3}[\s.\-_]+", "", os.path.splitext(os.path.basename(fp))[0])
+            if " - " in stem:
+                cands.append(tuple(stem.split(" - ", 1)))
+            for a, ti in cands:
+                t = a and ti and byat.get((nkey(a), nkey(ti)))
+                if t:
+                    break
+        if t:
+            keys.append(t["pk"])
+        else:
+            missing.append(info or os.path.basename(entry))
+        info = None
+    pl = pl_create(name or title or os.path.splitext(os.path.basename(p))[0], keys)
+    return {"playlist": pl, "matched": len(keys), "total": len(keys) + len(missing), "missing": missing[:100]}
+
+
 # ---------------------------------------------------------------- utilidades del sistema
 def has_ffmpeg():
     return shutil.which("ffmpeg") is not None
@@ -930,6 +1106,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return self.wfile.write(lib["json"])
+            if path == "/api/playlists":
+                return self.send_json(pl_all())
             if path.startswith("/api/lyrics/"):
                 t = build_library()["tracks"].get(path[12:])
                 return self.send_json(find_lyrics(t)) if t else self.send_json({"error": "No encontré esa pista."}, 404)
@@ -979,6 +1157,20 @@ class H(BaseHTTPRequestHandler):
                 cfg["lrclib"] = bool(data["lrclib"])
             save_config(cfg)
             return self.send_json({"lrclib": bool(cfg.get("lrclib"))})
+        if path.startswith("/api/playlists"):
+            data = data if isinstance(data, dict) else {}
+            try:
+                if path == "/api/playlists":
+                    return self.send_json({"playlist": pl_create(data.get("name"), pl_keys(data.get("keys", [])))})
+                if path == "/api/playlists/import":
+                    return self.send_json(import_m3u(data.get("path"), data.get("name")))
+                m = re.fullmatch(r"/api/playlists/(\d+)/(rename|delete|add|remove|move|export)", path)
+                if m:
+                    return self.send_json(pl_action(int(m.group(1)), m.group(2), data))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
+            except OSError as e:
+                return self.send_json({"error": "No pude leer o escribir el archivo: " + (e.strerror or str(e))}, 400)
         if path == "/api/colors":
             rows = [(str(k)[:12], str(v)[:7]) for k, v in (data.get("colors") or {}).items()
                     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))]

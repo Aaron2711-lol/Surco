@@ -39,6 +39,18 @@ Surco busca la letra en este orden:
 2. La letra incrustada en las etiquetas: ID3 `SYLT` (sincronizada) y `USLT` en MP3, `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus, y `©lyr` en M4A. Si una letra incrustada viene en formato LRC, también se sincroniza.
 3. **LRCLIB**, solo si activas el interruptor «Buscar letras en LRCLIB» al pie del panel. Viene apagado: sin él, Surco nunca se conecta a internet. Cuando está encendido, envía artista, título, disco y duración a [lrclib.net](https://lrclib.net) únicamente para las pistas que no traen letra propia, y guarda la respuesta en `letras/` dentro de la carpeta de datos de Surco (nunca junto a tu música). Si LRCLIB no tiene la letra, vuelve a preguntar después de una semana.
 
+## Listas de reproducción
+
+La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de discos armada con las portadas de sus pistas.
+
+- **Agregar:** en un disco abierto, el menú **⋯** de cada pista tiene «Agregar a lista…»; el botón **Agregar a lista** junto a los datos del disco agrega el disco completo. Desde ahí también puedes crear una lista nueva.
+- **Dentro de una lista:** Reproducir, Aleatorio, Renombrar, Exportar y Borrar. Haz clic en una pista para empezar desde ella; la ✕ la quita.
+- **Reordenar:** arrastra una pista a su nuevo lugar, o enfoca su asa (⠿) con Tab y muévela con las flechas ↑ ↓.
+- **Reproducir después:** desde el menú ⋯ de una pista, o el botón del disco, pone pistas en fila para que suenen al terminar la actual, sin perder el lugar en el disco o la lista que escuchas.
+- **Sobreviven a los cambios.** Las listas guardan cada pista por artista, disco y título (no por su ruta), así que siguen funcionando si vuelves a escanear, renombras o mueves tus archivos.
+- **Exportar** guarda un `.m3u8` en `listas/` dentro de la carpeta de datos de Surco y muestra la ruta.
+- **Importar:** escribe la ruta de un `.m3u` o `.m3u8` en la vista Listas. Surco empata cada pista primero por su ruta y, si no la encuentra (por ejemplo, porque la lista viene de otra computadora), por artista y título. Al terminar te dice cuántas encontró y cuáles no.
+
 ## Opciones
 
 | Opción | Qué hace |
@@ -50,7 +62,7 @@ Surco busca la letra en este orden:
 
 ## Dónde guarda sus datos
 
-- Linux: `~/.local/share/surco/` (base de datos, caché de ALAC, letras de LRCLIB y la ventana)
+- Linux: `~/.local/share/surco/` (base de datos con tus listas, caché de ALAC, letras de LRCLIB, listas exportadas y la ventana)
 - Windows: `%APPDATA%\Surco\`
 
-Borrar esa carpeta reinicia Surco por completo; tu música no se toca.
+Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu música no se toca.
