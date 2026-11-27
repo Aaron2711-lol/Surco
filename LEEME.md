@@ -24,6 +24,7 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 
 - **Indexa una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
 - **Solo lee.** Nunca modifica tus archivos de música.
+- **Sin internet.** Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
 - **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
 - **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; al cerrarla, Surco se cierra. Si no, abre en tu navegador y se cierra con Ctrl+C en la terminal.
@@ -33,11 +34,10 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 
 El botón **Letra** de la barra de reproducción (y del disco abierto) muestra la letra de la pista que suena. Si la letra está sincronizada, la línea actual se resalta y el panel la sigue; haz clic en cualquier línea para saltar a ese momento. Con la rueda o el teclado puedes recorrerla libremente: el panel vuelve a seguir la canción a los pocos segundos.
 
-Surco busca la letra en este orden:
+Surco busca la letra en tu computadora, en este orden:
 
 1. Un archivo `.lrc` o `.txt` con el mismo nombre que la pista, en su misma carpeta (`03 - Canción.lrc` junto a `03 - Canción.flac`).
 2. La letra incrustada en las etiquetas: ID3 `SYLT` (sincronizada) y `USLT` en MP3, `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus, y `©lyr` en M4A. Si una letra incrustada viene en formato LRC, también se sincroniza.
-3. **LRCLIB**, solo si activas el interruptor «Buscar letras en LRCLIB» al pie del panel. Viene apagado: sin él, Surco nunca se conecta a internet. Cuando está encendido, envía artista, título, disco y duración a [lrclib.net](https://lrclib.net) únicamente para las pistas que no traen letra propia, y guarda la respuesta en `letras/` dentro de la carpeta de datos de Surco (nunca junto a tu música). Si LRCLIB no tiene la letra, vuelve a preguntar después de una semana.
 
 ## Listas de reproducción
 
@@ -62,7 +62,11 @@ La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de
 
 ## Dónde guarda sus datos
 
-- Linux: `~/.local/share/surco/` (base de datos con tus listas, caché de ALAC, letras de LRCLIB, listas exportadas y la ventana)
+- Linux: `~/.local/share/surco/` (base de datos con tus listas, caché de ALAC, listas exportadas y la ventana)
 - Windows: `%APPDATA%\Surco\`
 
 Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu música no se toca.
+
+## Tipografías
+
+`web/fonts/` incluye Archivo y Courier Prime, ambas con licencia SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).

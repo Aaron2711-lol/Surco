@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Surco</title>
 <link rel="icon" href="/icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
 <style>
+/* tipografías incluidas en web/fonts (licencia OFL): Surco no carga nada de internet */
+@font-face{font-family:'Archivo';font-style:normal;font-weight:500 800;font-display:swap;src:url(/fonts/archivo-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Archivo';font-style:normal;font-weight:500 800;font-display:swap;src:url(/fonts/archivo-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Courier Prime';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/courierprime-400-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Courier Prime';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/courierprime-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Courier Prime';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/courierprime-700-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Courier Prime';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/courierprime-700-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 /* VOICE: un estante personal de discos; tranquilo, táctil, como pasar una tarde en una tienda de vinilos
    IDEA: la biblioteca se comporta como una caja de discos: lomos en fila que se sacan y se ponen a girar
    PICTURE: el estante de lomos llena la pantalla; al sacar un disco aparecen portada, vinilo y brazo
@@ -193,12 +197,6 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .lye h3{font:800 24px/1.1 Archivo,sans-serif;margin:16px 0 6px;text-wrap:balance}
 .lye p{color:var(--mute);margin:0 auto;font-size:14px;max-width:32ch}
 .mini{display:block;margin:0 auto;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,var(--panel) 0 6%,var(--lc) 6.5% 30%,#121212 31%,transparent 31.5%),repeating-radial-gradient(circle,#0d0d0d 0 1.2px,#1d1d1d 1.6px 2.6px);box-shadow:0 10px 24px -10px rgb(0 0 0/.5)}
-.lyf{border-top:1px solid var(--line);padding:12px 22px 14px;font-size:13px;color:var(--mute)}
-.lyf p{margin:6px 0 0}
-.sw{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:14px;cursor:pointer;min-height:32px}
-.sw input{appearance:none;-webkit-appearance:none;flex:none;width:40px;height:24px;margin:0;border-radius:999px;background:var(--line);position:relative;cursor:pointer;transition:background-color .2s}
-.sw input::before{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--panel);box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .2s}
-.sw input:checked{background:var(--ink)}.sw input:checked::before{transform:translateX(16px)}
 @keyframes slide{from{transform:translateX(30px);opacity:0}}
 .seg[hidden]{display:none}
 /* menú por pista */
@@ -362,10 +360,6 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   <p class="lysrc" id="lySrc"></p>
  </div>
  <div class="lybody" id="lyBody" tabindex="-1"></div>
- <div class="lyf">
-  <label class="sw"><input type="checkbox" role="switch" id="lyOnline">Buscar letras en LRCLIB</label>
-  <p>Solo cuando la pista no trae letra propia. Envía artista, título, disco y duración a lrclib.net y guarda la respuesta en la carpeta de datos de Surco.</p>
- </div>
 </aside>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="cfg" id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP">
@@ -518,8 +512,8 @@ document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='E
 
 /* ---------- letras ---------- */
 const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
-const LYSRC={lrc:'archivo .lrc junto a la pista',txt:'archivo .txt junto a la pista',sylt:'etiqueta SYLT',uslt:'etiqueta USLT',vorbis:'etiqueta LYRICS',mp4:'etiqueta ©lyr',lrclib:'LRCLIB (en caché)'};
-let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyRaf=0,lyOpener=null,lrclibOn=false;
+const LYSRC={lrc:'archivo .lrc junto a la pista',txt:'archivo .txt junto a la pista',sylt:'etiqueta SYLT',uslt:'etiqueta USLT',vorbis:'etiqueta LYRICS',mp4:'etiqueta ©lyr'};
+let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyRaf=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
 function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
 function closeLyrics(){lyr.hidden=true;lyPressed();cancelAnimationFrame(lyRaf);lyRaf=0;if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
@@ -537,8 +531,7 @@ async function lyLoad(){if(lyr.hidden)return;
 function lyDraw(){const d=lyData;$('#lySrc').textContent=d.source&&(d.synced.length||d.plain)?'Fuente: '+(LYSRC[d.source]||d.source)+(d.synced.length?' · sincronizada':''):'';
  if(d.synced.length){lyBody.innerHTML=`<ol class="lines">${d.synced.map((l,i)=>`<li><button class="ln${l.line?'':' gap'}" data-t="${l.t}"><span class="sr">${fmtT(l.t)}: </span>${l.line?esc(l.line):'♪'}</button></li>`).join('')}</ol>`;lyBody.scrollTop=0;lyKick();return}
  if(d.plain){lyBody.innerHTML=`<p class="plain">${esc(d.plain)}</p>`;lyBody.scrollTop=0;return}
- if(d.instrumental){lyEmpty('Pista instrumental','LRCLIB la tiene marcada como instrumental: no lleva letra.');return}
- lyEmpty('Esta pista no tiene letra',d.note||(lrclibOn?'No encontré un .lrc o .txt junto a la pista, ni letra en sus etiquetas, ni en LRCLIB.':'Pon un archivo .lrc o .txt con el mismo nombre que la pista, o activa abajo la búsqueda en LRCLIB.'))}
+ lyEmpty('Esta pista no tiene letra',d.note||'No trae letra en sus etiquetas. Puedes poner un archivo .lrc o .txt con el mismo nombre que la pista, en su carpeta.')}
 function lyKick(){if(!lyRaf&&!lyr.hidden&&lyData&&lyData.synced.length)lyRaf=requestAnimationFrame(lyTick)}
 function lyTick(){lyRaf=0;if(lyr.hidden||!lyData||!lyData.synced.length||!cur||lyFor!==cur.t.id)return;
  const L=lyData.synced,now=au.currentTime+.12;let lo=0,hi=L.length-1,k=-1;while(lo<=hi){const m=lo+hi>>1;if(L[m].t<=now){k=m;lo=m+1}else hi=m-1}
@@ -551,10 +544,6 @@ lyBody.addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b||!cur)
 lyBody.addEventListener('keydown',e=>{if(/^(Arrow|Page|Home|End|Tab)/.test(e.key))lyHold=Date.now()});
 if(window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--barh',$('#bar').offsetHeight+'px')).observe($('#bar'));
 $('#bLyr').addEventListener('click',toggleLyrics);$('#rLyr').addEventListener('click',toggleLyrics);$('#lyClose').addEventListener('click',closeLyrics);
-$('#lyOnline').addEventListener('change',async e=>{const on=e.target.checked;
- try{const r=await api('/api/settings',{lrclib:on});lrclibOn=!!r.lrclib}catch(x){e.target.checked=!on;toast('No pude guardar el ajuste.');return}
- toast(lrclibOn?'Surco buscará en LRCLIB las letras que falten.':'Surco ya no consultará LRCLIB.');
- for(const [k,v] of lyCache)if(!v.source)lyCache.delete(k);if(lyData&&!lyData.source){lyFor=null;lyLoad()}});
 
 /* ---------- menú emergente ---------- */
 const menuEl=$('#menu');let menuAnchor=null,menuItems=[];
@@ -676,7 +665,7 @@ $('#cfg').addEventListener('click',e=>{if(e.target.id==='cfg')$('#cfg').hidden=t
 $('#rescan').addEventListener('click',async()=>{await api('/api/rescan',{});poll()});
 let polling=false;
 async function poll(){if(polling)return;polling=true;const pg=$('#prog'),bar=pg.querySelector('b'),lab=pg.querySelector('span');
- try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;$('#ffNote').hidden=ffmpeg;lrclibOn=!!s.lrclib;$('#lyOnline').checked=lrclibOn;
+ try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;$('#ffNote').hidden=ffmpeg;
   if(!dirs.length&&!albums.length){$('#drop').hidden=false;$('#stats').textContent='Todavía no hay discos en el estante.'}
   if(s.scanning){pg.hidden=false;if(s.total){bar.style.width=s.done/s.total*100+'%';lab.textContent=`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{bar.style.width='4%';lab.textContent=`Buscando archivos… ${num(s.found)}`}}
   else pg.hidden=true;

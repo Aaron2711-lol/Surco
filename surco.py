@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Surco: reproductor local con forma de caja de discos.
+"""Surco: reproductor local con forma de caja de discos. Funciona sin internet.
 
 Indexa tu biblioteca una sola vez (caché SQLite, escaneos posteriores solo
 revisan cambios), sirve la interfaz en http://127.0.0.1:8642 y la abre en una
@@ -12,9 +12,7 @@ import struct, subprocess, sys, threading, time, unicodedata, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.parse import unquote, urlencode, urlparse
-from urllib.request import Request, urlopen
+from urllib.parse import unquote, urlparse
 
 APP_DIR = Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
@@ -46,7 +44,6 @@ def data_dir():
 DATA = data_dir()
 CONFIG = DATA / "config.json"
 CACHE = DATA / "cache"
-LYRICS_CACHE = DATA / "letras"
 LISTS_DIR = DATA / "listas"
 
 
@@ -792,43 +789,6 @@ def sidecar(path):
     return None
 
 
-def lrclib(t):
-    """Consulta LRCLIB y guarda la respuesta en la carpeta de datos (nunca junto a la música)."""
-    artist = t.get("artist") or (t.get("alartist") if t.get("alartist") not in ("Varios artistas", "Artista desconocido") else "")
-    if not artist or not t.get("title"):
-        return None, ""
-    LYRICS_CACHE.mkdir(parents=True, exist_ok=True)
-    cf = LYRICS_CACHE / (hashlib.sha1(t["pk"].encode("utf-8", "surrogatepass")).hexdigest()[:20] + ".json")
-    try:
-        c = json.loads(cf.read_text("utf-8"))
-        if c.get("data") or time.time() - c.get("ts", 0) < 7 * 86400:  # un "no hay" se vuelve a preguntar en una semana
-            return c.get("data"), ""
-    except Exception:
-        pass
-    q = {"artist_name": artist, "track_name": t["title"], "album_name": t.get("altitle") or ""}
-    if t.get("duration"):
-        q["duration"] = round(t["duration"])
-    req = Request("https://lrclib.net/api/get?" + urlencode(q), headers={"User-Agent": "Surco/1.0"})
-    try:
-        with urlopen(req, timeout=8) as r:
-            j = json.loads(r.read().decode("utf-8"))
-    except HTTPError as e:
-        if e.code != 404:
-            return None, "LRCLIB no respondió bien (error %d)." % e.code
-        j = None
-    except Exception:
-        return None, "No pude conectar con LRCLIB."
-    data = None
-    if j:
-        data = lyrics_pack(j.get("syncedLyrics") or "", "lrclib") or lyrics_pack(j.get("plainLyrics") or "", "lrclib")
-        if not data and j.get("instrumental"):
-            data = {"synced": [], "plain": "", "source": "lrclib", "instrumental": True}
-    tmp = cf.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), "utf-8")
-    tmp.replace(cf)
-    return data, ""
-
-
 def find_lyrics(t):
     empty = {"synced": [], "plain": "", "source": None}
     if not os.path.isfile(t["path"]):
@@ -843,12 +803,6 @@ def find_lyrics(t):
         r = lyrics_pack(o["_lyrics"], o["_lyrsrc"])
         if r:
             return r
-    if load_config().get("lrclib"):
-        r, note = lrclib(t)
-        if r:
-            return r
-        if note:
-            return {**empty, "note": note}
     return empty
 
 
@@ -1061,6 +1015,10 @@ def alac_to_flac(t):
 
 
 # ---------------------------------------------------------------- servidor HTTP
+# Surco funciona sin internet: la ventana solo puede hablar con este mismo servidor.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' blob: data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
+       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
 class H(BaseHTTPRequestHandler):
     server_version = "Surco"
 
@@ -1091,13 +1049,14 @@ class H(BaseHTTPRequestHandler):
         try:
             if path in ("/", "/index.html"):
                 return self.send_file(WEB / "index.html", "text/html; charset=utf-8", cache=False)
+            if re.fullmatch(r"/fonts/[a-z0-9-]+\.woff2", path) and (WEB / path[1:]).is_file():
+                return self.send_file(WEB / path[1:], "font/woff2")
             if path == "/icon.svg":
                 return self.send_file(WEB / "icon.svg", "image/svg+xml")
             if path == "/api/ping":
                 return self.send_json({"app": "surco"})
             if path == "/api/status":
-                cfg = load_config()
-                return self.send_json({**STATE, "dirs": cfg.get("dirs", []), "ffmpeg": has_ffmpeg(), "lrclib": bool(cfg.get("lrclib"))})
+                return self.send_json({**STATE, "dirs": load_config().get("dirs", []), "ffmpeg": has_ffmpeg()})
             if path == "/api/library":
                 lib = build_library()
                 self.send_response(200)
@@ -1151,12 +1110,6 @@ class H(BaseHTTPRequestHandler):
                 with LIBLOCK:
                     LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
             return self.send_json({"ok": True})
-        if path == "/api/settings":
-            cfg = load_config()
-            if "lrclib" in data:
-                cfg["lrclib"] = bool(data["lrclib"])
-            save_config(cfg)
-            return self.send_json({"lrclib": bool(cfg.get("lrclib"))})
         if path.startswith("/api/playlists"):
             data = data if isinstance(data, dict) else {}
             try:
@@ -1186,6 +1139,8 @@ class H(BaseHTTPRequestHandler):
         b = Path(p).read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        if ctype.startswith("text/html"):
+            self.send_header("Content-Security-Policy", CSP)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         self.end_headers()
@@ -1283,7 +1238,10 @@ def open_window(url):
     prof = DATA / "window"
     return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--class=Surco", "--name=Surco",
                              "--no-first-run", "--no-default-browser-check", "--window-size=1440,900",
-                             "--autoplay-policy=no-user-gesture-required", "--ozone-platform-hint=auto"],
+                             "--autoplay-policy=no-user-gesture-required", "--ozone-platform-hint=auto",
+                             # que la ventana tampoco salga a internet por su cuenta
+                             "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                             "--disable-domain-reliability", "--no-pings"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
