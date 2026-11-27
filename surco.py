@@ -139,8 +139,8 @@ def dec_enc(e, b):
 
 def set_lyrics(o, text, src):
     text = (text or "").replace("\0", "").strip()
-    if text and not o.get("_lyrics"):
-        o["_lyrics"], o["_lyrsrc"] = text, src
+    if text:  # se guardan todas: un archivo puede traer LYRICS sincronizada y UNSYNCEDLYRICS simple
+        o.setdefault("_lyrics", []).append((text, src))
 
 
 def id3_str(d, i, e):
@@ -799,10 +799,9 @@ def find_lyrics(t):
     o = read_tags(t["path"], os.path.getsize(t["path"]))
     if o.get("_sylt") and len(o["_sylt"]) > 1:
         return {"synced": o["_sylt"], "plain": "\n".join(x["line"] for x in o["_sylt"]), "source": "sylt"}
-    if o.get("_lyrics"):
-        r = lyrics_pack(o["_lyrics"], o["_lyrsrc"])
-        if r:
-            return r
+    found = [r for r in (lyrics_pack(x, src) for x, src in o.get("_lyrics", [])) if r]
+    if found:
+        return next((r for r in found if r["synced"]), found[0])
     return empty
 
 
