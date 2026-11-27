@@ -1,0 +1,940 @@
+#!/usr/bin/env python3
+"""Surco: reproductor local con forma de caja de discos.
+
+Indexa tu biblioteca una sola vez (caché SQLite, escaneos posteriores solo
+revisan cambios), sirve la interfaz en http://127.0.0.1:8642 y la abre en una
+ventana propia. Solo usa la biblioteca estándar de Python 3.9+.
+ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
+(sin pérdida) para que suenen en Chromium.
+"""
+import argparse, base64, hashlib, json, mimetypes, os, platform, re, shutil, sqlite3
+import struct, subprocess, sys, threading, time, webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+APP_DIR = Path(__file__).resolve().parent
+WEB = APP_DIR / "web"
+AUDIO_EXT = {".flac", ".mp3", ".m4a", ".mp4", ".aac", ".wav", ".wave", ".ogg", ".oga", ".opus"}
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+LOSSLESS = {"FLAC", "ALAC", "WAV"}
+CTYPE = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".aac": "audio/aac",
+         ".wav": "audio/wav", ".wave": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg"}
+GENRES = ("Blues,Classic Rock,Country,Dance,Disco,Funk,Grunge,Hip-Hop,Jazz,Metal,New Age,Oldies,Other,Pop,R&B,Rap,Reggae,"
+          "Rock,Techno,Industrial,Alternative,Ska,Death Metal,Pranks,Soundtrack,Euro-Techno,Ambient,Trip-Hop,Vocal,Jazz+Funk,"
+          "Fusion,Trance,Classical,Instrumental,Acid,House,Game,Sound Clip,Gospel,Noise,Alternative Rock,Bass,Soul,Punk,Space,"
+          "Meditative,Instrumental Pop,Instrumental Rock,Ethnic,Gothic,Darkwave,Techno-Industrial,Electronic,Pop-Folk,Eurodance,"
+          "Dream,Southern Rock,Comedy,Cult,Gangsta,Top 40,Christian Rap,Pop/Funk,Jungle,Native American,Cabaret,New Wave,"
+          "Psychedelic,Rave,Showtunes,Trailer,Lo-Fi,Tribal,Acid Punk,Acid Jazz,Polka,Retro,Musical,Rock & Roll,Hard Rock").split(",")
+
+
+def data_dir():
+    s = platform.system()
+    if s == "Windows":
+        d = Path(os.environ.get("APPDATA") or Path.home()) / "Surco"
+    elif s == "Darwin":
+        d = Path.home() / "Library" / "Application Support" / "Surco"
+    else:
+        d = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "surco"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+DATA = data_dir()
+CONFIG = DATA / "config.json"
+CACHE = DATA / "cache"
+
+
+# ---------------------------------------------------------------- etiquetas
+def clean(v):
+    return str(v or "").split("\0")[0].strip()
+
+
+def norm_genre(g):
+    m = re.match(r"^\((\d+)\)(.*)$", g)
+    if m:
+        return m.group(2).strip() or (GENRES[int(m.group(1))] if int(m.group(1)) < len(GENRES) else "")
+    if g.isdigit():
+        return GENRES[int(g)] if int(g) < len(GENRES) else ""
+    return re.split(r"\s*[;,]\s*|\s/\s", g)[0].strip()
+
+
+def set_tag(o, k, v):
+    v = clean(v)
+    if not v or o.get(k):
+        return
+    if k == "year":
+        m = re.search(r"\d{4}", v)
+        v = m.group(0) if m else ""
+    elif k in ("track", "disc"):
+        m = re.match(r"\d+", v)
+        v = int(m.group(0)) if m else 0
+    elif k == "genre":
+        v = norm_genre(v)
+    if v:
+        o[k] = v
+
+
+def set_pic(o, p):
+    if p and p.get("len", 1) > 0 and (not o.get("pic") or (p.get("type") == 3 and o["pic"].get("type") != 3)):
+        o["pic"] = p
+
+
+VKEYS = {"TITLE": "title", "ARTIST": "artist", "ALBUM": "album", "ALBUMARTIST": "albumartist", "ALBUM ARTIST": "albumartist",
+         "GENRE": "genre", "TRACKNUMBER": "track", "DISCNUMBER": "disc", "DATE": "year", "YEAR": "year"}
+
+
+def flac_pic(b, base):
+    p = 0
+    typ = struct.unpack_from(">I", b, p)[0]; p += 4
+    ml = struct.unpack_from(">I", b, p)[0]; p += 4
+    mime = b[p:p + ml].decode("latin1"); p += ml
+    dl = struct.unpack_from(">I", b, p)[0]; p += 4 + dl + 16
+    ln = struct.unpack_from(">I", b, p)[0]; p += 4
+    return {"type": typ, "mime": mime if "/" in mime else "image/jpeg", "off": base + p, "len": ln, "hdr": p}
+
+
+def vorbis(b, o, p=0, want_pic=False):
+    vl = struct.unpack_from("<I", b, p)[0]; p += 4 + vl
+    n = struct.unpack_from("<I", b, p)[0]; p += 4
+    for _ in range(n):
+        if p + 4 > len(b):
+            break
+        ln = struct.unpack_from("<I", b, p)[0]; p += 4
+        s = b[p:p + ln].decode("utf-8", "replace"); p += ln
+        k, _, v = s.partition("=")
+        k = k.upper()
+        if k in VKEYS:
+            set_tag(o, VKEYS[k], v)
+        elif k == "METADATA_BLOCK_PICTURE":
+            try:
+                raw = base64.b64decode(v)
+                pi = flac_pic(raw, 0)
+                set_pic(o, {"type": pi["type"], "mime": pi["mime"], "off": -1, "len": pi["len"]})
+                if want_pic:
+                    o["_picbytes"] = raw[pi["off"]:pi["off"] + pi["len"]]
+            except Exception:
+                pass
+
+
+def syncsafe(b):
+    return (b[0] & 127) << 21 | (b[1] & 127) << 14 | (b[2] & 127) << 7 | (b[3] & 127)
+
+
+def dec_enc(e, b):
+    if e == 0:
+        return b.decode("latin1")
+    if e == 3:
+        return b.decode("utf-8", "replace")
+    if e == 2:
+        return b.decode("utf-16-be", "replace")
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16", "replace")
+    return b.decode("utf-16-le", "replace")
+
+
+ID3K = {"TIT2": "title", "TT2": "title", "TPE1": "artist", "TP1": "artist", "TPE2": "albumartist", "TP2": "albumartist",
+        "TALB": "album", "TAL": "album", "TCON": "genre", "TCO": "genre", "TRCK": "track", "TRK": "track", "TPOS": "disc",
+        "TPA": "disc", "TYER": "year", "TYE": "year", "TDRC": "year"}
+
+
+def id3(f, o):
+    f.seek(0)
+    h = f.read(10)
+    if len(h) < 10 or h[:3] != b"ID3":
+        return 0
+    v, fl, size = h[3], h[5], syncsafe(h[6:10])
+    t = f.read(size)
+    p = 0
+    if fl & 0x40:
+        p = syncsafe(t[0:4]) if v == 4 else struct.unpack_from(">I", t, 0)[0] + 4
+    il, hl = (3, 6) if v == 2 else (4, 10)
+    while p + hl <= len(t):
+        fid = t[p:p + il].decode("latin1")
+        if not re.fullmatch(r"[A-Z0-9]+", fid):
+            break
+        if v == 2:
+            sz = int.from_bytes(t[p + 3:p + 6], "big")
+        elif v == 4:
+            sz = syncsafe(t[p + 4:p + 8])
+        else:
+            sz = struct.unpack_from(">I", t, p + 4)[0]
+        st = p + hl
+        p = st + sz
+        if sz <= 0 or p > len(t):
+            break
+        d = t[st:p]
+        if fid in ID3K:
+            set_tag(o, ID3K[fid], dec_enc(d[0], d[1:]))
+        elif fid in ("APIC", "PIC"):
+            e, i = d[0], 1
+            if fid == "APIC":
+                j = d.index(0, 1)
+                mime = d[1:j].decode("latin1").lower(); i = j + 1
+            else:
+                mime = d[1:4].decode("latin1").lower(); i = 4
+            if "/" not in mime:
+                mime = "image/png" if "png" in mime else "image/jpeg"
+            if mime == "image/jpg":
+                mime = "image/jpeg"
+            typ = d[i]; i += 1
+            if e in (0, 3):
+                while i < len(d) and d[i] != 0:
+                    i += 1
+                i += 1
+            else:
+                while i + 1 < len(d) and not (d[i] == 0 and d[i + 1] == 0):
+                    i += 2
+                i += 2
+            if i < len(d):
+                set_pic(o, {"type": typ, "mime": mime, "off": 10 + st + i, "len": len(d) - i})
+    return 10 + size + (10 if fl & 0x10 else 0)
+
+
+def p_flac(f, o):
+    start = id3(f, {})
+    f.seek(start)
+    if f.read(4) != b"fLaC":
+        return
+    last = False
+    while not last:
+        h = f.read(4)
+        if len(h) < 4:
+            break
+        last = bool(h[0] & 0x80)
+        t, ln, pos = h[0] & 0x7F, int.from_bytes(h[1:4], "big"), f.tell()
+        if t == 0:
+            s = f.read(18)
+            sr = (s[10] << 12) | (s[11] << 4) | (s[12] >> 4)
+            o["ch"] = ((s[12] >> 1) & 7) + 1
+            o["bits"] = (((s[12] & 1) << 4) | (s[13] >> 4)) + 1
+            o["sr"] = sr
+            tot = ((s[13] & 15) << 32) | struct.unpack_from(">I", s, 14)[0]
+            if sr and tot:
+                o["duration"] = tot / sr
+        elif t == 4:
+            vorbis(f.read(ln), o)
+        elif t == 6:
+            b = f.read(min(ln, 8192))
+            try:
+                pi = flac_pic(b, pos)
+                if pi["hdr"] > len(b):
+                    raise ValueError
+            except Exception:
+                f.seek(pos); pi = flac_pic(f.read(ln), pos)
+            set_pic(o, {"type": pi["type"], "mime": pi["mime"], "off": pi["off"], "len": pi["len"]})
+        f.seek(pos + ln)
+
+
+MP3_BR = {1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+          2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+
+
+def p_mp3(f, o, size):
+    start = id3(f, o)
+    f.seek(start)
+    b = f.read(131072)
+    for i in range(len(b) - 4):
+        if b[i] != 0xFF or (b[i + 1] & 0xE0) != 0xE0:
+            continue
+        ver, layer = (b[i + 1] >> 3) & 3, (b[i + 1] >> 1) & 3
+        bri, sri = b[i + 2] >> 4, (b[i + 2] >> 2) & 3
+        if ver == 1 or layer != 1 or bri in (0, 15) or sri == 3:
+            continue
+        mpeg1 = ver == 3
+        br = MP3_BR[1 if mpeg1 else 2][bri]
+        sr = [44100, 48000, 32000][sri] // (1 if mpeg1 else (2 if ver == 2 else 4))
+        spf = 1152 if mpeg1 else 576
+        mono = (b[i + 3] >> 6) == 3
+        xo = i + (21 if mono else 36) if mpeg1 else i + (13 if mono else 21)
+        o["sr"] = sr
+        if b[xo:xo + 4] in (b"Xing", b"Info"):
+            flags = struct.unpack_from(">I", b, xo + 4)[0]
+            if flags & 1:
+                o["duration"] = struct.unpack_from(">I", b, xo + 8)[0] * spf / sr
+        elif b[i + 36:i + 40] == b"VBRI":
+            o["duration"] = struct.unpack_from(">I", b, i + 50)[0] * spf / sr
+        if not o.get("duration") and br:
+            o["duration"] = (size - start - i) * 8 / (br * 1000)
+        return
+
+
+def boxes(b, s, e):
+    while s + 8 <= e:
+        sz = struct.unpack_from(">I", b, s)[0]
+        t = b[s + 4:s + 8].decode("latin1")
+        h = 8
+        if sz == 1:
+            sz = struct.unpack_from(">Q", b, s + 8)[0]; h = 16
+        elif sz == 0:
+            sz = e - s
+        if sz < 8 or s + sz > e:
+            return
+        yield t, s + h, s + sz
+        s += sz
+
+
+def kid(b, s, e, name):
+    for t, p, q in boxes(b, s, e):
+        if t == name:
+            return p, q
+    return None
+
+
+def p_mp4(f, o, size):
+    pos, moov, mp = 0, None, 0
+    while pos + 8 <= size:
+        f.seek(pos)
+        h = f.read(16)
+        if len(h) < 8:
+            return
+        sz = struct.unpack_from(">I", h, 0)[0]
+        t = h[4:8]
+        if sz == 1:
+            sz = struct.unpack_from(">Q", h, 8)[0]
+        elif sz == 0:
+            sz = size - pos
+        if sz < 8:
+            return
+        if t == b"moov":
+            f.seek(pos); moov = f.read(sz); mp = pos
+            break
+        pos += sz
+    if not moov:
+        return
+    b = moov
+    root = (8, len(b))
+    mv = kid(b, *root, "mvhd")
+    if mv:
+        p = mv[0]
+        if b[p]:
+            ts, du = struct.unpack_from(">I", b, p + 20)[0], struct.unpack_from(">Q", b, p + 24)[0]
+        else:
+            ts, du = struct.unpack_from(">I", b, p + 12)[0], struct.unpack_from(">I", b, p + 16)[0]
+        if ts:
+            o["duration"] = du / ts
+    for t, p, q in boxes(b, *root):
+        if t != "trak":
+            continue
+        n = (p, q)
+        for name in ("mdia", "minf", "stbl", "stsd"):
+            n = n and kid(b, *n, name)
+        if not n:
+            continue
+        e = n[0] + 8
+        fmt = b[e + 4:e + 8].decode("latin1")
+        a = e + 8
+        codec = {"alac": "ALAC", "mp4a": "AAC", "fLaC": "FLAC", "Opus": "Opus"}.get(fmt)
+        if not codec:
+            continue
+        o["codec"] = codec
+        o["ch"] = struct.unpack_from(">H", b, a + 16)[0]
+        o["bits"] = struct.unpack_from(">H", b, a + 18)[0] if codec != "AAC" else 0
+        o["sr"] = struct.unpack_from(">I", b, a + 24)[0] >> 16
+        if fmt == "alac" and b[a + 32:a + 36] == b"alac":
+            r = a + 36
+            o["bits"], o["ch"], o["sr"] = b[r + 9], b[r + 13], struct.unpack_from(">I", b, r + 24)[0]
+        break
+    ud = kid(b, *root, "udta")
+    me = ud and kid(b, *ud, "meta")
+    il = me and kid(b, me[0] + 4, me[1], "ilst")
+    if not il:
+        return
+    m = {"\xa9nam": "title", "\xa9ART": "artist", "aART": "albumartist", "\xa9alb": "album", "\xa9gen": "genre", "\xa9day": "year"}
+    for t, p, q in boxes(b, *il):
+        d = kid(b, p, q, "data")
+        if not d:
+            continue
+        ty = struct.unpack_from(">I", b, d[0])[0] & 0xFFFFFF
+        s = d[0] + 8
+        if t in m:
+            set_tag(o, m[t], b[s:d[1]].decode("utf-8", "replace"))
+        elif t in ("trkn", "disk"):
+            set_tag(o, "track" if t == "trkn" else "disc", str(struct.unpack_from(">H", b, s + 2)[0]))
+        elif t == "gnre":
+            g = struct.unpack_from(">H", b, s)[0]
+            set_tag(o, "genre", GENRES[g - 1] if 0 < g <= len(GENRES) else "")
+        elif t == "covr":
+            set_pic(o, {"type": 3, "mime": "image/png" if ty == 14 else "image/jpeg", "off": mp + s, "len": d[1] - s})
+
+
+def p_wav(f, o, size):
+    f.seek(0)
+    h = f.read(12)
+    if h[:4] != b"RIFF" or h[8:12] != b"WAVE":
+        return
+    o["codec"] = "WAV"
+    p, br = 12, 0
+    while p + 8 <= size:
+        f.seek(p)
+        c = f.read(8)
+        if len(c) < 8:
+            break
+        cid, sz = c[:4], struct.unpack_from("<I", c, 4)[0]
+        if cid == b"fmt ":
+            b = f.read(16)
+            o["ch"], o["sr"], br, o["bits"] = struct.unpack_from("<H", b, 2)[0], struct.unpack_from("<I", b, 4)[0], \
+                struct.unpack_from("<I", b, 8)[0], struct.unpack_from("<H", b, 14)[0]
+        elif cid == b"data" and br:
+            o["duration"] = sz / br
+        elif cid == b"LIST":
+            b = f.read(min(sz, 65536))
+            if b[:4] == b"INFO":
+                w = {b"INAM": "title", b"IART": "artist", b"IPRD": "album", b"IGNR": "genre", b"ICRD": "year",
+                     b"ITRK": "track", b"IPRT": "track"}
+                i = 4
+                while i + 8 <= len(b):
+                    k, ln = b[i:i + 4], struct.unpack_from("<I", b, i + 4)[0]
+                    if k in w:
+                        set_tag(o, w[k], b[i + 8:i + 8 + ln].decode("utf-8", "replace"))
+                    i += 8 + ln + (ln & 1)
+        p += 8 + sz + (sz & 1)
+
+
+def p_ogg(f, o, size, want_pic=False):
+    f.seek(0)
+    b = f.read(min(size, 1 << 20))
+    rate, pre = 0, 0
+    i = b.find(b"\x01vorbis")
+    if i >= 0:
+        o["codec"], o["ch"] = "Vorbis", b[i + 11]
+        rate = o["sr"] = struct.unpack_from("<I", b, i + 12)[0]
+    else:
+        i = b.find(b"OpusHead")
+        if i >= 0:
+            o["codec"], o["ch"], o["sr"], rate = "Opus", b[i + 9], 48000, 48000
+            pre = struct.unpack_from("<H", b, i + 10)[0]
+    c = b.find(b"\x03vorbis")
+    c = c + 7 if c >= 0 else (b.find(b"OpusTags") + 8 if b.find(b"OpusTags") >= 0 else -1)
+    if c >= 0:
+        try:
+            vorbis(b, o, c, want_pic)
+        except Exception:
+            pass
+    if rate:
+        f.seek(max(0, size - 65536))
+        tail = f.read()
+        j = tail.rfind(b"OggS")
+        if j >= 0 and j + 14 <= len(tail):
+            gp = struct.unpack_from("<q", tail, j + 6)[0]
+            if gp > 0:
+                o["duration"] = (gp - pre) / rate
+
+
+def read_tags(path, size, want_pic=False):
+    o = {}
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        with open(path, "rb") as f:
+            if ext == ".flac":
+                o["codec"] = "FLAC"; p_flac(f, o)
+            elif ext == ".mp3":
+                o["codec"] = "MP3"; p_mp3(f, o, size)
+            elif ext in (".m4a", ".mp4"):
+                o["codec"] = "AAC"; p_mp4(f, o, size)
+            elif ext == ".aac":
+                o["codec"] = "AAC"; id3(f, o)
+            elif ext in (".wav", ".wave"):
+                p_wav(f, o, size)
+            else:
+                p_ogg(f, o, size, want_pic)
+    except Exception:
+        pass
+    return o
+
+
+# ---------------------------------------------------------------- base de datos
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INTEGER, title TEXT, artist TEXT,
+ albumartist TEXT, album TEXT, genre TEXT, year TEXT, track INTEGER, disc INTEGER, duration REAL, codec TEXT, sr INTEGER,
+ bits INTEGER, ch INTEGER, pic_off INTEGER, pic_len INTEGER, pic_mime TEXT);
+CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL);
+CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT);
+CREATE TABLE IF NOT EXISTS images(dir TEXT PRIMARY KEY, path TEXT);
+"""
+DBLOCK = threading.Lock()
+
+
+def db():
+    c = sqlite3.connect(DATA / "library.db", check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+
+CON = db()
+CON.executescript(SCHEMA)
+
+
+def load_config():
+    try:
+        return json.loads(CONFIG.read_text("utf-8"))
+    except Exception:
+        return {"dirs": []}
+
+
+def save_config(cfg):
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
+
+
+STATE = {"scanning": False, "phase": "", "done": 0, "total": 0, "found": 0, "version": 0, "error": ""}
+SCAN_LOCK = threading.Lock()
+IMG_RANK = [r"^cover", r"^folder", r"^front", r"^album"]
+
+
+def tid(path):
+    return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def scan():
+    if not SCAN_LOCK.acquire(blocking=False):
+        return
+    try:
+        dirs = [d for d in load_config().get("dirs", []) if os.path.isdir(d)]
+        STATE.update(scanning=True, phase="Buscando archivos", done=0, total=0, found=0, error="")
+        files, images = [], {}
+        for root in dirs:
+            stack = [root]
+            while stack:
+                d = stack.pop()
+                try:
+                    it = list(os.scandir(d))
+                except OSError:
+                    continue
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if not e.name.startswith("."):
+                                stack.append(e.path)
+                            continue
+                        ext = os.path.splitext(e.name)[1].lower()
+                        if ext in AUDIO_EXT:
+                            st = e.stat()
+                            files.append((e.path, st.st_mtime, st.st_size))
+                            if len(files) % 500 == 0:
+                                STATE["found"] = len(files)
+                        elif ext in IMG_EXT:
+                            images.setdefault(d, []).append(e.name)
+                    except OSError:
+                        pass
+        STATE["found"] = len(files)
+        with DBLOCK:
+            known = {r["path"]: (r["mtime"], r["size"]) for r in CON.execute("SELECT path,mtime,size FROM tracks")}
+        present = {p for p, _, _ in files}
+        todo = [x for x in files if known.get(x[0]) != (x[1], x[2])]
+        gone = [p for p in known if p not in present]
+        STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
+
+        def work(x):
+            p, mt, sz = x
+            o = read_tags(p, sz)
+            pic = o.get("pic") or {}
+            return (tid(p), p, mt, sz, o.get("title"), o.get("artist"), o.get("albumartist"), o.get("album"), o.get("genre"),
+                    o.get("year"), o.get("track"), o.get("disc"), o.get("duration"), o.get("codec"), o.get("sr"), o.get("bits"),
+                    o.get("ch"), pic.get("off"), pic.get("len"), pic.get("mime"))
+
+        batch = []
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for row in ex.map(work, todo, chunksize=16):
+                batch.append(row)
+                STATE["done"] += 1
+                if len(batch) >= 300:
+                    flush(batch); batch = []
+        flush(batch)
+        with DBLOCK:
+            if gone:
+                CON.executemany("DELETE FROM tracks WHERE path=?", [(p,) for p in gone])
+            CON.execute("DELETE FROM images")
+            rows = []
+            for d, names in images.items():
+                names.sort(key=lambda n: next((i for i, r in enumerate(IMG_RANK) if re.match(r, n, re.I)), 9))
+                rows.append((d, os.path.join(d, names[0])))
+            CON.executemany("INSERT INTO images VALUES(?,?)", rows)
+            CON.commit()
+        if todo or gone or STATE["version"] == 0:
+            STATE["version"] += 1
+    except Exception as e:
+        STATE["error"] = str(e)
+    finally:
+        STATE.update(scanning=False, phase="")
+        SCAN_LOCK.release()
+
+
+def flush(batch):
+    if not batch:
+        return
+    with DBLOCK:
+        CON.executemany("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", batch)
+        CON.commit()
+
+
+# ---------------------------------------------------------------- biblioteca
+LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}}
+LIBLOCK = threading.Lock()
+
+
+def most(vals):
+    c = {}
+    for v in vals:
+        if v:
+            c[v] = c.get(v, 0) + 1
+    return max(c, key=c.get) if c else ""
+
+
+def build_library():
+    with LIBLOCK:
+        if LIB["version"] == STATE["version"] and LIB["json"]:
+            return LIB
+        with DBLOCK:
+            rows = [dict(r) for r in CON.execute("SELECT * FROM tracks")]
+            imgs = {r["dir"]: r["path"] for r in CON.execute("SELECT * FROM images")}
+            plays = {r["key"]: r["n"] for r in CON.execute("SELECT key,n FROM plays")}
+            colors = {r["album"]: r["color"] for r in CON.execute("SELECT * FROM colors")}
+        groups = {}
+        for t in rows:
+            parent = os.path.dirname(t["path"])
+            t["realdir"] = parent
+            ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+            m = re.match(r"^(?:cd|disc|disk|disco)\s*0*(\d+)$", ad, re.I)
+            if m:
+                t["disc"] = t["disc"] or int(m.group(1))
+                parent = os.path.dirname(parent)
+                ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+            base = os.path.splitext(os.path.basename(t["path"]))[0]
+            num = re.match(r"^(\d{1,3})[\s.\-_]+", base)
+            if not t["track"] and num:
+                t["track"] = int(num.group(1))
+            if not t["title"]:
+                ti = base[num.end():] if num else base
+                if " - " in ti and not t["artist"]:
+                    ti = ti.split(" - ")[-1]
+                t["title"] = ti.strip() or base
+            album = t["album"]
+            if not album:
+                mm = re.match(r"^(.+?)\s+-\s+(.+?)(?:\s*[\(\[](\d{4})[\)\]])?$", ad)
+                if mm:
+                    album, t["artistguess"] = mm.group(2), mm.group(1)
+                    t["year"] = t["year"] or mm.group(3)
+                else:
+                    album = re.sub(r"\s*[\(\[]\d{4}[\)\]]$", "", ad) or "Sin título"
+            if not t["artist"] and not t.get("artistguess"):
+                t["artistguess"] = up
+            t["albumdir"] = parent
+            groups.setdefault((parent + "|" + album).lower(), (album, []))[1].append(t)
+        albums, covers, tracks = [], {}, {}
+        for key, (title, T) in groups.items():
+            T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
+            aa = most(t["albumartist"] for t in T)
+            arts = {t["artist"] for t in T if t["artist"]}
+            artist = aa or ("Varios artistas" if len(arts) > 2 and len(T) > 3 else
+                            most(t["artist"] for t in T) or most(t.get("artistguess") for t in T) or "Artista desconocido")
+            aid = hashlib.sha1(key.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+            pic = next((t for t in T if t["pic_len"] and t["pic_off"] is not None), None)
+            if pic:
+                covers[aid] = ("embedded", pic["path"], pic["pic_off"], pic["pic_len"], pic["pic_mime"])
+            else:
+                for d in list(dict.fromkeys(t["realdir"] for t in T)) + [T[0]["albumdir"], os.path.dirname(T[0]["albumdir"])]:
+                    if d in imgs:
+                        covers[aid] = ("file", imgs[d]); break
+            out = []
+            for t in T:
+                pk = (artist + "|" + title + "|" + t["title"]).lower()
+                tracks[t["id"]] = t
+                kbps = 0
+                if t["duration"] and t["codec"] not in LOSSLESS:
+                    kbps = round((t["size"] - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
+                out.append({"id": t["id"], "title": t["title"], "artist": t["artist"] or "", "track": t["track"] or 0,
+                            "disc": t["disc"] or 0, "duration": round(t["duration"] or 0, 2), "codec": t["codec"] or "",
+                            "sr": t["sr"] or 0, "bits": t["bits"] or 0, "kbps": kbps, "pk": pk, "plays": plays.get(pk, 0)})
+            albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
+                           "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
+        payload = {"version": STATE["version"], "albums": albums}
+        LIB.update(version=STATE["version"], covers=covers, tracks=tracks,
+                   json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        return LIB
+
+
+# ---------------------------------------------------------------- utilidades del sistema
+def has_ffmpeg():
+    return shutil.which("ffmpeg") is not None
+
+
+def pick_folder():
+    cmds = []
+    if shutil.which("zenity"):
+        cmds.append(["zenity", "--file-selection", "--directory", "--title=Elige tu carpeta de música"])
+    if shutil.which("kdialog"):
+        cmds.append(["kdialog", "--getexistingdirectory", str(Path.home())])
+    cmds.append([sys.executable, "-c", "import tkinter as t,tkinter.filedialog as f;r=t.Tk();r.withdraw();"
+                 "r.attributes('-topmost',1);print(f.askdirectory(title='Elige tu carpeta de música') or '')"])
+    for c in cmds:
+        try:
+            r = subprocess.run(c, capture_output=True, text=True, timeout=600)
+            if r.returncode == 0:
+                return r.stdout.strip()
+            if r.returncode == 1 and c[0] in ("zenity", "kdialog"):
+                return ""  # el usuario canceló
+        except Exception:
+            continue
+    return None
+
+
+def alac_to_flac(t):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    out = CACHE / (t["id"] + ".flac")
+    if out.exists() and out.stat().st_mtime >= t["mtime"]:
+        return out
+    tmp = CACHE / (t["id"] + ".tmp.flac")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", t["path"], "-map", "0:a:0", "-c:a", "flac",
+                        "-compression_level", "1", str(tmp)], capture_output=True)
+    if r.returncode != 0:
+        return None
+    tmp.replace(out)
+    return out
+
+
+# ---------------------------------------------------------------- servidor HTTP
+class H(BaseHTTPRequestHandler):
+    server_version = "Surco"
+
+    def log_message(self, *a):
+        pass
+
+    def ok_host(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def send_json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def do_GET(self):
+        if not self.ok_host():
+            return self.send_error(403)
+        path = urlparse(self.path).path
+        try:
+            if path in ("/", "/index.html"):
+                return self.send_file(WEB / "index.html", "text/html; charset=utf-8", cache=False)
+            if path == "/icon.svg":
+                return self.send_file(WEB / "icon.svg", "image/svg+xml")
+            if path == "/api/ping":
+                return self.send_json({"app": "surco"})
+            if path == "/api/status":
+                return self.send_json({**STATE, "dirs": load_config().get("dirs", []), "ffmpeg": has_ffmpeg()})
+            if path == "/api/library":
+                lib = build_library()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(lib["json"])))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return self.wfile.write(lib["json"])
+            if path.startswith("/cover/"):
+                return self.cover(path[7:])
+            if path.startswith("/audio/"):
+                return self.audio(path[7:])
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        self.send_error(404)
+
+    def do_POST(self):
+        if not self.ok_host() or self.headers.get("X-Surco") != "1":
+            return self.send_error(403)
+        path = urlparse(self.path).path
+        try:
+            data = self.body()
+        except Exception:
+            return self.send_error(400)
+        if path == "/api/pick":
+            p = pick_folder()
+            return self.send_json({"path": p} if p is not None else {"error": "No hay un selector de carpetas disponible."})
+        if path == "/api/dirs":
+            dirs = [os.path.abspath(os.path.expanduser(str(d))) for d in data.get("dirs", []) if str(d).strip()]
+            bad = [d for d in dirs if not os.path.isdir(d)]
+            if bad:
+                return self.send_json({"error": "No existe la carpeta: " + bad[0]}, 400)
+            save_config({**load_config(), "dirs": list(dict.fromkeys(dirs))})
+            threading.Thread(target=scan, daemon=True).start()
+            return self.send_json({"ok": True})
+        if path == "/api/rescan":
+            threading.Thread(target=scan, daemon=True).start()
+            return self.send_json({"ok": True})
+        if path == "/api/play":
+            pk = str(data.get("pk", ""))[:600]
+            if pk:
+                with DBLOCK:
+                    CON.execute("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last",
+                                (pk, time.time()))
+                    CON.commit()
+                with LIBLOCK:
+                    LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
+            return self.send_json({"ok": True})
+        if path == "/api/colors":
+            rows = [(str(k)[:12], str(v)[:7]) for k, v in (data.get("colors") or {}).items()
+                    if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))]
+            with DBLOCK:
+                CON.executemany("INSERT OR REPLACE INTO colors VALUES(?,?)", rows)
+                CON.commit()
+            with LIBLOCK:
+                LIB["json"] = b""
+            return self.send_json({"ok": True})
+        self.send_error(404)
+
+    def send_file(self, p, ctype, cache=True):
+        b = Path(p).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def cover(self, aid):
+        lib = build_library()
+        c = lib["covers"].get(aid.split("?")[0])
+        if not c:
+            return self.send_error(404)
+        if c[0] == "file":
+            return self.send_file(c[1], mimetypes.guess_type(c[1])[0] or "image/jpeg")
+        _, path, off, ln, mime = c
+        if off == -1:  # portada en base64 dentro de Ogg/Opus
+            data = read_tags(path, os.path.getsize(path), want_pic=True).get("_picbytes", b"")
+        else:
+            with open(path, "rb") as f:
+                f.seek(off); data = f.read(ln)
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def audio(self, track_id):
+        lib = build_library()
+        t = lib["tracks"].get(track_id)
+        if not t or not os.path.isfile(t["path"]):
+            return self.send_error(404)
+        path, ctype = t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream")
+        if t["codec"] == "ALAC" and has_ffmpeg():
+            conv = alac_to_flac(t)
+            if conv:
+                path, ctype = str(conv), "audio/flac"
+        size = os.path.getsize(path)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range")
+        m = re.match(r"bytes=(\d*)-(\d*)", rng or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1)); end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            if start > end:
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(262144, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+
+# ---------------------------------------------------------------- ventana de la app
+def find_browser():
+    names = ["chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "brave", "brave-browser",
+             "vivaldi-stable", "vivaldi", "microsoft-edge-stable", "microsoft-edge", "thorium-browser"]
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    if platform.system() == "Windows":
+        for base in (os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("LOCALAPPDATA", "")):
+            for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
+                        r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Chromium\Application\chrome.exe"):
+                p = Path(base) / rel
+                if base and p.exists():
+                    return str(p)
+    if platform.system() == "Darwin":
+        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def open_window(url):
+    exe = find_browser()
+    if not exe:
+        webbrowser.open(url)
+        return None
+    prof = DATA / "window"
+    return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--class=Surco", "--name=Surco",
+                             "--no-first-run", "--no-default-browser-check", "--window-size=1440,900",
+                             "--autoplay-policy=no-user-gesture-required", "--ozone-platform-hint=auto"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Surco: reproductor local con forma de caja de discos.")
+    ap.add_argument("--music", action="append", help="Carpeta de música (se puede repetir). Se guarda para la próxima vez.")
+    ap.add_argument("--port", type=int, default=8642)
+    ap.add_argument("--no-window", action="store_true", help="No abrir ventana; solo servir en el puerto.")
+    ap.add_argument("--scan-only", action="store_true", help="Escanear la biblioteca y salir.")
+    a = ap.parse_args()
+    url = f"http://127.0.0.1:{a.port}/"
+    if a.music:
+        save_config({**load_config(), "dirs": [os.path.abspath(os.path.expanduser(d)) for d in a.music]})
+    if a.scan_only:
+        t0 = time.time(); scan()
+        n = CON.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+        print(f"{n} pistas en la biblioteca ({STATE['total']} leídas ahora) en {time.time() - t0:.1f} s")
+        return
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    except OSError:
+        print(f"Surco ya está abierto en {url}")
+        if not a.no_window:
+            open_window(url)
+        return
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=scan, daemon=True).start()
+    print(f"Surco en {url}  (Ctrl+C para cerrar)")
+    proc = None if a.no_window else open_window(url)
+    try:
+        if proc:
+            t0 = time.time()
+            proc.wait()
+            if time.time() - t0 > 4:  # la ventana se cerró: cerramos también el servidor
+                return
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()
