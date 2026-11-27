@@ -910,7 +910,15 @@ def export_m3u(pl):
 
 
 def nkey(s):
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(s or "")).casefold()).strip()
+    s = unicodedata.normalize("NFKC", str(s or "")).casefold()
+    s = re.sub(r"\s*[\(\[](explicit|clean|explícita)[\)\]]\s*$", "", s)  # «Canción [Explicit]» = «Canción»
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def tail_key(path):
+    """Artista/Disco/archivo sin extensión: empata listas hechas para otra copia de la misma biblioteca."""
+    parts = re.split(r"[\\/]+", os.path.splitext(path)[0])[-3:]
+    return "/".join(nkey(x) for x in parts) if len(parts) == 3 else None
 
 
 def import_m3u(path, name=None):
@@ -922,9 +930,10 @@ def import_m3u(path, name=None):
     if os.path.getsize(p) > 8 << 20:
         raise Bad("El archivo es demasiado grande para ser una lista.")
     text, base, lib = read_text(p, 8 << 20), os.path.dirname(p), build_library()
-    bypath, byat = {}, {}
+    bypath, byat, bytail = {}, {}, {}
     for t in lib["tracks"].values():
         bypath[os.path.normcase(os.path.normpath(t["path"]))] = t
+        bytail.setdefault(tail_key(t["path"]), t)
         for a in (t["artist"], t["alartist"]):
             if a:
                 byat.setdefault((nkey(a), nkey(t["title"])), t)
@@ -950,7 +959,7 @@ def import_m3u(path, name=None):
         if os.sep == "/":
             entry = entry.replace("\\", "/")
         fp = entry if os.path.isabs(entry) else os.path.join(base, entry)
-        t = bypath.get(os.path.normcase(os.path.normpath(fp)))
+        t = bypath.get(os.path.normcase(os.path.normpath(fp))) or bytail.get(tail_key(fp))
         if not t:
             cands = []
             if os.path.isfile(fp):
