@@ -7,7 +7,7 @@ ventana propia. Solo usa la biblioteca estándar de Python 3.9+.
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, hashlib, json, mimetypes, os, platform, re, shutil, sqlite3
+import argparse, base64, hashlib, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1014,6 +1014,11 @@ def alac_to_flac(t):
 
 
 # ---------------------------------------------------------------- servidor HTTP
+# Cada ventana de Surco mantiene abierta /api/alive. El servidor vive mientras haya al menos una:
+# así no depende del proceso de Chromium, que en algunos escritorios se separa (otro scope de systemd,
+# o una ventana que se entrega a una instancia ya abierta) y engañaba al cierre automático.
+ALIVE = {"n": 0, "seen": False, "last": 0.0}
+ALIVE_LOCK = threading.Lock()
 # Surco funciona sin internet: la ventana solo puede hablar con este mismo servidor.
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' blob: data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
@@ -1052,6 +1057,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_file(WEB / path[1:], "font/woff2")
             if path == "/icon.svg":
                 return self.send_file(WEB / "icon.svg", "image/svg+xml")
+            if path == "/api/alive":
+                return self.alive()
             if path == "/api/ping":
                 return self.send_json({"app": "surco"})
             if path == "/api/status":
@@ -1133,6 +1140,33 @@ class H(BaseHTTPRequestHandler):
                 LIB["json"] = b""
             return self.send_json({"ok": True})
         self.send_error(404)
+
+    def alive(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with ALIVE_LOCK:
+            ALIVE["n"] += 1
+            ALIVE["seen"] = True
+        try:
+            self.wfile.write(b"retry: 1500\n\n")
+            self.wfile.flush()
+            self.connection.settimeout(20)
+            while True:
+                try:
+                    if not self.connection.recv(64):  # la ventana cerró la conexión
+                        break
+                except socket.timeout:
+                    self.wfile.write(b": sigo aqui\n\n")
+                    self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            with ALIVE_LOCK:
+                ALIVE["n"] -= 1
+                ALIVE["last"] = time.time()
+            self.close_connection = True
 
     def send_file(self, p, ctype, cache=True):
         b = Path(p).read_bytes()
@@ -1269,16 +1303,21 @@ def main():
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=scan, daemon=True).start()
-    print(f"Surco en {url}  (Ctrl+C para cerrar)")
-    proc = None if a.no_window else open_window(url)
+    print(f"Surco en {url}  (Ctrl+C para cerrar)", flush=True)
     try:
-        if proc:
-            t0 = time.time()
-            proc.wait()
-            if time.time() - t0 > 4:  # la ventana se cerró: cerramos también el servidor
-                return
+        if a.no_window:
+            while True:
+                time.sleep(3600)
+        # Cerrar la terminal no debe dejar una ventana abierta sin servidor.
+        if hasattr(signal, "SIGHUP"):
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        open_window(url)
         while True:
-            time.sleep(3600)
+            time.sleep(1)
+            with ALIVE_LOCK:
+                gone = ALIVE["seen"] and ALIVE["n"] == 0 and time.time() - ALIVE["last"] > 6
+            if gone:  # se cerró la última ventana (una recarga vuelve a conectarse antes)
+                return
     except KeyboardInterrupt:
         pass
     finally:

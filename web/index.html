@@ -686,6 +686,10 @@ let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 setSort(sortMode);setView(view);ghost();
 loadLibrary().then(()=>{loadLists();poll()},poll);
+/* mantiene vivo el servidor mientras esta ventana esté abierta */
+if(window.EventSource){const es=new EventSource('/api/alive');let lostT;
+ es.onopen=()=>clearTimeout(lostT);
+ es.onerror=()=>{clearTimeout(lostT);lostT=setTimeout(()=>{if(es.readyState!==1)toast('Se perdió la conexión con Surco. Ábrelo de nuevo desde el lanzador.')},4000)}}
 }
 </script>
 </body>

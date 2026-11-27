@@ -27,7 +27,7 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 - **Sin internet.** Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
 - **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
-- **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; al cerrarla, Surco se cierra. Si no, abre en tu navegador y se cierra con Ctrl+C en la terminal.
+- **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; si no, en tu navegador. Surco sigue abierto mientras haya alguna ventana suya y se cierra solo unos segundos después de cerrar la última. Si lo abriste desde una terminal, cerrar la terminal no lo cierra; con `--no-window` se detiene con Ctrl+C.
 - **Teclas multimedia.** Funcionan las teclas de reproducir, pausar, siguiente y anterior, y los controles de tu escritorio.
 
 ## Letras
