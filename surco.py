@@ -4,6 +4,8 @@
 Indexa tu biblioteca una sola vez (caché SQLite, escaneos posteriores solo
 revisan cambios), sirve la interfaz en http://127.0.0.1:8642 y la abre en una
 ventana propia. Solo usa la biblioteca estándar de Python 3.9+.
+El complemento «Lanzamientos nuevos» es lo único que se conecta a internet
+(MusicBrainz y Deezer), y solo si lo activas.
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
@@ -12,9 +14,12 @@ import struct, subprocess, sys, threading, time, unicodedata, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
-APP_DIR = Path(__file__).resolve().parent
+FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
 AUDIO_EXT = {".flac", ".mp3", ".m4a", ".mp4", ".aac", ".wav", ".wave", ".ogg", ".oga", ".opus"}
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
@@ -513,6 +518,10 @@ CREATE TABLE IF NOT EXISTS images(dir TEXT PRIMARY KEY, path TEXT);
 CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL);
 CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_key TEXT NOT NULL,
  PRIMARY KEY(playlist_id, pos));
+CREATE TABLE IF NOT EXISTS rel_artists(name TEXT PRIMARY KEY, mb_id TEXT, mb_name TEXT, dz_id TEXT, dz_name TEXT,
+ checked REAL, baseline INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS releases(key TEXT PRIMARY KEY, artist TEXT, title TEXT, kind TEXT, date TEXT, source TEXT,
+ url TEXT, found REAL, recent INTEGER, seen INTEGER DEFAULT 0, notified INTEGER DEFAULT 0);
 """
 DBLOCK = threading.Lock()
 
@@ -893,20 +902,81 @@ def safe_name(n):
     return n[:80] or "lista"
 
 
-def export_m3u(pl):
+M3U_MARK = "# Lista sincronizada por Surco"
+
+
+def export_m3u(pl, dest_dir=None, relative=False):
     lib = build_library()
-    out = ["#EXTM3U", "#PLAYLIST:" + pl["name"]]
+    dest_dir = Path(dest_dir or LISTS_DIR)
+    out = ["#EXTM3U", "#PLAYLIST:" + pl["name"]] + ([M3U_MARK] if relative else [])
+    # relativas solo si la carpeta de listas vive dentro de la biblioteca (p. ej. Música/Listas, como en un DAP)
+    roots = [os.path.abspath(d) for d in load_config().get("dirs", [])]
+    rel_ok = relative and any(os.path.commonpath([r, os.path.abspath(dest_dir)]) == r for r in roots
+                              if os.path.splitdrive(r)[0] == os.path.splitdrive(os.path.abspath(dest_dir))[0])
     for k in pl["items"]:
         t = lib["tracks"].get(lib["bypk"].get(k))
         if not t:
             out.append("# No está en la biblioteca: " + k)
             continue
-        out += ["#EXTINF:%d,%s - %s" % (round(t["duration"] or 0) or -1, t["artist"] or t["alartist"], t["title"]), t["path"]]
-    LISTS_DIR.mkdir(parents=True, exist_ok=True)
-    dest = LISTS_DIR / (safe_name(pl["name"]) + ".m3u8")
+        path = t["path"]
+        if rel_ok:  # rutas relativas: la lista sigue sirviendo si copias la biblioteca a un DAP o a otra computadora
+            path = os.path.relpath(path, dest_dir).replace(os.sep, "/")
+        out += ["#EXTINF:%d,%s - %s" % (round(t["duration"] or 0) or -1, t["artist"] or t["alartist"], t["title"]), path]
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / (safe_name(pl["name"]) + ".m3u8")
+    if relative and dest.exists() and M3U_MARK not in read_text(dest, 1 << 16):
+        # una lista que no hizo Surco (por ejemplo, la original del DAP): se respalda una vez, nunca se pierde
+        bak = dest.with_name(dest.name + ".antes-de-surco")
+        if not bak.exists():
+            dest.replace(bak)
     with open(dest, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
         f.write("\n".join(out) + "\n")
     return str(dest)
+
+
+def m3u_dir():
+    d = load_config().get("m3u_dir") or ""
+    return d if d and os.path.isdir(d) else ""
+
+
+M3U_LOCK = threading.Lock()
+
+
+def m3u_drop(name):
+    """Borra la copia .m3u8 de una lista, solo si la escribió Surco."""
+    d = m3u_dir()
+    f = Path(d) / (safe_name(name) + ".m3u8") if d else None
+    try:
+        if f and f.exists() and M3U_MARK in read_text(f, 1 << 16):
+            f.unlink()
+    except OSError:
+        pass
+
+
+def m3u_sync(pid=None):
+    """Mantiene al día la copia .m3u8 de las listas (de una o de todas) en la carpeta elegida."""
+    d = m3u_dir()
+    if not d:
+        return
+    with M3U_LOCK:
+        with DBLOCK:
+            try:
+                pls = [pl_get(pid)] if pid is not None else [pl_get(r[0]) for r in CON.execute("SELECT id FROM playlists").fetchall()]
+            except Bad:
+                return
+        for pl in pls:
+            try:
+                export_m3u(pl, d, relative=True)
+            except OSError:
+                pass
+
+
+def m3u_bg(pid=None, drop=None):
+    def run():
+        if drop:
+            m3u_drop(drop)
+        m3u_sync(pid)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def nkey(s):
@@ -983,19 +1053,244 @@ def import_m3u(path, name=None):
     return {"playlist": pl, "matched": len(keys), "total": len(keys) + len(missing), "missing": missing[:100]}
 
 
+# ---------------------------------------------------------------- complemento: lanzamientos nuevos
+# Lo ÚNICO de Surco que usa internet, y solo si el usuario lo activa. La ventana sigue sin poder salir
+# (CSP connect-src 'self'): quien consulta MusicBrainz y Deezer es este servidor, y solo con los
+# nombres de los artistas que el usuario eligió. No descarga música: solo avisa.
+REL = {"checking": False, "error": "", "progress": "", "wake": threading.Event()}
+REL_EVERY = 6 * 3600          # revisa cada 6 horas mientras Surco está abierto
+REL_RECENT = 45               # días: lo publicado en este lapso (o anunciado a futuro) cuenta como nuevo
+UA = "Surco/1.0 (reproductor local; complemento de lanzamientos)"
+_mb_last = [0.0]
+
+
+def rel_cfg():
+    c = load_config().get("releases") or {}
+    return {"enabled": bool(c.get("enabled")), "artists": [str(a) for a in c.get("artists", [])][:500],
+            "last": float(c.get("last") or 0)}
+
+
+def rel_set(**kw):
+    cfg = load_config()
+    cfg["releases"] = {**rel_cfg(), **kw}
+    save_config(cfg)
+
+
+def fetch_json(url, mb=False):
+    if not rel_cfg()["enabled"]:  # nunca salir a internet con el complemento apagado
+        raise Bad("El complemento está apagado.")
+    for intento in range(6):
+        if mb:  # MusicBrainz pide como máximo una consulta por segundo
+            wait = _mb_last[0] + 2.5 - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            _mb_last[0] = time.time()
+        try:
+            with urlopen(Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=20) as r:
+                return json.loads(r.read(4 << 20).decode("utf-8"))
+        except HTTPError as e:
+            if e.code not in (429, 502, 503) or intento == 5:  # 503/429: el servicio pide bajar el ritmo
+                raise
+            time.sleep(3 + intento * 3)
+
+
+def rnorm(s):
+    s = nkey(s)
+    s = re.sub(r"\s*[\(\[][^\)\]]*(deluxe|edition|edición|remaster|version|versión|expanded|anniversary)[^\)\]]*[\)\]]", "", s)
+    return re.sub(r"[^\w]+", "", s)
+
+
+def same_artist(a, b):
+    return rnorm(a) == rnorm(b)
+
+
+def mb_releases(name, row, since):
+    mbid = row["mb_id"]
+    if not mbid:
+        r = fetch_json("https://musicbrainz.org/ws/2/artist?fmt=json&limit=5&query=" + quote(f'artist:"{name}"'), mb=True)
+        best = next((a for a in r.get("artists", []) if int(a.get("score", 0)) >= 90 and same_artist(a.get("name"), name)), None)
+        if not best:
+            return None, None, []
+        mbid, row["mb_name"] = best["id"], best["name"]
+    q = f"arid:{mbid} AND firstreleasedate:[{since} TO 2999-12-31]"
+    r = fetch_json("https://musicbrainz.org/ws/2/release-group?fmt=json&limit=100&query=" + quote(q), mb=True)
+    out = []
+    for g in r.get("release-groups", []):
+        kind = (g.get("primary-type") or "").lower()
+        if kind not in ("album", "ep", "single"):
+            continue
+        sec = [x.lower() for x in g.get("secondary-types", [])]
+        if any(x in sec for x in ("compilation", "live", "remix", "demo", "dj-mix", "mixtape/street")):
+            kind = kind + " · " + sec[0]
+        out.append({"title": g.get("title"), "kind": kind, "date": g.get("first-release-date") or "",
+                    "url": "https://musicbrainz.org/release-group/" + g["id"], "source": "MusicBrainz"})
+    return mbid, row.get("mb_name"), out
+
+
+def dz_releases(name, row, since):
+    dzid = row["dz_id"]
+    if not dzid:
+        r = fetch_json("https://api.deezer.com/search/artist?limit=5&q=" + quote(name))
+        best = next((a for a in r.get("data", []) if same_artist(a.get("name"), name)), None)
+        if not best:
+            return None, None, []
+        dzid, row["dz_name"] = str(best["id"]), best["name"]
+    r = fetch_json(f"https://api.deezer.com/artist/{dzid}/albums?limit=100")
+    out = []
+    for a in r.get("data", []):
+        d = a.get("release_date") or ""
+        if d and d < since:
+            continue
+        kind = {"album": "album", "ep": "ep", "single": "single", "compile": "album · compilation"}.get(a.get("record_type"), "album")
+        out.append({"title": a.get("title"), "kind": kind, "date": d, "url": a.get("link") or "", "source": "Deezer"})
+    return dzid, row.get("dz_name"), out
+
+
+def rel_check():
+    cfg = rel_cfg()
+    if not cfg["enabled"] or REL["checking"]:
+        return
+    REL.update(checking=True, error="", progress="")
+    since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 400 * 86400))
+    recent = time.strftime("%Y-%m-%d", time.localtime(time.time() - REL_RECENT * 86400))
+    errors = 0
+    try:
+        for i, name in enumerate(cfg["artists"]):
+            if not rel_cfg()["enabled"]:
+                break
+            REL["progress"] = f"{i + 1} de {len(cfg['artists'])}: {name}"
+            with DBLOCK:
+                r = CON.execute("SELECT * FROM rel_artists WHERE name=?", (name,)).fetchone()
+            row = dict(r) if r else {"name": name, "mb_id": None, "mb_name": None, "dz_id": None, "dz_name": None, "baseline": 0}
+            found = []
+            for src in (mb_releases, dz_releases):
+                try:
+                    rid, rname, items = src(name, row, since)
+                    row["mb_id" if src is mb_releases else "dz_id"] = rid
+                    found += items
+                except Bad:
+                    raise
+                except Exception:
+                    errors += 1
+            now = time.time()
+            with DBLOCK:
+                for it in found:
+                    if not it.get("title"):
+                        continue
+                    key = rnorm(name) + "|" + rnorm(it["title"])
+                    is_recent = 1 if it["date"] and it["date"] >= recent else 0  # incluye lo anunciado a futuro
+                    # la primera vez solo cuenta lo reciente; el catálogo viejo entra ya «visto»
+                    seen = 0 if is_recent else 1
+                    CON.execute("INSERT OR IGNORE INTO releases(key,artist,title,kind,date,source,url,found,recent,seen,notified)"
+                                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                                (key, name, it["title"], it["kind"], it["date"], it["source"], it["url"], now, is_recent, seen, seen))
+                CON.execute("INSERT OR REPLACE INTO rel_artists(name,mb_id,mb_name,dz_id,dz_name,checked,baseline) VALUES(?,?,?,?,?,?,1)",
+                            (name, row.get("mb_id"), row.get("mb_name"), row.get("dz_id"), row.get("dz_name"), now))
+                CON.commit()
+        rel_set(last=time.time())
+        if errors:
+            REL["error"] = f"{errors} consultas fallaron (¿sin conexión?). Se reintentará en la próxima revisión."
+    except Bad:
+        pass
+    finally:
+        REL.update(checking=False, progress="")
+
+
+def rel_worker():
+    while True:
+        cfg = rel_cfg()
+        if cfg["enabled"] and cfg["artists"] and time.time() - cfg["last"] >= REL_EVERY:
+            rel_check()
+        REL["wake"].wait(600)
+        REL["wake"].clear()
+
+
+def rel_state():
+    cfg = rel_cfg()
+    with DBLOCK:
+        rows = [dict(r) for r in CON.execute("SELECT key,artist,title,kind,date,source,url,found,recent,seen,notified FROM releases "
+                                             "WHERE recent=1 ORDER BY date DESC, found DESC LIMIT 300")]
+        matched = {r["name"]: {"mb": r["mb_name"], "dz": r["dz_name"]} for r in CON.execute("SELECT name,mb_name,dz_name FROM rel_artists")}
+    # MusicBrainz y Deezer pueden traer el mismo disco: se juntan en una sola tarjeta
+    merged = {}
+    for r in rows:
+        k = r["key"]
+        if k in merged:
+            continue
+        merged[k] = r
+    return {**cfg, "checking": REL["checking"], "progress": REL["progress"], "error": REL["error"],
+            "matched": matched, "items": list(merged.values())}
+
+
+def rel_post(act, data):
+    if act == "config":
+        kw = {}
+        if "enabled" in data:
+            kw["enabled"] = bool(data["enabled"])
+        if "artists" in data:
+            arts = data["artists"]
+            if not isinstance(arts, list):
+                raise Bad("Lista de artistas no válida.")
+            kw["artists"] = list(dict.fromkeys(str(a).strip()[:200] for a in arts if str(a).strip()))[:500]
+            kw["last"] = 0  # que la próxima revisión incluya a los nuevos
+        rel_set(**kw)
+        REL["wake"].set()
+        return rel_state()
+    if act == "check":
+        if not rel_cfg()["enabled"]:
+            raise Bad("Activa el complemento primero.")
+        rel_set(last=0)
+        REL["wake"].set()
+        return {"ok": True}
+    if act in ("seen", "notified"):
+        keys = [str(k)[:600] for k in data.get("keys", []) if isinstance(k, str)][:1000]
+        with DBLOCK:
+            CON.executemany(f"UPDATE releases SET {act}=1 WHERE key=?", [(k,) for k in keys])
+            if act == "seen":
+                CON.executemany("UPDATE releases SET notified=1 WHERE key=?", [(k,) for k in keys])
+            CON.commit()
+        return {"ok": True}
+    if act == "forget":  # borrar todo lo que guardó el complemento
+        with DBLOCK:
+            CON.execute("DELETE FROM releases")
+            CON.execute("DELETE FROM rel_artists")
+            CON.commit()
+        rel_set(enabled=False, artists=[], last=0)
+        return rel_state()
+    raise Bad("Acción desconocida.")
+
+
 # ---------------------------------------------------------------- utilidades del sistema
 def has_ffmpeg():
     return shutil.which("ffmpeg") is not None
 
 
-def pick_folder():
+def pick_folder(title="Elige tu carpeta de música"):
     cmds = []
+    s = platform.system()
+    if s == "Windows":
+        ps = ("Add-Type -AssemblyName System.Windows.Forms;$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+              f"$d.Description='{title}';if($d.ShowDialog() -eq 'OK'){{$d.SelectedPath}}")
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
+                               timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            return r.stdout.strip()
+        except Exception:
+            return None
+    if s == "Darwin":
+        try:
+            r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{title}")'],
+                               capture_output=True, text=True, timeout=600)
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except Exception:
+            return None
     if shutil.which("zenity"):
-        cmds.append(["zenity", "--file-selection", "--directory", "--title=Elige tu carpeta de música"])
+        cmds.append(["zenity", "--file-selection", "--directory", "--title=" + title])
     if shutil.which("kdialog"):
         cmds.append(["kdialog", "--getexistingdirectory", str(Path.home())])
-    cmds.append([sys.executable, "-c", "import tkinter as t,tkinter.filedialog as f;r=t.Tk();r.withdraw();"
-                 "r.attributes('-topmost',1);print(f.askdirectory(title='Elige tu carpeta de música') or '')"])
+    if not FROZEN:  # dentro del ejecutable, sys.executable es Surco mismo
+        cmds.append([sys.executable, "-c", "import tkinter as t,tkinter.filedialog as f,sys;r=t.Tk();r.withdraw();"
+                     "r.attributes('-topmost',1);print(f.askdirectory(title=sys.argv[1]) or '')", title])
     for c in cmds:
         try:
             r = subprocess.run(c, capture_output=True, text=True, timeout=600)
@@ -1071,7 +1366,10 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/ping":
                 return self.send_json({"app": "surco"})
             if path == "/api/status":
-                return self.send_json({**STATE, "dirs": load_config().get("dirs", []), "ffmpeg": has_ffmpeg()})
+                cfg = load_config()
+                return self.send_json({**STATE, "dirs": cfg.get("dirs", []), "ffmpeg": has_ffmpeg(), "m3u_dir": cfg.get("m3u_dir", "")})
+            if path == "/api/releases":
+                return self.send_json(rel_state())
             if path == "/api/library":
                 lib = build_library()
                 self.send_response(200)
@@ -1102,7 +1400,7 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return self.send_error(400)
         if path == "/api/pick":
-            p = pick_folder()
+            p = pick_folder(str(data.get("title") or "Elige tu carpeta de música")[:80])
             return self.send_json({"path": p} if p is not None else {"error": "No hay un selector de carpetas disponible."})
         if path == "/api/dirs":
             dirs = [os.path.abspath(os.path.expanduser(str(d))) for d in data.get("dirs", []) if str(d).strip()]
@@ -1113,8 +1411,13 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=scan, daemon=True).start()
             return self.send_json({"ok": True})
         if path == "/api/rescan":
-            threading.Thread(target=scan, daemon=True).start()
+            threading.Thread(target=lambda: (scan(), m3u_sync()), daemon=True).start()
             return self.send_json({"ok": True})
+        if path.startswith("/api/releases/"):
+            try:
+                return self.send_json(rel_post(path[14:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path == "/api/play":
             pk = str(data.get("pk", ""))[:600]
             if pk:
@@ -1129,12 +1432,33 @@ class H(BaseHTTPRequestHandler):
             data = data if isinstance(data, dict) else {}
             try:
                 if path == "/api/playlists":
-                    return self.send_json({"playlist": pl_create(data.get("name"), pl_keys(data.get("keys", [])))})
+                    r = {"playlist": pl_create(data.get("name"), pl_keys(data.get("keys", [])))}
+                    m3u_bg(r["playlist"]["id"])
+                    return self.send_json(r)
                 if path == "/api/playlists/import":
-                    return self.send_json(import_m3u(data.get("path"), data.get("name")))
+                    r = import_m3u(data.get("path"), data.get("name"))
+                    m3u_bg(r["playlist"]["id"])
+                    return self.send_json(r)
+                if path == "/api/playlists/m3udir":
+                    d = str(data.get("dir") or "").strip()
+                    d = os.path.abspath(os.path.expanduser(d)) if d else ""
+                    if d and not os.path.isdir(d):
+                        raise Bad("No existe la carpeta: " + d)
+                    save_config({**load_config(), "m3u_dir": d})
+                    m3u_bg()
+                    return self.send_json({"ok": True, "dir": d})
                 m = re.fullmatch(r"/api/playlists/(\d+)/(rename|delete|add|remove|move|export)", path)
                 if m:
-                    return self.send_json(pl_action(int(m.group(1)), m.group(2), data))
+                    pid, act = int(m.group(1)), m.group(2)
+                    old = None
+                    if act in ("rename", "delete"):
+                        with DBLOCK:
+                            old = pl_get(pid)["name"]
+                    r = pl_action(pid, act, data)
+                    if act != "export":
+                        m3u_bg(None if act == "delete" else pid, drop=old if old and (act == "delete" or
+                               safe_name(old) != safe_name(r["playlist"]["name"])) else None)
+                    return self.send_json(r)
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
             except OSError as e:
@@ -1266,7 +1590,9 @@ def find_browser():
                 if base and p.exists():
                     return str(p)
     if platform.system() == "Darwin":
-        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                  "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"):
             if os.path.exists(p):
                 return p
     return None
@@ -1288,6 +1614,9 @@ def open_window(url):
 
 
 def main():
+    for name in ("stdout", "stderr"):  # el ejecutable de Windows no tiene consola
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w"))
     ap = argparse.ArgumentParser(description="Surco: reproductor local con forma de caja de discos.")
     ap.add_argument("--music", action="append", help="Carpeta de música (se puede repetir). Se guarda para la próxima vez.")
     ap.add_argument("--port", type=int, default=8642)
@@ -1312,6 +1641,7 @@ def main():
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=scan, daemon=True).start()
+    threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
     print(f"Surco en {url}  (Ctrl+C para cerrar)", flush=True)
     try:
         if a.no_window:

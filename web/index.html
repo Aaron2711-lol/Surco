@@ -48,9 +48,28 @@ body.has-bar .app{padding-bottom:77px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;background:var(--ink);color:var(--bg);font:700 15px/1 Archivo,sans-serif}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
-.prog{margin-top:16px;font-size:14px;color:var(--mute)}
-.prog i{display:block;height:3px;background:var(--line);margin-top:6px;border-radius:3px;overflow:hidden}
-.prog i b{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+/* el surco: una espiral de afuera hacia adentro, como avanza la aguja. Marca del título y progreso del escaneo */
+.spiral{flex:none;overflow:visible}
+.spiral path{fill:none;stroke-linecap:round}
+.spiral .g0{stroke:var(--line);stroke-width:1.1}
+.spiral .g1{stroke:var(--ink);stroke-width:1.4;transition:stroke-dashoffset .35s ease-out}
+.spiral .nd{fill:#d65a3a}
+.prog{margin-top:18px;display:flex;align-items:center;gap:14px;font-size:14px;color:var(--mute)}
+.prog .spiral{width:64px;height:64px}
+.prog .g0{stroke:color-mix(in srgb,var(--mute) 45%,transparent)}
+.prog.busy .spiral{animation:spin 5s linear infinite}
+.prog.busy .g1{opacity:0}
+.side h1{display:flex;align-items:center;gap:12px}
+.side h1 .spiral{width:.8em;height:.8em}
+.side h1 .g0{stroke:var(--ink);stroke-width:2.2}
+/* anillos tenues de un disco a medio sacar, en la esquina del panel */
+.side{background:radial-gradient(circle at 100% 100%,transparent 0 150px,var(--bg) 210px) right bottom/230px 230px no-repeat,
+ repeating-radial-gradient(circle at 100% 100%,transparent 0 5px,color-mix(in srgb,var(--line) 75%,transparent) 5.5px 6.2px) right bottom/230px 230px no-repeat;background-attachment:local}
+/* surco de salida: la zona lisa al final del disco, donde se graban las inscripciones */
+.runout{display:flex;align-items:center;gap:12px;margin:22px 6px 4px;color:var(--mute);font-size:12px;letter-spacing:.04em}
+.runout svg{flex:none;width:34px;height:34px}
+.runout circle{fill:none;stroke:var(--line)}
+.runout span{font-style:italic}
 .wall{position:relative;overflow:hidden;display:flex;flex-direction:column}
 .shelf{flex:1;display:flex;align-items:center;gap:38px;overflow-x:auto;overflow-y:hidden;padding:24px max(2.5vw,16px) 30px;scroll-behavior:smooth;scrollbar-width:thin}
 .grp{flex:none;display:flex;flex-direction:column}
@@ -114,6 +133,7 @@ body.dragging .wall::after{content:"Suelta la carpeta";position:absolute;inset:1
 .tl b{color:var(--mute);font-weight:400;text-align:right}
 .tl time{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tl .now{background:var(--bg2)}.tl .now span{font-weight:700}
+.tl span i{font-style:normal;font-weight:400;color:var(--mute)}
 .eq{display:inline-flex;gap:2px;height:12px;align-items:flex-end;justify-self:end}
 .eq i{width:3px;background:var(--ink);animation:eq .9s ease-in-out infinite alternate}
 .eq i:nth-child(2){animation-delay:-.3s}.eq i:nth-child(3){animation-delay:-.6s}
@@ -218,6 +238,37 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .wall.listed .shelf,.wall.listed .pile{display:none}
 .lists{flex:1;overflow-y:auto;padding:24px max(2.5vw,16px) 40px;display:none}
 .wall.listed .lists{display:block}
+.news{flex:1;overflow-y:auto;padding:24px max(2.5vw,16px) 40px;display:none}
+.wall.newsed .shelf,.wall.newsed .pile,.wall.newsed .lists{display:none}.wall.newsed .news{display:block}
+.badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:#c8553d;color:#fff;font:700 11px/1 Archivo,sans-serif}
+.badge:empty{display:none}
+.m3u{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:-12px 0 28px;font-size:14px;color:var(--mute)}
+.m3u code{color:var(--ink);font:14px/1.4 "Courier Prime",monospace;overflow-wrap:anywhere}
+.m3u .btn{min-height:36px;padding:0 14px;font-size:14px}
+.addon{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:18px}
+.addon>p{color:var(--mute);font-size:14px;margin:10px 0 0}
+.sw{display:flex;align-items:center;gap:12px;cursor:pointer;font:700 17px/1.2 Archivo,sans-serif}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw span{flex:none;width:46px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--panel);transition:transform .2s}
+.sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.relart{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.relart li label{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;font-size:14px}
+.relart li label:hover{background:var(--bg2)}
+.relart small{margin-left:auto;color:var(--mute);white-space:nowrap}
+.relart input{width:18px;height:18px;accent-color:var(--ink)}
+.relart .none{padding:12px;color:var(--mute)}
+.addon .btns{margin-top:12px}.addon .field{margin-top:14px}
+.rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.rels li{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
+.rels li.new{border-color:var(--ink)}
+.rels b{font:700 17px/1.25 Archivo,sans-serif;overflow-wrap:anywhere}
+.rels .ra{color:var(--ink)}.rels .rm{color:var(--mute);font-size:13px}
+.rels .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rels .tags span{border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px}
+.rels .tags .have{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.rels a{color:var(--mute);font-size:13px;justify-self:start}
 .lhead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;margin-bottom:30px}
 .lhead h2,.pldh h2{font:800 34px/1.05 Archivo,sans-serif;margin:0;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}
 .lhead p{margin:4px 0 0;color:var(--mute);font-size:14px}
@@ -269,18 +320,19 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
    <button data-s="genre" aria-pressed="true">Género</button><button data-s="artist" aria-pressed="false">Artista</button><button data-s="az" aria-pressed="false">A–Z</button><button data-s="plays" aria-pressed="false">Más escuchados</button>
   </div>
   <div class="seg" role="group" aria-label="Vista" id="view">
-   <button data-v="shelf" aria-pressed="true">Estante</button><button data-v="pile" aria-pressed="false">Pila</button><button data-v="lists" aria-pressed="false">Listas</button>
+   <button data-v="shelf" aria-pressed="true">Estante</button><button data-v="pile" aria-pressed="false">Pila</button><button data-v="lists" aria-pressed="false">Listas</button><button data-v="news" aria-pressed="false" id="newsBtn" hidden>Novedades<span class="badge" id="newsN"></span></button>
   </div>
  </header>
  <aside class="side">
-  <h1>Surco</h1>
+  <h1><svg class="spiral" id="logoSp" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><circle class="nd" cx="60" cy="60" r="9"/></svg>Surco</h1>
   <p>Tu música, archivada como una colección de discos.</p>
   <p class="stats" id="stats">Cargando la biblioteca…</p>
   <div class="btns">
    <button class="btn ghost" id="openCfg">Carpetas</button>
    <button class="btn ghost" id="rescan">Volver a escanear</button>
+   <button class="btn ghost" id="openAddons">Complementos</button>
   </div>
-  <div class="prog" id="prog" hidden><span>Revisando los surcos…</span><i><b></b></i></div>
+  <div class="prog" id="prog" hidden><svg class="spiral" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><path class="g1"/><circle class="nd" r="3.2" cx="-9" cy="-9"/></svg><span>Revisando los surcos…</span></div>
   <div class="how">
    <h2>Cómo escarbar</h2>
    <ul>
@@ -298,6 +350,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   <div class="shelf" id="shelf"></div>
   <div class="pile" id="pile"></div>
   <div class="lists" id="lists"></div>
+  <div class="news" id="news"></div>
   <div class="drop" id="drop" hidden>
    <div>
     <h2>¿Dónde vive tu música?</h2>
@@ -327,8 +380,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   </div>
   <div class="chips" id="rChips"></div>
   <div class="acts" id="rActs"><button class="pill" id="rLyr" aria-controls="lyr" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Letra</button><button class="pill" id="rLater">Reproducir después</button><button class="pill" id="rAdd" aria-haspopup="menu" aria-expanded="false">Agregar a lista</button></div>
-  <div class="tlh"><span>Lista de pistas</span><span id="rLen"></span></div>
+  <div class="tlh"><span id="rTlh">Lista de pistas</span><span id="rLen"></span></div>
   <ol class="tl" id="rTracks"></ol>
+  <div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>
  </aside>
 </div>
 
@@ -362,6 +416,23 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
  <div class="lybody" id="lyBody" tabindex="-1"></div>
 </aside>
 <div class="menu" id="menu" role="menu" hidden></div>
+<div class="cfg" id="addons" hidden role="dialog" aria-modal="true" aria-labelledby="adT">
+ <div class="cfgbox">
+  <div class="nh"><div><h2 id="adT">Complementos</h2><p>Surco funciona sin internet. Los complementos son opcionales y vienen apagados.</p></div><button class="round" id="adClose" aria-label="Cerrar"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
+  <section class="addon">
+   <label class="sw"><input type="checkbox" id="relOn"><span aria-hidden="true"></span>Lanzamientos nuevos</label>
+   <p>Mientras Surco está abierto, revisa cada 6 horas si los artistas que elijas sacaron un álbum, EP o sencillo, y te avisa. Para eso consulta MusicBrainz y Deezer, solo con los nombres de esos artistas. No descarga música. Al apagarlo, Surco vuelve a no usar internet.</p>
+   <div id="relBody" hidden>
+    <input class="field" id="relQ" type="search" placeholder="Buscar un artista de tu biblioteca" aria-label="Buscar un artista de tu biblioteca">
+    <div class="btns"><button class="btn ghost" id="relTop">Elegir mis 30 más escuchados</button><button class="btn ghost" id="relNone">Quitar todos</button></div>
+    <ul class="relart" id="relArt" aria-label="Artistas a seguir"></ul>
+    <form class="pathf" id="relAddF"><input class="search" name="a" style="width:100%" placeholder="Agregar un artista que no está en tu biblioteca" aria-label="Agregar un artista que no está en tu biblioteca"><button class="btn ghost">Agregar</button></form>
+    <div class="btns"><button class="btn" id="relCheck">Revisar ahora</button><button class="btn ghost" id="relForget">Borrar datos del complemento</button></div>
+    <p class="stats" id="relStat" role="status"></p>
+   </div>
+  </section>
+ </div>
+</div>
 <div class="cfg" id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP">
  <form class="cfgbox" id="askF">
   <div class="nh"><div><h2 id="askT"></h2><p id="askP"></p></div></div>
@@ -452,20 +523,29 @@ wall.addEventListener('click',e=>{const s=e.target.closest('[data-id]');if(s){pe
 /* ---------- disco abierto ---------- */
 const rec=$('#rec'),deck=$('#deck');let lastFocus=null;
 function tint(al){rec.style.setProperty('--tint',al.color||al.fb)}
-function openAlbum(al){openAl=al;lastFocus=document.activeElement;const u=coverUrl(al),bg=u?`url("${u}")`:'none';
+/* rQ: el disco se abrió desde la barra mientras suena una lista; entonces la lista de pistas muestra la cola de esa lista */
+let rQ=false;const qMode=()=>rQ&&qctx.list!=null;
+function openAlbum(al,fromBar){rQ=!!fromBar;lastFocus=document.activeElement;fillAlbum(al);
+ rec.hidden=false;rec.classList.remove('open');requestAnimationFrame(()=>requestAnimationFrame(()=>rec.classList.add('open')));syncDeck();$('#rClose').focus({preventScroll:true});
+ if(qMode()){const n=$('#rTracks .now');if(n)n.scrollIntoView({block:'center'})}}
+function fillAlbum(al){openAl=al;const u=coverUrl(al),bg=u?`url("${u}")`:'none';
  for(const id of['#rSleeve','#rLbl']){$(id).style.backgroundImage=bg;$(id).style.backgroundColor=al.color||al.fb}
  $('#rTitle').textContent=al.title;$('#rArtist').textContent=al.artist;tint(al);
  const fm=[...new Set(al.tracks.map(fmtOf).filter(Boolean))],p=alPlays(al);
  $('#rChips').innerHTML=[al.year,al.genre!=='Sin clasificar'&&al.genre,`${al.tracks.length} pistas`,fm.length===1?fm[0]:fm.length?'Formatos mixtos':'',p?`${num(p)} reproducciones`:'',al.tracks.some(t=>t.codec==='ALAC')&&!ffmpeg?'ALAC: instala ffmpeg':''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
- drawTracks();rec.hidden=false;rec.classList.remove('open');requestAnimationFrame(()=>requestAnimationFrame(()=>rec.classList.add('open')));syncDeck();$('#rClose').focus({preventScroll:true})}
-function drawTracks(){const al=openAl;if(!al)return;const multi=new Set(al.tracks.map(t=>t.disc||1)).size>1;
+ drawTracks()}
+function drawTracks(){const al=openAl;if(!al)return;
+ if(qMode()){const pl=plById(qctx.list);$('#rTlh').textContent=pl?'Lista · '+pl.name:'Lista de reproducción';
+  $('#rTracks').innerHTML=queue.map((x,i)=>{const t=x.t,now=i===qi;return`<li><button data-i="${i}" class="${now?'now':''}"><b>${i+1}</b><span>${esc(t.title)} <i>· ${esc(t.artist||x.al.artist)}</i></span>${now?'<span class="eq"><i></i><i></i><i></i></span>':`<time>${t.duration?fmtT(t.duration):'–:––'}</time>`}</button><button class="more" data-more="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Más opciones para «${esc(t.title)}»">${DOTS}</button></li>`}).join('');
+  const tot=queue.reduce((s,x)=>s+(x.t.duration||0),0);$('#rLen').textContent=durTxt(tot);$('#rTracks').classList.toggle('paused',au.paused);return}
+ $('#rTlh').textContent='Lista de pistas';const multi=new Set(al.tracks.map(t=>t.disc||1)).size>1;
  $('#rTracks').innerHTML=al.tracks.map((t,i)=>{const now=cur&&cur.t.id===t.id;return`<li><button data-i="${i}" class="${now?'now':''}"><b>${multi?(t.disc||1)+'·':''}${t.track||i+1}</b><span>${esc(t.title)}</span>${now?'<span class="eq"><i></i><i></i><i></i></span>':`<time>${t.duration?fmtT(t.duration):'–:––'}</time>`}</button><button class="more" data-more="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Más opciones para «${esc(t.title)}»">${DOTS}</button></li>`}).join('');
  const tot=al.tracks.reduce((s,t)=>s+(t.duration||0),0);$('#rLen').textContent=!tot?'':tot<600?fmtT(tot):Math.round(tot/60)+' min';$('#rTracks').classList.toggle('paused',au.paused)}
 function closeAlbum(){rec.hidden=true;openAl=null;if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
-$('#rTracks').addEventListener('click',e=>{const m=e.target.closest('[data-more]');if(m){trackMenu(m,openAl,openAl.tracks[+m.dataset.more]);return}const b=e.target.closest('button[data-i]');if(b)playAlbum(openAl,+b.dataset.i)});
+$('#rTracks').addEventListener('click',e=>{const q=qMode(),m=e.target.closest('[data-more]');if(m){const i=+m.dataset.more;if(q)trackMenu(m,queue[i].al,queue[i].t);else trackMenu(m,openAl,openAl.tracks[i]);return}const b=e.target.closest('button[data-i]');if(b){if(q)playAt(+b.dataset.i);else playAlbum(openAl,+b.dataset.i)}});
 $('#rLater').addEventListener('click',()=>playLater(openAl.tracks.map(t=>({t,al:openAl}))));
 $('#rAdd').addEventListener('click',e=>openMenu(e.currentTarget,picker(openAl.tracks.map(t=>t.pk),openAl.title)));
-$('#rPlay').addEventListener('click',()=>{if(cur&&qctx.album===openAl.id)toggle();else playAlbum(openAl,0)});
+$('#rPlay').addEventListener('click',()=>{if(cur&&(qctx.album===openAl.id||qMode()))toggle();else playAlbum(openAl,0)});
 $('#rClose').addEventListener('click',closeAlbum);
 $('#stage').addEventListener('click',e=>{if(e.target.id==='stage')closeAlbum()});
 
@@ -481,7 +561,7 @@ function playAlbum(al,i){playQueue(al.tracks.map(t=>({t,al})),i,{album:al.id})}
 function playLater(items){if(!items.length)return;if(!cur){playQueue(items,0,{});return}upNext.push(...items);
  toast(items.length===1?`Sonará después: «${items[0].t.title}»`:`${num(items.length)} pistas sonarán después de esta.`)}
 function playAt(i){const it=queue[i];if(!it)return;qi=i;const {t,al}=it;cur={al,t};counted=false;au.src=`/audio/${t.id}`;
- au.play().catch(err=>{if(err.name==='NotSupportedError')unsupported(t);else if(err.name!=='AbortError')toast('No pude iniciar la reproducción. Toca reproducir de nuevo.')});showBar();drawTracks();session();lyLoad();markList()}
+ au.play().catch(err=>{if(err.name==='NotSupportedError')unsupported(t);else if(err.name!=='AbortError')toast('No pude iniciar la reproducción. Toca reproducir de nuevo.')});showBar();if(qMode()&&!rec.hidden&&openAl!==al){fillAlbum(al);syncDeck()}else drawTracks();session();lyLoad();markList()}
 function unsupported(t){toast(t.codec==='ALAC'&&!ffmpeg?'Para escuchar ALAC instala ffmpeg y vuelve a abrir Surco: lo convierte a FLAC, sin pérdida.':`No pude reproducir «${t.title}» (${t.codec||'formato desconocido'}).`)}
 function toggle(){if(!cur)return;au.paused?au.play().catch(()=>{}):au.pause()}
 function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;return}
@@ -504,8 +584,8 @@ sk.addEventListener('input',()=>{seeking=true;setP(sk,sk.value/10);$('#bCur').te
 sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
 $('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
 $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click',()=>next(-1));$('#bNext').addEventListener('click',()=>next(1));
-$('#bCover').addEventListener('click',()=>cur&&openAlbum(cur.al));
-document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'){if(!$('#ask').hidden){askEnd(null);return}if(!$('#cfg').hidden){$('#cfg').hidden=true;return}if(!lyr.hidden){closeLyrics();return}if(!rec.hidden){closeAlbum();return}}
+$('#bCover').addEventListener('click',()=>cur&&openAlbum(cur.al,true));
+document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'){if(!$('#ask').hidden){askEnd(null);return}if(!$('#cfg').hidden){$('#cfg').hidden=true;return}if(!$('#addons').hidden){$('#addons').hidden=true;return}if(!lyr.hidden){closeLyrics();return}if(!rec.hidden){closeAlbum();return}}
  if(tag==='INPUT'&&e.target.type!=='range'||tag==='TEXTAREA')return;
  if(e.code==='Space'&&tag!=='BUTTON'&&cur){e.preventDefault();toggle()}
  else if(e.key==='MediaTrackNext')next(1);else if(e.key==='MediaTrackPrevious')next(-1)});
@@ -576,7 +656,7 @@ $('#ask').addEventListener('click',e=>{if(e.target.id==='ask')askEnd(null)});
 let liveT;function live(m){const l=$('#live');l.textContent='';clearTimeout(liveT);liveT=setTimeout(()=>{l.textContent=m},60)}
 
 /* ---------- listas de reproducción ---------- */
-const listsEl=$('#lists');let lists=[],openList=null,listNote='',plChain=Promise.resolve();
+const listsEl=$('#lists');let lists=[],openList=null,listNote='',plChain=Promise.resolve(),m3uDir='';
 const plById=id=>lists.find(p=>p.id===id);
 const pistas=n=>n===1?'1 pista':num(n)+' pistas';
 const durTxt=s=>!s?'':s<3600?Math.max(1,Math.round(s/60))+' min':(s/3600).toFixed(1).replace('.',',')+' h';
@@ -592,7 +672,10 @@ function crate(pl){const len=plLen(pl);return`<button class="crate" data-pl="${p
 function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();return}openList=null;
  const L=lists.filter(p=>!query||p.name.toLowerCase().includes(query));
  listsEl.innerHTML=`<div class="lhead"><div><h2>Listas</h2><p>${lists.length?`${num(lists.length)} ${lists.length===1?'caja':'cajas'} de discos armadas a mano`:'Junta pistas de cualquier disco en una caja propia.'}</p></div>
+  <div class="btns" style="margin:0"><button class="btn" data-new>+ Nueva lista</button></div>
   <form class="pathf" id="impF"><input name="p" placeholder="Ruta de un .m3u8 para importar" aria-label="Ruta de una lista .m3u8 para importar"><button class="btn ghost">Importar</button></form></div>
+  <div class="m3u">${m3uDir?`<span>Cada lista se guarda también como .m3u8 en <code>${esc(m3uDir)}</code></span><button class="btn ghost" data-m3u="pick">Cambiar</button><button class="btn ghost" data-m3u="off">Dejar de copiar</button>`
+   :`<span>Guarda una copia .m3u8 de cada lista, siempre al día, en una carpeta (por ejemplo, la de tu DAP).</span><button class="btn ghost" data-m3u="pick">Elegir carpeta</button>`}</div>
   <div class="crates"><button class="crate new" data-new><span class="recs"></span><span class="front"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8"/></svg><b>Nueva lista</b></span><span class="cmeta">&nbsp;</span></button>${L.map(crate).join('')}</div>
   ${query&&!L.length?'<p class="stats" style="margin-top:24px">Ninguna lista coincide con la búsqueda.</p>':''}`}
 function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLists();return}
@@ -603,9 +686,9 @@ function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLi
   return`<li draggable="true" data-pos="${pos}" data-tid="${t.id}" class="${now?'now':''}">${grip}<span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-play="${pos}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time><button class="round sm" data-plrm="${pos}" aria-label="Quitar «${esc(t.title)}» de la lista">${XS}</button></li>`};
  listsEl.innerHTML=`<button class="back" data-back>← Todas las listas</button>
   <div class="pldh"><span class="crate" aria-hidden="true">${crateArt(pl)}<span class="front"></span></span><div><p class="eyebrow">Lista</p><h2 id="plT" tabindex="-1">${esc(pl.name)}</h2><p class="stats">${pistas(n)}${len?' · '+durTxt(len):''}${ok<n?` · ${num(n-ok)} no ${n-ok===1?'está':'están'} en la biblioteca`:''}</p></div></div>
-  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}Reproducir</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>Aleatorio</button><button class="btn ghost" data-act="rename">Renombrar</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>Exportar .m3u8</button><button class="btn ghost" data-act="delete">Borrar</button></div>
+  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}Reproducir</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>Aleatorio</button><button class="btn ghost" data-act="rename">Renombrar</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>Exportar .m3u8</button><button class="btn ghost" data-act="delete">Borrar</button><button class="btn ghost" data-new>+ Nueva lista</button></div>
   ${listNote?`<p class="note" role="status">${listNote}</p>`:''}
-  ${n?`<p class="hint" id="plHint">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol>`
+  ${n?`<p class="hint" id="plHint">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>`
    :'<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>Esta caja está vacía</h3><p>Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.</p></div></div>'}`}
 function markList(){$$('#pli li[data-tid]').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
 function openPl(id){openList=id;listNote='';drawLists();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
@@ -622,6 +705,8 @@ async function plMove(pl,from,to,keyboard){if(from===to||to<0||to>=pl.items.leng
  live(`«${title}» ahora en la posición ${to+1} de ${pl.items.length}.`);
  try{const r=await plCall(`/api/playlists/${pl.id}/move`,{from,to});Object.assign(pl,r.playlist)}catch(e){toast('No pude guardar el nuevo orden.');await loadLists()}}
 listsEl.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.m3u){b.disabled=true;try{let d='';if(b.dataset.m3u==='pick'){const r=await api('/api/pick',{title:'Carpeta para las listas .m3u8'});if(r.error){toast(r.error);return}if(!r.path)return;d=r.path}
+  const r=await api('/api/playlists/m3udir',{dir:d});if(r.error){toast(r.error);return}m3uDir=r.dir;drawLists();toast(d?'Listo: tus listas se copian como .m3u8 en esa carpeta.':'Ya no se copian las listas.')}finally{b.disabled=false}return}
  if(b.matches('[data-new]')){const p=await newList([],'');if(p)openPl(p.id);return}
  if(b.matches('.crate[data-pl]')){openPl(+b.dataset.pl);return}
  if(b.matches('[data-back]')){const id=openList;openList=null;drawLists();const c=listsEl.querySelector(`.crate[data-pl="${id}"]`);if(c)c.focus();return}
@@ -664,20 +749,76 @@ $('#cfgClose').addEventListener('click',()=>$('#cfg').hidden=true);
 $('#cfg').addEventListener('click',e=>{if(e.target.id==='cfg')$('#cfg').hidden=true});
 $('#rescan').addEventListener('click',async()=>{await api('/api/rescan',{});poll()});
 let polling=false;
-async function poll(){if(polling)return;polling=true;const pg=$('#prog'),bar=pg.querySelector('b'),lab=pg.querySelector('span');
- try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;$('#ffNote').hidden=ffmpeg;
+/* espiral de Arquímedes de afuera hacia adentro; la misma del título */
+function spiralD(turns,rOut,rIn){let d='';const n=turns*90;for(let i=0;i<=n;i++){const a=i/90*2*Math.PI-Math.PI/2,r=rOut-(rOut-rIn)*i/n;d+=(i?'L':'M')+(60+r*Math.cos(a)).toFixed(2)+' '+(60+r*Math.sin(a)).toFixed(2)}return d}
+$('#logoSp path').setAttribute('d',spiralD(4,56,16));
+const spP=$('#prog .g0'),spF=$('#prog .g1'),spN=$('#prog .nd');[spP,spF].forEach(x=>x.setAttribute('d',spiralD(6,56,12)));
+let spLen=0;function spiralAt(p){if(!spLen){spLen=spF.getTotalLength();spF.style.strokeDasharray=spLen;if(!spLen)return}const l=spLen*Math.max(0,Math.min(1,p));spF.style.strokeDashoffset=spLen-l;const pt=spF.getPointAtLength(l);spN.setAttribute('cx',pt.x);spN.setAttribute('cy',pt.y)}
+async function poll(){if(polling)return;polling=true;const pg=$('#prog'),lab=pg.querySelector('span');
+ try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;if(m3uDir!==(s.m3u_dir||'')){m3uDir=s.m3u_dir||'';if(view==='lists'&&openList===null)drawLists()}$('#ffNote').hidden=ffmpeg;
   if(!dirs.length&&!albums.length){$('#drop').hidden=false;$('#stats').textContent='Todavía no hay discos en el estante.'}
-  if(s.scanning){pg.hidden=false;if(s.total){bar.style.width=s.done/s.total*100+'%';lab.textContent=`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{bar.style.width='4%';lab.textContent=`Buscando archivos… ${num(s.found)}`}}
+  if(s.scanning){pg.hidden=false;pg.classList.toggle('busy',!s.total);if(s.total){spiralAt(s.done/s.total);lab.textContent=`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{spiralAt(0);lab.textContent=`Buscando archivos… ${num(s.found)}`}}
   else pg.hidden=true;
   if(s.version!==libVer&&(!s.scanning||!albums.length))await loadLibrary();
   if(s.error)toast('Error al escanear: '+s.error);
   if(!s.scanning)break;await new Promise(r=>setTimeout(r,700))}}
  catch(e){toast('Se perdió la conexión con Surco. ¿Se cerró el programa?')}finally{polling=false}}
 
+
+/* ---------- complemento: lanzamientos nuevos (apagado por defecto; lo único que usa internet, y lo hace el servidor) ---------- */
+let rel={enabled:false,artists:[],items:[],matched:{}},relSaveT,relPollT;
+const relArtists=()=>{const m=new Map;for(const al of albums){const a=al.artist;if(!a||/^(varios|various|va)\b/i.test(a))continue;const x=m.get(a)||{name:a,discs:0,plays:0};x.discs++;for(const t of al.tracks)x.plays+=t.plays||0;m.set(a,x)}
+ return[...m.values()].sort((a,b)=>b.plays-a.plays||b.discs-a.discs||a.name.localeCompare(b.name,'es'))};
+const rnorm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s*[\(\[][^\)\]]*(deluxe|edition|edición|remaster|version|versión|expanded|anniversary|explicit)[^\)\]]*[\)\]]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
+function haveIt(r){const a=rnorm(r.artist),ti=rnorm(r.title);return albums.some(al=>rnorm(al.artist)===a&&rnorm(al.title)===ti)}
+const KIND={album:'Álbum',ep:'EP',single:'Sencillo'};
+const kindTxt=k=>{const [p,s]=String(k||'').split(' · ');return(KIND[p]||p)+(s?' · '+s:'')};
+const dateTxt=d=>{if(!d)return'Sin fecha';const t=new Date(d.length===10?d+'T12:00':d);if(isNaN(t))return d;const s=t.toLocaleDateString('es-MX',d.length===4?{year:'numeric'}:d.length===7?{year:'numeric',month:'long'}:{year:'numeric',month:'long',day:'numeric'});return t>new Date()?'Sale el '+s:s};
+function drawNews(){const el=$('#news'),items=rel.items.filter(r=>!query||(r.artist+' '+r.title).toLowerCase().includes(query));
+ el.innerHTML=`<div class="lhead"><div><h2>Novedades</h2><p>${rel.artists.length?`Lo que sacaron (o anunciaron) en los últimos 45 días ${rel.artists.length===1?'el artista':'los '+num(rel.artists.length)+' artistas'} que sigues.`:'Elige en Complementos los artistas que quieres seguir.'}</p></div>
+  <div class="btns" style="margin:0"><button class="btn ghost" data-relcfg>Elegir artistas</button><button class="btn ghost" data-relcheck${rel.checking?' disabled':''}>${rel.checking?'Revisando…':'Revisar ahora'}</button></div></div>
+  ${rel.checking&&rel.progress?`<p class="stats" style="margin:-14px 0 20px">Revisando ${esc(rel.progress)}</p>`:''}
+  ${items.length?`<ul class="rels">${items.map(r=>`<li class="${r.seen?'':'new'}"><span class="rm">${esc(dateTxt(r.date))}</span><b>${esc(r.title)}</b><span class="ra">${esc(r.artist)}</span>
+   <span class="tags"><span>${esc(kindTxt(r.kind))}</span>${r.seen?'':'<span>Nuevo</span>'}${haveIt(r)?'<span class="have">Ya lo tienes</span>':''}</span>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Ver en ${esc(r.source)} ↗</a>`:''}</li>`).join('')}</ul>`
+   :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${rel.last?'Nada nuevo por ahora':'Todavía no reviso'}</h3><p>${rel.last?'Cuando alguno de tus artistas saque algo, aparecerá aquí y te avisaré.':'La primera revisión empieza en cuanto elijas artistas.'}</p></div></div>`}`;
+ const unseen=rel.items.filter(r=>!r.seen).map(r=>r.key);if(unseen.length&&document.visibilityState==='visible'){api('/api/releases/seen',{keys:unseen});rel.items.forEach(r=>{r.seen=1;r.notified=1});setTimeout(newsBadge,1500)}}
+function newsBadge(){const n=rel.items.filter(r=>!r.seen).length;$('#newsN').textContent=n?(n>99?'99+':n):'';$('#newsBtn').hidden=!rel.enabled;if(!rel.enabled&&view==='news')setView('shelf')}
+function notifyNew(){const fresh=rel.items.filter(r=>!r.notified);if(!fresh.length)return;
+ if('Notification'in window&&Notification.permission==='granted'){const r=fresh[0];try{const n=new Notification(fresh.length===1?`${r.artist}: ${r.title}`:`${num(fresh.length)} lanzamientos nuevos`,{body:fresh.length===1?`${kindTxt(r.kind)} · ${dateTxt(r.date)}`:fresh.slice(0,4).map(x=>`${x.artist} — ${x.title}`).join('\n'),icon:'/icon.svg',tag:'surco-rel'});n.onclick=()=>{window.focus();setView('news')}}catch(e){}}
+ else toast(fresh.length===1?`Nuevo de ${fresh[0].artist}: «${fresh[0].title}»`:`${num(fresh.length)} lanzamientos nuevos en Novedades.`);
+ api('/api/releases/notified',{keys:fresh.map(r=>r.key)});fresh.forEach(r=>r.notified=1)}
+async function relLoad(){try{rel=await fetch('/api/releases').then(r=>r.json())}catch(e){return}newsBadge();notifyNew();
+ if(view==='news')drawNews();if(!$('#addons').hidden)relStat();clearTimeout(relPollT);if(rel.enabled)relPollT=setTimeout(relLoad,rel.checking?3000:120000)}
+function relStat(){const m=rel.matched||{},miss=rel.artists.filter(a=>m[a]&&!m[a].mb&&!m[a].dz);$('#relCheck').disabled=!rel.artists.length||rel.checking;
+ $('#relStat').textContent=!rel.enabled?'':rel.checking?`Revisando ${rel.progress||''}…`:(rel.error?rel.error+' ':'')+`${num(rel.artists.length)} ${rel.artists.length===1?'artista elegido':'artistas elegidos'}. `+(rel.last?`Última revisión: ${new Date(rel.last*1000).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}.`:'Todavía no reviso.')+(miss.length?` No encontré en MusicBrainz ni en Deezer: ${miss.slice(0,6).join(', ')}${miss.length>6?'…':''}.`:'')}
+function drawRelArt(){const q=$('#relQ').value.trim().toLowerCase(),sel=new Set(rel.artists),all=relArtists(),known=new Set(all.map(a=>a.name));
+ const extra=rel.artists.filter(a=>!known.has(a)).map(name=>({name,discs:0,plays:0}));
+ let L=[...extra,...all].filter(a=>!q||a.name.toLowerCase().includes(q));L=[...L.filter(a=>sel.has(a.name)),...L.filter(a=>!sel.has(a.name))].slice(0,250);
+ $('#relArt').innerHTML=L.length?L.map(a=>`<li><label><input type="checkbox" data-a="${esc(a.name)}"${sel.has(a.name)?' checked':''}>${esc(a.name)}<small>${a.discs?`${num(a.discs)} ${a.discs===1?'disco':'discos'}`:'fuera de tu biblioteca'}</small></label></li>`).join(''):'<li class="none">Ningún artista coincide.</li>';relStat()}
+function relSave(){clearTimeout(relSaveT);relSaveT=setTimeout(async()=>{rel=await api('/api/releases/config',{artists:rel.artists});relStat();relLoad()},700)}
+function openAddons(){$('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();$('#addons').hidden=false;$('#adClose').focus()}
+$('#openAddons').addEventListener('click',openAddons);
+$('#adClose').addEventListener('click',()=>$('#addons').hidden=true);
+$('#addons').addEventListener('click',e=>{if(e.target.id==='addons')$('#addons').hidden=true});
+$('#relOn').addEventListener('change',async e=>{const on=e.target.checked;
+ if(on&&'Notification'in window&&Notification.permission==='default')try{await Notification.requestPermission()}catch(x){}
+ rel=await api('/api/releases/config',{enabled:on});$('#relBody').hidden=!on;if(on)drawRelArt();newsBadge();relLoad();
+ toast(on?'Complemento activado. Elige los artistas que quieres seguir.':'Complemento apagado: Surco vuelve a no usar internet.')});
+$('#relQ').addEventListener('input',drawRelArt);
+$('#relArt').addEventListener('change',e=>{const c=e.target.closest('[data-a]');if(!c)return;const a=c.dataset.a;rel.artists=c.checked?[...rel.artists,a]:rel.artists.filter(x=>x!==a);relStat();relSave()});
+$('#relTop').addEventListener('click',()=>{rel.artists=[...new Set([...rel.artists,...relArtists().slice(0,30).map(a=>a.name)])];drawRelArt();relSave()});
+$('#relNone').addEventListener('click',()=>{rel.artists=[];drawRelArt();relSave()});
+$('#relAddF').addEventListener('submit',e=>{e.preventDefault();const a=e.target.a.value.trim();if(!a)return;if(!rel.artists.includes(a))rel.artists=[a,...rel.artists];e.target.reset();drawRelArt();relSave()});
+$('#relCheck').addEventListener('click',async()=>{clearTimeout(relSaveT);await api('/api/releases/config',{artists:rel.artists});const r=await api('/api/releases/check',{});if(r.error){toast(r.error);return}rel.checking=true;relStat();setTimeout(relLoad,1500)});
+$('#relForget').addEventListener('click',async()=>{if(!await ask({title:'¿Borrar los datos del complemento?',text:'Se apaga y se borran los artistas elegidos y los lanzamientos guardados. Tu música y tus listas no se tocan.',ok:'Borrar',danger:true}))return;
+ rel=await api('/api/releases/forget',{});$('#relOn').checked=false;$('#relBody').hidden=true;newsBadge();toast('Datos del complemento borrados.')});
+$('#news').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.matches('[data-relcfg]'))openAddons();
+ else if(b.matches('[data-relcheck]')){const r=await api('/api/releases/check',{});if(r.error)toast(r.error);else{rel.checking=true;drawNews();setTimeout(relLoad,1500)}}});
 /* ---------- controles ---------- */
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===m));try{localStorage.setItem('surco.sort',m)}catch(e){}}
-function setView(v){if(!['shelf','pile','lists'].includes(v))v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
- wall.classList.toggle('piled',v==='pile');wall.classList.toggle('listed',v==='lists');$('#sort').hidden=v==='lists';
+function setView(v){if(!['shelf','pile','lists','news'].includes(v)||v==='news'&&!rel.enabled)v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
+ wall.classList.toggle('piled',v==='pile');wall.classList.toggle('listed',v==='lists');wall.classList.toggle('newsed',v==='news');$('#sort').hidden=v==='lists'||v==='news';
+ if(v==='news')drawNews();
  const ph=v==='lists'?'Buscar lista':'Buscar disco o artista';$('#q').placeholder=ph;$('#q').setAttribute('aria-label',ph);
  if(v==='lists')drawLists();try{localStorage.setItem('surco.view',v)}catch(e){}}
 $('#sort').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSort(b.dataset.s);render()}});
@@ -685,7 +826,7 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render();if(view==='lists'&&openList===null)drawLists()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 setSort(sortMode);setView(view);ghost();
-loadLibrary().then(()=>{loadLists();poll()},poll);
+loadLibrary().then(()=>{loadLists();poll();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
 /* mantiene vivo el servidor mientras esta ventana esté abierta */
 if(window.EventSource){const es=new EventSource('/api/alive');let lostT;
  es.onopen=()=>clearTimeout(lostT);

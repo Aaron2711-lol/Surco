@@ -2,7 +2,22 @@
 
 Tu biblioteca de música como una caja de discos: lomos en un estante, portadas al pasar el cursor, y el disco girando con el brazo encima mientras suena.
 
-## Instalar (Linux)
+## Ejecutable de un solo archivo
+
+En la página del repositorio, sección **Releases** (o **Actions → Ejecutables**), hay un archivo por sistema:
+
+| Sistema | Archivo |
+| --- | --- |
+| Windows | `Surco-windows-x64.exe` |
+| Linux | `Surco-linux-x86_64` (dale permiso con `chmod +x`) |
+| macOS (Apple Silicon) | `Surco-macos-arm64` |
+| macOS (Intel) | `Surco-macos-intel` |
+
+No necesita Python ni instalar nada: ábrelo y te pregunta dónde está tu música. Para verse en su propia ventana usa Chrome, Chromium, Edge, Brave o Vivaldi si los tienes; si no, abre tu navegador. Windows y macOS pueden advertir que el archivo no está firmado: en Windows, «Más información → Ejecutar de todas formas»; en macOS, clic derecho → Abrir la primera vez.
+
+Para armar una versión nueva, sube una etiqueta (`git tag v1.1 && git push --tags`) o corre el flujo **Ejecutables** a mano desde Actions.
+
+## Instalar desde el código (Linux)
 
 ```bash
 ./install.sh
@@ -24,7 +39,7 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 
 - **Indexa una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
 - **Solo lee.** Nunca modifica tus archivos de música.
-- **Sin internet.** Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
+- **Sin internet.** Mientras no actives el complemento de lanzamientos, Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
 - **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
 - **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; si no, en tu navegador. Surco sigue abierto mientras haya alguna ventana suya y se cierra solo unos segundos después de cerrar la última. Si lo abriste desde una terminal, cerrar la terminal no lo cierra; con `--no-window` se detiene con Ctrl+C.
@@ -48,8 +63,19 @@ La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de
 - **Reordenar:** arrastra una pista a su nuevo lugar, o enfoca su asa (⠿) con Tab y muévela con las flechas ↑ ↓.
 - **Reproducir después:** desde el menú ⋯ de una pista, o el botón del disco, pone pistas en fila para que suenen al terminar la actual, sin perder el lugar en el disco o la lista que escuchas.
 - **Sobreviven a los cambios.** Las listas guardan cada pista por artista, disco y título (no por su ruta), así que siguen funcionando si vuelves a escanear, renombras o mueves tus archivos.
+- **Crear:** el botón **+ Nueva lista** en la vista Listas (y dentro de cualquier lista) crea una vacía.
+- **Copia en tu carpeta de listas:** en la vista Listas, «Elegir carpeta…» indica dónde quieres un `.m3u8` de cada lista (por ejemplo `Música/Playlists`, la de tu DAP). Desde entonces Surco mantiene esas copias al día cada vez que creas, cambias, renombras o borras una lista. Si la carpeta está dentro de tu biblioteca, las rutas son relativas, así que siguen sirviendo si copias la música a otro aparato. Surco solo reescribe o borra los archivos que él mismo creó: si ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
 - **Exportar** guarda un `.m3u8` en `listas/` dentro de la carpeta de datos de Surco y muestra la ruta.
 - **Importar:** escribe la ruta de un `.m3u` o `.m3u8` en la vista Listas. Surco empata cada pista primero por su ruta y, si no la encuentra (por ejemplo, porque la lista viene de otra computadora), por artista y título. Al terminar te dice cuántas encontró y cuáles no.
+
+## Complemento: lanzamientos nuevos
+
+Viene **apagado**. Mientras siga así, Surco no usa internet para nada.
+
+Si lo activas en **Complementos**, eliges qué artistas seguir (tu biblioteca ordenada por lo que más escuchas, o cualquier nombre que escribas) y Surco revisa cada 6 horas en MusicBrainz y Deezer si sacaron o anunciaron algo en los últimos 45 días. Lo nuevo aparece en la vista **Novedades** con un aviso del sistema, y te marca lo que ya tienes en tu biblioteca. Al empezar a seguir a un artista solo te avisa de lo que salió en esos 45 días, no de toda su discografía.
+
+- Lo único que sale de tu computadora son los nombres de los artistas que elegiste. No se descarga música.
+- Apagarlo detiene las revisiones al momento. «Borrar datos del complemento» lo apaga y borra los artistas y lanzamientos guardados.
 
 ## Opciones
 
@@ -64,6 +90,7 @@ La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de
 
 - Linux: `~/.local/share/surco/` (base de datos con tus listas, caché de ALAC, listas exportadas y la ventana)
 - Windows: `%APPDATA%\Surco\`
+- macOS: `~/Library/Application Support/Surco/`
 
 Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu música no se toca.
 
