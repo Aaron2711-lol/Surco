@@ -696,6 +696,7 @@ def build_library():
             colors = {r["album"]: r["color"] for r in CON.execute("SELECT * FROM colors")}
         groups = {}
         for t in rows:
+            t["raw"] = {k: t[k] for k in TAG_FIELDS}  # lo que dicen las etiquetas, antes de deducir nada
             parent = os.path.dirname(t["path"])
             t["realdir"] = parent
             ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
@@ -743,7 +744,7 @@ def build_library():
             out = []
             for t in T:
                 pk = (artist + "|" + title + "|" + t["title"]).lower()
-                t.update(pk=pk, altitle=title, alartist=artist)
+                t.update(pk=pk, altitle=title, alartist=artist, aid=aid)
                 tracks[t["id"]] = t
                 kbps = 0
                 if t["duration"] and t["codec"] not in LOSSLESS:
@@ -1879,6 +1880,129 @@ UNDO_DAYS = 30
 def current_fields(path):
     o = read_tags(path, os.path.getsize(path))
     return {k: str(o[k]) for k in TAG_FIELDS if o.get(k)}
+
+
+JUNK = re.compile(r"\s*(\[explicit\]|\(explicit\)|\*\*bonus track\*\*)\s*", re.I)
+PREFIX = re.compile(r"^\s*(\d{1,3})\s*[-.–_)]\s*")
+ISSUE_TEXT = {"notitle": "sin título", "prefix": "número en el título", "junk": "título con [Explicit]",
+              "notrack": "sin número de pista", "duptrack": "números de pista repetidos", "noalbum": "sin nombre de disco",
+              "aa": "artista del álbum distinto", "year": "año distinto", "noartist": "sin artista", "nocover": "sin portada"}
+WARN_TEXT = {"duptrack": "Hay números de pista repetidos en este disco.", "nocover": "El disco no tiene portada.",
+             "aa": "Las pistas tienen artistas del álbum muy distintos; no hay uno que predomine.",
+             "year": "Las pistas tienen años muy distintos; no hay uno que predomine."}
+
+
+def meta_ignored():
+    with DBLOCK:
+        return {r[0] for r in CON.execute("SELECT album_key FROM meta_ignore")}
+
+
+def meta_ignore(aid, on):
+    with DBLOCK:
+        if on:
+            CON.execute("INSERT OR IGNORE INTO meta_ignore VALUES(?)", (aid,))
+        else:
+            CON.execute("DELETE FROM meta_ignore WHERE album_key=?", (aid,))
+        CON.commit()
+    META["version"] = -1  # que la próxima revisión lo tome en cuenta
+
+
+def review_album(T, has_cover):
+    """Propuestas y avisos de un disco: [{track_id, path, title, proposals, warnings}], códigos de problema."""
+    rows = [{"track_id": t["id"], "path": t["path"], "title": t["title"], "proposals": [], "warnings": []} for t in T]
+    codes = []
+
+    def prop(i, field, new, code):
+        now = T[i]["raw"][field]
+        rows[i]["proposals"].append({"field": field, "now": "" if now is None else str(now), "new": str(new),
+                                     "why": ISSUE_TEXT[code], "source": "local"})
+        codes.append(code)
+
+    def majority(field, code):
+        vals = [str(t["raw"][field] or "") for t in T]
+        if len(set(vals)) <= 1:
+            return
+        best = most(v for v in vals if v)
+        if vals.count(best) * 2 >= len(vals):
+            for i, v in enumerate(vals):
+                if v != best:
+                    prop(i, field, best, code)
+        else:
+            codes.append(code)
+            rows[0]["warnings"].append(WARN_TEXT[code])
+
+    for i, t in enumerate(T):
+        raw = t["raw"]
+        if not raw["title"]:
+            if t["title"]:
+                prop(i, "title", t["title"], "notitle")
+        else:
+            new, code = raw["title"], None
+            m = PREFIX.match(new)
+            num = raw["track"] or t["track"]
+            if m and num and int(m.group(1)) == num and PREFIX.sub("", new).strip():
+                new, code = PREFIX.sub("", new), "prefix"
+            cleaned = re.sub(r"\s{2,}", " ", JUNK.sub(" ", new)).strip()
+            if cleaned != new:
+                new, code = cleaned, code or "junk"
+            if new != raw["title"] and new:
+                prop(i, "title", new, code)
+        if not raw["track"] and t["track"]:
+            prop(i, "track", t["track"], "notrack")
+        if not raw["album"] and t["altitle"] != "Sin título":
+            prop(i, "album", t["altitle"], "noalbum")
+        if not raw["artist"]:
+            who = most(x["raw"]["albumartist"] for x in T) or t["alartist"]
+            if who not in ("Artista desconocido", "Varios artistas"):
+                prop(i, "artist", who, "noartist")
+    majority("albumartist", "aa")
+    majority("year", "year")
+    seen = {}
+    for t in T:
+        if t["track"]:
+            seen.setdefault((t["disc"] or 1, t["track"]), []).append(t)
+    if any(len(v) > 1 for v in seen.values()):
+        codes.append("duptrack")
+        rows[0]["warnings"].append(WARN_TEXT["duptrack"])
+    if not has_cover:
+        codes.append("nocover")
+        rows[0]["warnings"].append(WARN_TEXT["nocover"])
+    return rows, codes
+
+
+def meta_review():
+    """Revisa toda la biblioteca sin internet. Guarda el detalle por disco en META["results"]."""
+    lib = build_library()
+    with META_LOCK:
+        if META["version"] == lib["version"]:
+            return {"albums": META["albums"], "ok": META["ok"], "version": META["version"]}
+        groups = {}
+        for t in lib["tracks"].values():
+            groups.setdefault(t["aid"], []).append(t)
+        ignored = meta_ignored()
+        albums, results, ok = [], {}, 0
+        for aid, T in groups.items():
+            if aid in ignored:
+                continue
+            T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
+            rows, codes = review_album(T, aid in lib["covers"])
+            if not codes:
+                ok += 1
+                continue
+            old = META["results"].get(aid) or []
+            mb = {(r["track_id"], p["field"]): p for r in old for p in r["proposals"] if p["source"] == "mb"}
+            for r in rows:  # lo que ya se trajo de MusicBrainz sigue ahí tras un escaneo
+                r["proposals"] += [p for (tid_, _), p in mb.items() if tid_ == r["track_id"]]
+            results[aid] = rows
+            counts = {}
+            for c in codes:
+                counts[c] = counts.get(c, 0) + 1
+            albums.append({"id": aid, "artist": T[0]["alartist"], "title": T[0]["altitle"], "cover": aid in lib["covers"],
+                           "issues": [{"code": c, "text": ISSUE_TEXT[c], "n": n} for c, n in counts.items()],
+                           "fixes": sum(len(r["proposals"]) for r in rows)})
+        albums.sort(key=lambda a: (a["artist"].lower(), a["title"].lower()))
+        META.update(albums=albums, results=results, ok=ok, version=lib["version"])
+        return {"albums": albums, "ok": ok, "version": lib["version"]}
 
 
 def meta_apply(items):
