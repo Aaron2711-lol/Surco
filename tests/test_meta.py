@@ -1,4 +1,6 @@
-import os, tempfile, time, unittest
+import json, os, tempfile, threading, time, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
 from tests.base import surco, sample
 
 
@@ -124,6 +126,104 @@ class Review(unittest.TestCase):
         self.assertIsNone(album_of(surco.meta_review(), "Disco"))
         surco.meta_ignore(a["id"], False)
         self.assertIsNotNone(album_of(surco.meta_review(), "Disco"))
+
+
+def mb_release(rid, titles, date="2020", artist="X", album="Disco"):
+    credit = [{"name": artist, "joinphrase": ""}]
+    return {"id": rid, "title": album, "date": date, "artist-credit": credit,
+            "media": [{"position": 1, "tracks": [{"position": i + 1, "title": t, "length": 1000, "artist-credit": credit}
+                                                 for i, t in enumerate(titles)]}]}
+
+
+class FakeMB:
+    """Servidor que imita la API de MusicBrainz: search = lista de releases, releases = {id: release}."""
+    def __init__(self, search, releases):
+        hits = self.hits = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                hits.append(self.path)
+                u = urlparse(self.path)
+                if u.path == "/ws/2/release/":
+                    body = {"releases": [{"id": r["id"], "title": r["title"], "score": 100,
+                                          "track-count": sum(len(m["tracks"]) for m in r["media"])} for r in search]}
+                else:
+                    body = releases[u.path.rsplit("/", 1)[1]]
+                b = json.dumps(body).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def close(self):
+        self.srv.shutdown(); self.srv.server_close()
+
+
+class MusicBrainz(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.a = sample("flac", self.d, name="01 a", title="Uno", track="1", album="Disco", artist="X", albumartist="X", date="2020", cover=True)
+        self.b = sample("flac", self.d, name="02 b", title="Dos", track="2", album="Disco", artist="X", albumartist="X", date="2020", cover=True)
+        lib = library(self.d)
+        self.aid = next(t["aid"] for t in lib["tracks"].values() if t["path"] == self.a)
+        surco.meta_set(enabled=True, mb=True)
+        surco.MB_GAP = 0
+
+    def serve(self, search, releases):
+        self.fake = FakeMB(search, releases)
+        self.addCleanup(self.fake.close)
+        surco.MB_BASE = self.fake.base
+
+    def test_mb_off_no_network(self):
+        r = mb_release("r1", ["Uno", "Dos"])
+        self.serve([r], {"r1": r})
+        surco.meta_set(mb=False)
+        with self.assertRaises(surco.Bad):
+            surco.meta_mb(self.aid)
+        self.assertEqual(self.fake.hits, [])
+
+    def test_mb_proposes_differences(self):
+        r = mb_release("r1", ["Uno", "Dos (Remix)"])
+        self.serve([r], {"r1": r})
+        out = surco.meta_mb(self.aid)
+        self.assertEqual(out["match"]["score"], "alta")
+        self.assertEqual(props(self.aid), [("title", "Dos (Remix)")])
+        self.assertTrue(all(p["source"] == "mb" for t in surco.META["results"][self.aid] for p in t["proposals"]))
+
+    def test_mb_skip_next_candidate(self):
+        r1, r2 = mb_release("r1", ["Uno", "Dos"]), mb_release("r2", ["Uno", "Dos"], date="2001")
+        self.serve([r1, r2], {"r1": r1, "r2": r2})
+        surco.meta_mb(self.aid, skip=1)
+        self.assertTrue(any(h.startswith("/ws/2/release/r2") for h in self.fake.hits))
+        self.assertIn(("year", "2001"), props(self.aid))
+
+    def test_mb_track_count_mismatch_matches_by_title(self):
+        r = mb_release("r1", ["Uno", "Extra", "Dos"])
+        self.serve([r], {"r1": r})
+        surco.meta_mb(self.aid)
+        self.assertEqual(props(self.aid, self.b), [("track", "3")])
+        self.assertEqual(props(self.aid, self.a), [])
+
+    def test_mb_proposal_dropped_after_apply(self):
+        r = mb_release("r1", ["Uno", "Dos (Remix)"])
+        self.serve([r], {"r1": r})
+        surco.meta_mb(self.aid)
+        surco.meta_apply([{"path": self.b, "changes": {"title": "Dos (Remix)"}}])
+        surco.meta_review()
+        surco.meta_detail(self.aid)
+        self.assertEqual(props(self.aid), [])
+
+    def test_mb_proposals_survive_rescan_on_clean_album(self):
+        r = mb_release("r1", ["Uno", "Dos (Remix)"])
+        self.serve([r], {"r1": r})
+        surco.meta_mb(self.aid)
+        surco.STATE["version"] += 1  # como tras un escaneo
+        a = album_of(surco.meta_review(), "Disco")
+        self.assertEqual([i["code"] for i in a["issues"]], ["mb"])
+        self.assertEqual(props(self.aid), [("title", "Dos (Remix)")])
 
 
 if __name__ == "__main__":

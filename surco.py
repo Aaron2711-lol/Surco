@@ -1886,7 +1886,8 @@ JUNK = re.compile(r"\s*(\[explicit\]|\(explicit\)|\*\*bonus track\*\*)\s*", re.I
 PREFIX = re.compile(r"^\s*(\d{1,3})\s*[-.–_)]\s*")
 ISSUE_TEXT = {"notitle": "sin título", "prefix": "número en el título", "junk": "título con [Explicit]",
               "notrack": "sin número de pista", "duptrack": "números de pista repetidos", "noalbum": "sin nombre de disco",
-              "aa": "artista del álbum distinto", "year": "año distinto", "noartist": "sin artista", "nocover": "sin portada"}
+              "aa": "artista del álbum distinto", "year": "año distinto", "noartist": "sin artista", "nocover": "sin portada",
+              "mb": "diferencias con MusicBrainz"}
 WARN_TEXT = {"duptrack": "Hay números de pista repetidos en este disco.", "nocover": "El disco no tiene portada.",
              "aa": "Las pistas tienen artistas del álbum muy distintos; no hay uno que predomine.",
              "year": "Las pistas tienen años muy distintos; no hay uno que predomine."}
@@ -1986,13 +1987,17 @@ def meta_review():
                 continue
             T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
             rows, codes = review_album(T, aid in lib["covers"])
+            old = META["results"].get(aid) or []
+            mb = {(r["track_id"], p["field"]): p for r in old for p in r["proposals"] if p["source"] == "mb"}
+            raws = {t["id"]: t["raw"] for t in T}
+            for r in rows:  # lo que ya se trajo de MusicBrainz sigue ahí tras un escaneo, salvo lo ya aplicado
+                cur = raws.get(r["track_id"]) or {}
+                left = [p for (tid_, f), p in mb.items() if tid_ == r["track_id"] and str(cur.get(f) or "") != p["new"]]
+                r["proposals"] += left
+                codes += ["mb"] * len(left)
             if not codes:
                 ok += 1
                 continue
-            old = META["results"].get(aid) or []
-            mb = {(r["track_id"], p["field"]): p for r in old for p in r["proposals"] if p["source"] == "mb"}
-            for r in rows:  # lo que ya se trajo de MusicBrainz sigue ahí tras un escaneo
-                r["proposals"] += [p for (tid_, _), p in mb.items() if tid_ == r["track_id"]]
             results[aid] = rows
             counts = {}
             for c in codes:
@@ -2003,6 +2008,105 @@ def meta_review():
         albums.sort(key=lambda a: (a["artist"].lower(), a["title"].lower()))
         META.update(albums=albums, results=results, ok=ok, version=lib["version"])
         return {"albums": albums, "ok": ok, "version": lib["version"]}
+
+
+def meta_cfg():
+    c = load_config().get("meta") or {}
+    return {"enabled": bool(c.get("enabled")), "mb": bool(c.get("mb"))}
+
+
+def meta_set(**kw):
+    cfg = load_config()
+    cfg["meta"] = {**meta_cfg(), **kw}
+    save_config(cfg)
+
+
+def album_tracks(aid):
+    T = sorted((t for t in build_library()["tracks"].values() if t["aid"] == aid),
+               key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
+    if not T:
+        raise Bad("No encontré ese disco.")
+    return T
+
+
+def meta_detail(aid):
+    """Detalle de un disco (aunque no tenga problemas, para poder compararlo con MusicBrainz)."""
+    meta_review()
+    if aid not in META["results"]:
+        T = album_tracks(aid)
+        META["results"][aid] = review_album(T, aid in build_library()["covers"])[0]
+    T = {t["id"]: t for t in album_tracks(aid)}
+    rows = [{**r, "track": T[r["track_id"]]["track"], "disc": T[r["track_id"]]["disc"]} for r in META["results"][aid]
+            if r["track_id"] in T]
+    return {"id": aid, "tracks": rows, "mb": META.setdefault("mb", {}).get(aid)}
+
+
+def mb_credit(ac):
+    return "".join(a.get("name", "") + a.get("joinphrase", "") for a in ac or []).strip()
+
+
+def meta_mb(aid, skip=0):
+    """Busca el disco en MusicBrainz y agrega propuestas (desmarcadas en la interfaz) donde difiere."""
+    if not (meta_cfg()["enabled"] and meta_cfg()["mb"]):
+        raise Bad("Activa «Comparar con MusicBrainz» en Complementos primero.")
+    T = album_tracks(aid)
+    artist, album = T[0]["alartist"], T[0]["altitle"]
+    q = f'artist:"{artist.replace(chr(34), "")}" AND release:"{album.replace(chr(34), "")}"'
+    found = fetch_json(f"{MB_BASE}/ws/2/release/?query={quote(q)}&fmt=json&limit=5", mb=True, need="meta").get("releases") or []
+    if not found:
+        raise Bad("MusicBrainz no tiene un disco con ese artista y nombre.")
+    found.sort(key=lambda r: (r.get("track-count") == len(T), r.get("score", 0)), reverse=True)
+    if skip >= len(found):
+        raise Bad("No hay más resultados en MusicBrainz.")
+    rel = fetch_json(f"{MB_BASE}/ws/2/release/{quote(found[skip]['id'])}?inc=recordings+artist-credits&fmt=json",
+                     mb=True, need="meta")
+    media = rel.get("media") or []
+    mbt = [{"title": tr.get("title") or "", "artist": mb_credit(tr.get("artist-credit")), "track": tr.get("position") or 0,
+            "disc": m.get("position") or 1, "len": (tr.get("length") or 0) / 1000}
+           for m in media for tr in m.get("tracks") or []]
+    pairs = []
+    if len(mbt) == len(T):
+        pairs = list(zip(T, mbt))
+    else:
+        free = list(mbt)
+        for t in T:
+            hit = next((m for m in free if nkey(m["title"]) == nkey(t["title"])
+                        and (not m["len"] or not t["duration"] or abs(m["len"] - t["duration"]) <= 3)), None)
+            if hit:
+                free.remove(hit)
+                pairs.append((t, hit))
+    diff = sum(abs(m["len"] - (t["duration"] or 0)) for t, m in pairs if m["len"])
+
+    def alike(a, b):  # «Dos» y «Dos (Remix)» cuentan como el mismo título
+        a, b = nkey(a), nkey(b)
+        return bool(a and b) and (a in b or b in a)
+    same_titles = sum(alike(m["title"], t["title"]) for t, m in pairs) / max(1, len(T))
+    score = 40 * (len(mbt) == len(T)) - 2 * min(diff, 30) + 30 * same_titles
+    year = (rel.get("date") or "")[:4]
+    aa = mb_credit(rel.get("artist-credit"))
+    meta_detail(aid)  # asegura que el disco tenga su detalle aunque no tenga problemas locales
+    rows = {r["track_id"]: r for r in META["results"][aid]}
+    for r in rows.values():
+        r["proposals"] = [p for p in r["proposals"] if p["source"] != "mb"]
+    added = 0
+    for t, m in pairs:
+        want = {"title": m["title"], "artist": m["artist"], "album": rel.get("title") or "", "albumartist": aa,
+                "track": m["track"], "year": year}
+        if len(media) > 1:
+            want["disc"] = m["disc"]
+        r = rows[t["id"]]
+        for f, v in want.items():
+            now = t["raw"][f]
+            if v in ("", 0) or str(now or "") == str(v):
+                continue
+            r["proposals"].append({"field": f, "now": "" if now is None else str(now), "new": str(v),
+                                   "why": "según MusicBrainz", "source": "mb"})
+            added += 1
+    match = {"title": rel.get("title") or "", "artist": aa, "date": rel.get("date") or "",
+             "url": f"https://musicbrainz.org/release/{rel.get('id', '')}", "skip": skip,
+             "score": "alta" if score >= 60 else "media" if score >= 35 else "baja"}
+    META.setdefault("mb", {})[aid] = match
+    return {"match": match, "proposals_added": added}
 
 
 def meta_apply(items):
@@ -2089,6 +2193,8 @@ REL_EVERY = 6 * 3600          # revisa cada 6 horas mientras Surco está abierto
 REL_RECENT = 45               # días: lo publicado en este lapso (o anunciado a futuro) cuenta como nuevo
 UA = "Surco/1.0 (reproductor local; complemento de lanzamientos)"
 _mb_last = [0.0]
+MB_GAP = 2.5                  # MusicBrainz da 503 si se le consulta más seguido
+MB_BASE = os.environ.get("SURCO_MB_BASE", "https://musicbrainz.org")
 
 
 def rel_cfg():
@@ -2104,12 +2210,13 @@ def rel_set(**kw):
 
 
 def fetch_json(url, mb=False, need="releases"):
-    on = lyr_cfg()["enabled"] if need == "lyrics" else rel_cfg()["enabled"]
+    on = {"lyrics": lambda: lyr_cfg()["enabled"], "meta": lambda: meta_cfg()["enabled"] and meta_cfg()["mb"],
+          "releases": lambda: rel_cfg()["enabled"]}[need]()
     if not on:  # nunca salir a internet con el complemento apagado
         raise Bad("El complemento está apagado.")
     for intento in range(6):
         if mb:  # MusicBrainz pide como máximo una consulta por segundo
-            wait = _mb_last[0] + 2.5 - time.time()
+            wait = _mb_last[0] + MB_GAP - time.time()
             if wait > 0:
                 time.sleep(wait)
             _mb_last[0] = time.time()
