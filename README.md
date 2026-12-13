@@ -11,7 +11,7 @@ Surco es un reproductor para tu propia colección de archivos (FLAC, MP3, ALAC y
 | Sistema | Requisito |
 | --- | --- |
 | Windows | Windows 10 u 11 de 64 bits |
-| macOS | macOS 13 o más reciente en Apple Silicon; macOS 15 o más reciente en Intel |
+| macOS | macOS 15 o más reciente (Apple Silicon o Intel) |
 | Linux | x86_64 con glibc 2.35 o más reciente (Ubuntu 22.04, Fedora 36, Arch y similares) |
 
 **Desde el código:** Python 3.9 o más reciente. No usa paquetes externos, solo la biblioteca estándar.
