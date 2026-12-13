@@ -2184,6 +2184,249 @@ def meta_history():
     return out
 
 
+# ---------------------------------------------------------------- complemento: actualizaciones
+# Apagado por defecto. Encendido, pregunta a GitHub por la última versión publicada (no envía nada del
+# usuario), y si el usuario lo pide la baja, verifica su huella SHA-256 contra la que publica GitHub y se
+# reemplaza. Una carpeta con git (la del desarrollador) solo recibe el aviso.
+GH_API = os.environ.get("SURCO_GH_API", "https://api.github.com/repos/Aaron2711-lol/Surco")
+GH_PAGE = "https://github.com/Aaron2711-lol/Surco/releases/latest"
+UPD_EVERY = 12 * 3600
+UPD = {"checking": False, "latest": None, "notes": "", "asset": None, "state": "idle", "progress": 0, "error": "",
+       "staged": "", "wake": threading.Event()}
+UPD_LOCK = threading.Lock()
+SOURCE_EXTRA = ("Surco.bat", "README.md", "LICENSE", "install.sh")
+
+
+def upd_cfg():
+    c = load_config().get("updates") or {}
+    return {"enabled": bool(c.get("enabled")), "auto": bool(c.get("auto")), "last": float(c.get("last") or 0)}
+
+
+def upd_set(**kw):
+    cfg = load_config()
+    cfg["updates"] = {**upd_cfg(), **kw}
+    save_config(cfg)
+
+
+def vtuple(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("vV").split("."))
+    except ValueError:
+        return (0,)
+
+
+def install_kind():
+    if FROZEN:
+        return "exe" if os.access(Path(sys.executable).parent, os.W_OK) else "readonly"
+    if (APP_DIR / ".git").exists():
+        return "git"
+    return "source" if os.access(APP_DIR, os.W_OK) else "readonly"
+
+
+def asset_name():
+    if not FROZEN:
+        return "Surco-codigo.zip"
+    s = platform.system()
+    if s == "Windows":
+        return "Surco-windows-x64.exe"
+    if s == "Darwin":
+        return "Surco-macos-arm64" if platform.machine() == "arm64" else "Surco-macos-intel"
+    return "Surco-linux-x86_64"
+
+
+def staged_path():
+    return str(Path(sys.executable).with_name(Path(sys.executable).name + ".surco-nuevo")) if FROZEN \
+        else str(APP_DIR / ".surco-nuevo.zip")
+
+
+def fetch_bytes(url, dest, need, on_progress=None):
+    """Baja url a dest (solo con el complemento encendido) y devuelve su SHA-256. Si se corta, borra dest."""
+    if not {"updates": upd_cfg}[need]()["enabled"]:
+        raise Bad("El complemento está apagado.")
+    h = hashlib.sha256()
+    try:
+        with urlopen(Request(url, headers={"User-Agent": f"Surco/{VERSION}"}), timeout=30) as r, open(dest, "wb") as f:
+            total, got = int(r.headers.get("Content-Length") or 0), 0
+            while True:
+                b = r.read(1 << 16)
+                if not b:
+                    break
+                f.write(b); h.update(b); got += len(b)
+                if on_progress:
+                    on_progress(got, total)
+            if total and got != total:
+                raise Bad("La descarga se cortó. Inténtalo de nuevo.")
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        if os.path.exists(dest):
+            os.remove(dest)
+        raise
+    return h.hexdigest()
+
+
+def upd_check():
+    """Pregunta a GitHub por la última versión. Lanza Bad si el complemento está apagado."""
+    with UPD_LOCK:
+        if UPD["checking"]:
+            return
+        UPD["checking"] = True
+    try:
+        d = fetch_json(GH_API + "/releases/latest", need="updates")
+        tag = str(d.get("tag_name") or "")
+        if vtuple(tag) > vtuple(VERSION):
+            a = next((x for x in d.get("assets") or [] if x.get("name") == asset_name()), None)
+            UPD.update(latest=tag.lstrip("vV"), notes=str(d.get("body") or "")[:4000],
+                       asset={"url": a["browser_download_url"], "digest": a.get("digest") or "", "size": a.get("size") or 0}
+                       if a else None, error="")
+        else:
+            UPD.update(latest=None, notes="", asset=None)
+        upd_set(last=time.time())
+    except Bad:
+        raise
+    except Exception:
+        UPD["error"] = "No pude consultar GitHub (¿sin conexión?). Lo intento más tarde."
+    finally:
+        UPD["checking"] = False
+    if UPD["latest"] and upd_cfg()["auto"] and install_kind() in ("exe", "source") and UPD["state"] in ("idle", "error"):
+        upd_download()
+
+
+def upd_download():
+    """Baja la versión nueva junto a la app y verifica su huella. Deja state="ready" o "error"."""
+    kind = install_kind()
+    if kind not in ("exe", "source"):
+        raise Bad("Esta copia de Surco no se puede actualizar desde aquí.")
+    a = UPD["asset"]
+    if not UPD["latest"] or not a:
+        raise Bad("No hay una versión nueva para descargar.")
+    dest = staged_path()
+    UPD.update(state="downloading", progress=0, error="")
+    try:
+        want = a["digest"]
+        if not want.startswith("sha256:"):
+            raise Bad("La versión nueva no trae huella para verificarla; no la instalo.")
+        got = fetch_bytes(a["url"], dest, "updates", lambda g, t: UPD.update(progress=int(g * 100 / t) if t else 0))
+        if got != want[7:].lower():
+            os.remove(dest)
+            raise Bad("La descarga no coincide con la versión publicada; no la instalo.")
+        UPD.update(state="ready", staged=dest, progress=100)
+    except Bad as e:
+        UPD.update(state="error", error=str(e))
+    except Exception:
+        UPD.update(state="error", error="La descarga falló (¿sin conexión?). Inténtalo de nuevo.")
+
+
+def zip_plan(z):
+    """Nombres del ZIP sin la carpeta raíz única; rechaza rutas que salgan de la carpeta."""
+    names = [n for n in z.namelist() if not n.endswith("/")]
+    roots = {n.split("/", 1)[0] for n in names}
+    strip = len(roots) == 1 and all("/" in n for n in names)
+    out = {}
+    for n in names:
+        rel = n.split("/", 1)[1] if strip else n
+        parts = rel.replace("\\", "/").split("/")
+        if rel.startswith("/") or ".." in parts or ":" in parts[0]:
+            raise Bad("La descarga trae rutas peligrosas; no la instalo.")
+        out[rel] = n
+    if "surco.py" not in out or "web/index.html" not in out:
+        raise Bad("La descarga no parece una versión de Surco; no la instalo.")
+    return out
+
+
+def upd_install():
+    """Reemplaza el ejecutable o el código por lo descargado (ya verificado). No reinicia."""
+    kind = install_kind()
+    if kind not in ("exe", "source") or UPD["state"] != "ready" or not os.path.exists(UPD["staged"]):
+        raise Bad("No hay una actualización lista para instalar.")
+    UPD["state"] = "installing"
+    staged = UPD["staged"]
+    try:
+        if kind == "exe":
+            exe = sys.executable
+            if platform.system() == "Windows":
+                old = exe + ".old"
+                if os.path.exists(old):
+                    os.remove(old)
+                os.replace(exe, old)  # Windows deja renombrar un .exe en uso, no sobrescribirlo
+                try:
+                    os.replace(staged, exe)
+                except OSError:
+                    os.replace(old, exe)
+                    raise
+            else:
+                os.chmod(staged, 0o755)
+                os.replace(staged, exe)
+        else:
+            import zipfile
+            tmp = APP_DIR / ".surco-nuevo"
+            shutil.rmtree(tmp, ignore_errors=True)
+            with zipfile.ZipFile(staged) as z:
+                plan = zip_plan(z)
+                for rel, n in plan.items():
+                    dst = tmp / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(n) as src, open(dst, "wb") as out:
+                        shutil.copyfileobj(src, out)
+            web, old = APP_DIR / "web", APP_DIR / "web.old"
+            shutil.rmtree(old, ignore_errors=True)
+            if web.exists():
+                os.replace(web, old)
+            try:
+                os.replace(tmp / "web", web)
+                os.replace(tmp / "surco.py", APP_DIR / "surco.py")
+            except OSError:
+                if old.exists():
+                    shutil.rmtree(web, ignore_errors=True)
+                    os.replace(old, web)
+                raise
+            for name in SOURCE_EXTRA:
+                if (APP_DIR / name).exists() and (tmp / name).exists():
+                    os.replace(tmp / name, APP_DIR / name)
+            shutil.rmtree(old, ignore_errors=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+            os.remove(staged)
+        UPD.update(state="installed", staged="")
+    except Bad as e:
+        UPD.update(state="error", error=str(e))
+        raise
+    except OSError as e:
+        UPD.update(state="error", error="No pude reemplazar los archivos: " + (e.strerror or str(e)))
+        raise Bad(UPD["error"])
+    finally:
+        shutil.rmtree(APP_DIR / ".surco-nuevo", ignore_errors=True)
+
+
+def upd_cleanup():
+    """Al arrancar: borra lo que haya quedado de una actualización anterior."""
+    for p in ([sys.executable + ".old", staged_path()] if FROZEN else [str(APP_DIR / ".surco-nuevo.zip")]):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    if not FROZEN:
+        shutil.rmtree(APP_DIR / "web.old", ignore_errors=True)
+        shutil.rmtree(APP_DIR / ".surco-nuevo", ignore_errors=True)
+
+
+def upd_worker():
+    UPD["wake"].wait(60)
+    while True:
+        UPD["wake"].clear()
+        cfg = upd_cfg()
+        if cfg["enabled"] and time.time() - cfg["last"] >= UPD_EVERY:
+            try:
+                upd_check()
+            except Bad:
+                pass
+        UPD["wake"].wait(600)
+
+
+def upd_state():
+    return {**upd_cfg(), "version": VERSION, "kind": install_kind(), "page": GH_PAGE,
+            **{k: UPD[k] for k in ("checking", "latest", "notes", "state", "progress", "error")}}
+
+
 # ---------------------------------------------------------------- complemento: lanzamientos nuevos
 # Lo ÚNICO de Surco que usa internet, y solo si el usuario lo activa. La ventana sigue sin poder salir
 # (CSP connect-src 'self'): quien consulta MusicBrainz y Deezer es este servidor, y solo con los
@@ -2211,7 +2454,7 @@ def rel_set(**kw):
 
 def fetch_json(url, mb=False, need="releases"):
     on = {"lyrics": lambda: lyr_cfg()["enabled"], "meta": lambda: meta_cfg()["enabled"] and meta_cfg()["mb"],
-          "releases": lambda: rel_cfg()["enabled"]}[need]()
+          "releases": lambda: rel_cfg()["enabled"], "updates": lambda: upd_cfg()["enabled"]}[need]()
     if not on:  # nunca salir a internet con el complemento apagado
         raise Bad("El complemento está apagado.")
     for intento in range(6):
