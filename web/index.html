@@ -921,7 +921,9 @@ function updDraw(){updStat();const b=$('#updbar');if(!upd.enabled||!upd.latest){
  else if(upd.state==='ready'&&upd.auto)h=`<span>Surco ${v} se instalará cuando no esté sonando nada.</span>${notes}<button class="main" data-ug>Instalar ahora</button>`;
  else h=`<span><b>Surco ${v}</b> está disponible</span>${notes}<button class="main" data-ug>Actualizar</button>`;
  b.innerHTML=h+pre;b.hidden=false}
-async function updApply(){upd.state='restarting';updDraw();const r=await api('/api/update/apply',{});if(r.error){upd.state='error';upd.error=r.error;updDraw()}}
+async function updApply(){upd.state='restarting';updDraw();const r=await api('/api/update/apply',{});if(r.error){upd.state='error';upd.error=r.error;updDraw();return}
+ /* si la instalación falla el servidor sigue vivo: se ve el error en vez de «Reiniciando…» */
+ setTimeout(()=>{if(upd.state==='restarting')updLoad()},6000)}
 async function updGo(){if(upd.state==='ready'){updApply();return}const r=await api('/api/update/download',{});if(r.error){toast(r.error);return}upd=r;updWant=true;updDraw();setTimeout(updLoad,500)}
 $('#updbar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.matches('[data-un]')){notesOpen=!notesOpen;updDraw()}else if(b.matches('[data-ug]'))updGo()});
 $('#updOn').addEventListener('change',async e=>{const on=e.target.checked;
@@ -932,7 +934,7 @@ $('#updAuto').addEventListener('change',async e=>{upd=await api('/api/update/con
 $('#updCheck').addEventListener('click',async()=>{const r=await api('/api/update/check',{});if(r.error){toast(r.error);return}upd.checking=true;updStat();setTimeout(updLoad,1000)});
 /* instalar sin preguntar: solo con nada sonando por 60 s */
 au.addEventListener('play',()=>idleSince=null);au.addEventListener('pause',()=>idleSince=Date.now());au.addEventListener('ended',()=>idleSince=Date.now());
-setInterval(()=>{if(au.paused&&idleSince===null)idleSince=Date.now();if(upd.enabled&&upd.auto&&upd.state==='ready'&&au.paused&&idleSince&&Date.now()-idleSince>=60000){idleSince=Date.now();toast(`Instalando Surco ${upd.latest}…`);updApply()}},15000);
+setInterval(()=>{if(au.paused&&idleSince===null)idleSince=Date.now();if(upd.enabled&&upd.auto&&upd.state==='ready'&&au.paused&&!meta.job&&idleSince&&Date.now()-idleSince>=60000){idleSince=Date.now();toast(`Instalando Surco ${upd.latest}…`);updApply()}},15000);
 /* ---------- complemento: revisar metadatos ---------- */
 let meta={enabled:false,albums:[],history:[]},metaOpen=null,metaDet=null,metaFilter='all',metaT,metaWas=null;
 const FIELD={title:'Título',artist:'Artista',album:'Disco',albumartist:'Artista del álbum',track:'Número',disc:'Disco n.º',year:'Año',genre:'Género'};

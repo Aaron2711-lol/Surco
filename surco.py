@@ -69,8 +69,14 @@ def norm_genre(g):
 
 
 def set_tag(o, k, v):
+    if len([x for x in str(v or "").split("\0") if x.strip()]) > 1:
+        o.setdefault("_multi", set()).add(k)  # varios valores en un solo campo (ID3 v2.4)
     v = clean(v)
-    if not v or o.get(k):
+    if not v:
+        return
+    if o.get(k):
+        if k in ("title", "artist", "album", "albumartist", "genre") and o[k] != (norm_genre(v) if k == "genre" else v):
+            o.setdefault("_multi", set()).add(k)  # el mismo campo repetido con otro valor (Vorbis)
         return
     if k == "year":
         m = re.search(r"\d{4}", v)
@@ -603,6 +609,12 @@ def scan():
                                 stack.append(e.path)
                             continue
                         ext = os.path.splitext(e.name)[1].lower()
+                        if ext == ".surco-tmp":  # copia de una escritura que no terminó: el original quedó intacto
+                            try:
+                                os.remove(e.path)
+                            except OSError:
+                                pass
+                            continue
                         if ext in AUDIO_EXT:
                             st = e.stat()
                             files.append((e.path, st.st_mtime, st.st_size))
@@ -1346,11 +1358,16 @@ def id3_frames(tag, ver):
     while p + 10 <= len(tag):
         fid = tag[p:p + 4]
         if not re.fullmatch(rb"[A-Z0-9]{4}", fid):
+            if tag[p:].strip(b"\0"):  # no es relleno: perderíamos marcos al reescribir
+                raise Bad(ID3_BAD)
             break  # relleno
         sz = syncsafe(tag[p + 4:p + 8]) if ver == 4 else struct.unpack_from(">I", tag, p + 4)[0]
         fl = tag[p + 8:p + 10]
         if p + 10 + sz > len(tag):
             raise Bad(ID3_BAD)
+        nxt = tag[p + 10 + sz:p + 14 + sz]
+        if nxt and nxt != b"\0\0\0\0"[:len(nxt)] and not re.fullmatch(rb"[A-Z0-9]{4}", nxt) and p + 14 + sz <= len(tag):
+            raise Bad(ID3_BAD)  # tamaños mal escritos (p. ej. enteros simples en v2.4): no se arriesga
         if (ver == 4 and fl[1] & 0x0E) or (ver == 3 and fl[1] & 0xC0):  # comprimido, cifrado o desincronizado
             raise Bad(ID3_BAD)
         out.append((fid.decode("latin1"), fl, tag[p + 10:p + 10 + sz]))
@@ -2117,28 +2134,39 @@ def meta_apply(items):
     batch = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
     fails, first = 0, ""
     META.update(done=0, total=len(items), error="")
-    for it in items:
-        path, changes = it.get("path"), it.get("changes") or {}
-        try:
-            if path not in known:
-                raise Bad("Esa pista no está en tu biblioteca.")
-            changes = norm_changes(changes)
-            if changes:
-                cur = current_fields(path)
-                before = {k: cur.get(k, "") for k in changes}
-                write_tags(path, changes)
-                with DBLOCK:
-                    CON.execute("INSERT INTO meta_undo VALUES(?,?,?,?,?)", (batch, path, json.dumps(before, ensure_ascii=False),
-                                                                          json.dumps(changes, ensure_ascii=False), time.time()))
-                    CON.commit()
-                reindex(path)
-        except (Bad, OSError) as e:
-            fails += 1
-            first = first or f"{os.path.basename(str(path))}: {getattr(e, 'strerror', None) or e}"
-        META["done"] += 1
-    if fails:
-        META["error"] = f"{fails} {'archivo no se pudo' if fails == 1 else 'archivos no se pudieron'} cambiar. {first}"
-    META["last_batch"] = batch
+    try:
+        for it in items:
+            path, changes, row = it.get("path"), it.get("changes") or {}, None
+            try:
+                if path not in known:
+                    raise Bad("Esa pista no está en tu biblioteca.")
+                changes = norm_changes(changes)
+                if changes:
+                    o = read_tags(path, os.path.getsize(path))
+                    multi = [k for k in changes if k in o.get("_multi", ())]
+                    if multi:
+                        raise Bad("tiene varios valores en un campo; Surco no lo cambia para no perder ninguno.")
+                    before = {k: str(o[k]) if o.get(k) else "" for k in changes}
+                    with DBLOCK:  # lo de antes queda guardado ANTES de escribir, por si Surco se cierra a la mitad
+                        row = CON.execute("INSERT INTO meta_undo VALUES(?,?,?,?,?)",
+                                          (batch, path, json.dumps(before, ensure_ascii=False),
+                                           json.dumps(changes, ensure_ascii=False), time.time())).lastrowid
+                        CON.commit()
+                    write_tags(path, changes)
+                    reindex(path)
+            except Exception as e:
+                if row is not None:
+                    with DBLOCK:
+                        CON.execute("DELETE FROM meta_undo WHERE rowid=?", (row,))
+                        CON.commit()
+                fails += 1
+                msg = str(e) if isinstance(e, Bad) else getattr(e, "strerror", None) or "error inesperado al escribir"
+                first = first or f"{os.path.basename(str(path))}: {msg}"
+            META["done"] += 1
+    finally:
+        if fails:
+            META["error"] = f"{fails} {'archivo no se pudo' if fails == 1 else 'archivos no se pudieron'} cambiar. {first}"
+        META["last_batch"] = batch
     return batch
 
 
@@ -2156,7 +2184,7 @@ def meta_undo(batch):
             write_tags(r["path"], json.loads(r["before"]))
             reindex(r["path"])
             restored += 1
-        except (Bad, OSError):
+        except Exception:
             skipped += 1
     with DBLOCK:
         CON.execute("DELETE FROM meta_undo WHERE batch=?", (batch,))
@@ -2463,6 +2491,8 @@ def upd_post(act, data):
     if act == "apply":
         if UPD["state"] != "ready":
             raise Bad("La actualización todavía no está lista.")
+        if META["job"]:
+            raise Bad("Espera a que Surco termine de guardar los metadatos.")
 
         def go():
             time.sleep(0.4)  # que la respuesta alcance a salir
@@ -3350,6 +3380,8 @@ def restart_after_update():
         kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kw["start_new_session"] = True
+    if FROZEN:  # sin esto el ejecutable nuevo usaría la carpeta temporal del viejo, que se borra al cerrar
+        kw["env"] = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     subprocess.Popen(cmd, **kw)
     os._exit(0)
 
