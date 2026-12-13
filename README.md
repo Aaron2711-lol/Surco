@@ -2,6 +2,26 @@
 
 Tu biblioteca de música como una caja de discos: lomos en un estante, portadas al pasar el cursor, y el disco girando con el brazo encima mientras suena.
 
+Surco es un reproductor para tu propia colección de archivos (FLAC, MP3, ALAC y más). No es un servicio de streaming ni descarga música: lee las carpetas que le indiques, arma un estante con tus discos y los reproduce en su calidad original. Funciona sin internet; solo se conecta si activas alguno de sus complementos opcionales.
+
+## Qué necesita
+
+**Ejecutable (lo más fácil):** nada más. No hace falta instalar Python.
+
+| Sistema | Requisito |
+| --- | --- |
+| Windows | Windows 10 u 11 de 64 bits |
+| macOS | macOS 13 o más reciente (Apple Silicon o Intel) |
+| Linux | x86_64 con glibc 2.35 o más reciente (Ubuntu 22.04, Fedora 36, Arch y similares) |
+
+**Desde el código:** Python 3.9 o más reciente. No usa paquetes externos, solo la biblioteca estándar.
+
+**En cualquier caso:**
+
+- **Un navegador.** Surco se abre en su propia ventana si tienes Chrome, Chromium, Edge, Brave o Vivaldi; si no, en tu navegador predeterminado.
+- **ffmpeg (opcional)**, solo para escuchar archivos ALAC. Lo demás no lo necesita.
+- **Tu música en carpetas.** Sirve cualquier carpeta local, una unidad externa o una nube montada como carpeta (OneDrive con rclone, por ejemplo).
+
 ## Ejecutable de un solo archivo
 
 En la página del repositorio, sección **Releases** (o **Actions → Ejecutables**), hay un archivo por sistema:
@@ -10,10 +30,13 @@ En la página del repositorio, sección **Releases** (o **Actions → Ejecutable
 | --- | --- |
 | Windows | `Surco-windows-x64.exe` |
 | Linux | `Surco-linux-x86_64` (dale permiso con `chmod +x`) |
-| macOS (Apple Silicon) | `Surco-macos-arm64` |
+| macOS (Apple Silicon) | `Surco-macos-arm64` (también necesita `chmod +x`) |
 | macOS (Intel) | `Surco-macos-intel` |
 
-No necesita Python ni instalar nada: ábrelo y te pregunta dónde está tu música. Para verse en su propia ventana usa Chrome, Chromium, Edge, Brave o Vivaldi si los tienes; si no, abre tu navegador. Windows y macOS pueden advertir que el archivo no está firmado: en Windows, «Más información → Ejecutar de todas formas»; en macOS, clic derecho → Abrir la primera vez.
+No necesita Python ni instalar nada: ábrelo y te pregunta dónde está tu música. Para verse en su propia ventana usa Chrome, Chromium, Edge, Brave o Vivaldi si los tienes; si no, abre tu navegador. Los ejecutables no están firmados, así que la primera vez el sistema puede advertirlo:
+
+- **Windows:** «Más información → Ejecutar de todas formas».
+- **macOS:** dale permiso con `chmod +x Surco-macos-arm64` y ábrelo. Si macOS lo bloquea, ve a Ajustes del Sistema → Privacidad y seguridad → «Abrir de todos modos», o en la terminal: `xattr -d com.apple.quarantine Surco-macos-arm64`.
 
 Para armar una versión nueva, sube una etiqueta (`git tag v1.1 && git push --tags`) o corre el flujo **Ejecutables** a mano desde Actions.
 
@@ -31,9 +54,9 @@ También puedes indicarla desde la terminal:
 surco --music ~/Música
 ```
 
-## Windows
+## Desde el código en Windows o macOS
 
-Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
+En Windows, doble clic en `Surco.bat`. En macOS, `python3 surco.py` en la terminal, dentro de la carpeta del proyecto.
 
 ## Cómo funciona
 
@@ -105,3 +128,7 @@ Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu m
 ## Tipografías
 
 `web/fonts/` incluye Archivo y Courier Prime, ambas con licencia SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).
+
+## Licencia
+
+Surco se distribuye bajo la [licencia MIT](LICENSE): puedes usarlo, copiarlo, modificarlo y redistribuirlo, también con fines comerciales, siempre que conserves el aviso de copyright. Se ofrece tal cual, sin garantía. Las tipografías incluidas tienen su propia licencia (SIL Open Font License), indicada arriba.
