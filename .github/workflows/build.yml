@@ -19,7 +19,7 @@ jobs:
           - { os: ubuntu-22.04, name: Surco-linux-x86_64, sep: ":", extra: "" }
           - { os: windows-latest, name: Surco-windows-x64, sep: ";", extra: "--noconsole" }
           - { os: macos-14, name: Surco-macos-arm64, sep: ":", extra: "" }
-          - { os: macos-13, name: Surco-macos-intel, sep: ":", extra: "" }
+          - { os: macos-15-intel, name: Surco-macos-intel, sep: ":", extra: "" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
