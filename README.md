@@ -1,180 +1,418 @@
 # Surco
 
-Tu biblioteca de música como una caja de discos: lomos en un estante, portadas al pasar el cursor, y el disco girando con el brazo encima mientras suena.
+Tu música, como una caja de discos. Ves tus álbumes como lomos en un estante, sacas uno, y gira en un tocadiscos mientras suena.
 
-Surco es un reproductor para tu propia colección de archivos (FLAC, MP3, ALAC y más). No es un servicio de streaming ni descarga música: lee las carpetas que le indiques, arma un estante con tus discos y los reproduce en su calidad original. Funciona sin internet; solo se conecta si activas alguno de sus complementos opcionales.
+![Surco reproduciendo un disco](docs/img/05-sonando.webp)
 
-## Descargar y abrir
+Surco es un reproductor para **la música que ya tienes en tu computadora**: archivos FLAC, MP3, M4A y otros. No es Spotify ni descarga canciones. Lee tus carpetas, arma un estante con tus discos y los reproduce tal cual, sin perder calidad. **Funciona sin internet.**
 
-La forma más fácil es el **ejecutable**: un solo archivo, no hace falta instalar Python ni nada más. Descarga el de tu sistema:
+> Las imágenes de este manual usan discos inventados.
 
-| Sistema | Descarga directa | Requisito |
-| --- | --- | --- |
-| Windows | [Surco-windows-x64.exe](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-windows-x64.exe) | Windows 10 u 11 de 64 bits |
-| macOS (Apple Silicon: M1, M2…) | [Surco-macos-arm64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-arm64) | macOS 15 o más reciente |
-| macOS (Intel) | [Surco-macos-intel](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-intel) | macOS 15 o más reciente |
-| Linux | [Surco-linux-x86_64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-linux-x86_64) | x86_64 con glibc 2.35 o más reciente (Ubuntu 22.04, Fedora 36, Arch…) |
+## Índice
 
-Los enlaces siempre bajan la versión más reciente. También están en la página [Releases](https://github.com/Aaron2711-lol/Surco/releases/latest), en la sección **Assets** (los archivos «Source code» son el código, no el programa).
+1. [Descargar Surco](#parte-1--descargar-surco)
+2. [Abrirlo por primera vez](#parte-2--abrirlo-por-primera-vez)
+3. [Conocer el estante](#parte-3--conocer-el-estante)
+4. [Escuchar un disco](#parte-4--escuchar-un-disco)
+5. [Ver la letra](#parte-5--ver-la-letra)
+6. [La pila](#parte-6--la-pila)
+7. [Listas de reproducción](#parte-7--listas-de-reproducción)
+8. [Cambiar tus carpetas de música](#parte-8--cambiar-tus-carpetas-de-música)
+9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, lanzamientos nuevos y letras de internet
+10. [Teclas](#parte-10--teclas)
+11. [Si algo sale mal](#si-algo-sale-mal)
+12. [Para curiosos](#para-curiosos): cómo funciona por dentro, el código, opciones
 
-Los ejecutables no están firmados, así que la primera vez el sistema desconfía. Es normal:
+---
 
-### Windows
+## Parte 1 · Descargar Surco
 
-1. Descarga `Surco-windows-x64.exe`. Si el navegador dice que «no se descarga con frecuencia», elige **Conservar** (en Edge: ⋯ → Conservar → Conservar de todos modos).
-2. Haz doble clic. Si aparece «Windows protegió su PC», haz clic en **Más información** y luego en **Ejecutar de todas formas**.
-3. Espera unos segundos (la primera vez tarda un poco en abrir). Te pregunta dónde está tu música y abre Surco en su propia ventana.
+Surco es **un solo archivo**. No hay que instalar nada más.
 
-Puedes mover el `.exe` adonde quieras (al Escritorio, por ejemplo); tus datos se guardan aparte, en `%APPDATA%\Surco\`.
+**Paso 1.** Haz clic en el enlace de tu sistema. La descarga empieza sola y siempre baja la versión más nueva.
 
-### macOS
+| Tu computadora | Haz clic aquí |
+| --- | --- |
+| **Windows** 10 u 11 | [⬇ Surco-windows-x64.exe](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-windows-x64.exe) |
+| **Mac** con chip Apple (M1, M2, M3, M4…) | [⬇ Surco-macos-arm64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-arm64) |
+| **Mac** con procesador Intel | [⬇ Surco-macos-intel](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-intel) |
+| **Linux** (Ubuntu 22.04 o más nuevo, Fedora, Arch…) | [⬇ Surco-linux-x86_64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-linux-x86_64) |
 
-1. Descarga el archivo de tu Mac (menú Apple → Acerca de esta Mac: «Chip Apple M…» es Apple Silicon; «Procesador Intel» es Intel).
-2. En la Terminal, dentro de la carpeta de Descargas, dale permiso y ábrelo:
+> ¿Tu Mac es Apple o Intel? Menú  → **Acerca de esta Mac**. Si dice «Chip Apple M…», es Apple; si dice «Procesador Intel», es Intel. Los Mac necesitan macOS 15 o más nuevo.
+
+**Paso 2.** Sigue las instrucciones de tu sistema. Surco no está firmado (firmarlo cuesta dinero), así que la primera vez tu computadora va a desconfiar. Es normal y solo pasa una vez.
+
+### En Windows
+
+1. Si el navegador dice que el archivo «no se descarga con frecuencia», elige **Conservar**.
+   En Edge: pasa el cursor sobre la descarga → **⋯** → **Conservar** → **Conservar de todos modos**.
+2. Abre tu carpeta **Descargas** y haz doble clic en **Surco-windows-x64.exe**.
+3. Si aparece una ventana azul que dice **«Windows protegió su PC»**:
+   haz clic en **Más información** (el texto pequeño) → **Ejecutar de todas formas**.
+4. Espera unos segundos. La primera vez tarda un poco más. Surco se abre en su propia ventana.
+
+> **Consejo:** puedes mover el archivo `.exe` al Escritorio o a donde quieras. Tus listas y ajustes se guardan aparte y no se pierden.
+
+### En Mac
+
+1. Abre la app **Terminal** (búscala con ⌘ + espacio).
+2. Copia y pega estas líneas, una por una, y presiona Enter después de cada una:
    ```bash
    cd ~/Downloads
    chmod +x Surco-macos-arm64
    xattr -d com.apple.quarantine Surco-macos-arm64
    ./Surco-macos-arm64
    ```
-   (Cambia `arm64` por `intel` si tu Mac es Intel.)
+   Si tu Mac es Intel, cambia `arm64` por `intel` en las tres últimas líneas.
 
-### Linux
+### En Linux
+
+En una terminal, dentro de la carpeta donde se descargó:
 
 ```bash
 chmod +x Surco-linux-x86_64
 ./Surco-linux-x86_64
 ```
 
-### Qué más necesita
+### Lo que necesitas tener
 
-- **Un navegador.** Surco se abre en su propia ventana si tienes Chrome, Chromium, Edge, Brave o Vivaldi; si no, en tu navegador predeterminado. En Windows siempre está Edge.
-- **ffmpeg (opcional)**, solo para escuchar archivos ALAC. Lo demás no lo necesita.
-- **Tu música en carpetas.** Sirve cualquier carpeta local, una unidad externa o una nube montada como carpeta (OneDrive con rclone, por ejemplo).
+- **Un navegador.** Surco se ve dentro de una ventana de navegador. Si tienes Chrome, Edge, Brave, Vivaldi o Chromium, se abre en una ventana propia, sin barra de direcciones. Windows ya trae Edge.
+- **Tu música en carpetas.** En tu disco, en un disco externo o en una nube que aparezca como carpeta (por ejemplo OneDrive).
+- **ffmpeg (opcional).** Solo si tienes archivos ALAC (un formato de Apple). Todo lo demás funciona sin él.
 
-Si algo falla y no aparece ninguna ventana, Surco deja el error en `surco.log`, dentro de su carpeta de datos (ver [Dónde guarda sus datos](#dónde-guarda-sus-datos)).
+---
 
-## Desde el código
+## Parte 2 · Abrirlo por primera vez
 
-Solo si quieres el código en vez del ejecutable. Necesita **Python 3.9 o más reciente**; no usa paquetes externos.
+![Pantalla de bienvenida: ¿Dónde vive tu música?](docs/img/01-inicio.webp)
+
+**Paso 1.** Haz clic en **Elegir carpeta**. Se abre la ventana normal de tu sistema para escoger carpetas.
+
+**Paso 2.** Elige la carpeta donde está tu música (por ejemplo **Música**) y acepta.
+Si prefieres, escribe la ruta en el recuadro de abajo y haz clic en **Usar**.
+
+**Paso 3.** Espera. La primera vez, Surco lee **todas** tus canciones, y con una biblioteca grande puede tardar unos minutos. Las siguientes veces abre en segundos, porque solo revisa lo que cambió.
+
+---
+
+## Parte 3 · Conocer el estante
+
+Cada barra de color es **un disco**, visto de lado como en un estante de verdad.
+
+![El estante con sus partes numeradas](docs/img/02-estante.webp)
+
+| # | Qué es | Para qué sirve |
+| --- | --- | --- |
+| **1** | Carpetas | Cambiar o agregar carpetas de música ([Parte 8](#parte-8--cambiar-tus-carpetas-de-música)). |
+| **2** | Volver a escanear | Si agregaste canciones nuevas y no aparecen, haz clic aquí. |
+| **3** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). El punto rojo indica que hay una recomendación. |
+| **4** | Buscar | Escribe el nombre de un disco o de un artista. |
+| **5** | Ordenar | Agrupa los discos por **Género**, **Artista**, **A–Z** o **Más escuchados**. |
+| **6** | Vistas | **Estante** (esta), **Pila** ([Parte 6](#parte-6--la-pila)) y **Listas** ([Parte 7](#parte-7--listas-de-reproducción)). |
+| **7** | Un disco | Pasa el cursor para ver la portada; haz clic para sacarlo. |
+
+> Los lomos se hacen **más gruesos** con más canciones y con las veces que escuchas el disco.
+
+---
+
+## Parte 4 · Escuchar un disco
+
+**Paso 1.** Pasa el cursor sobre un lomo: el disco sale un poco del estante y arriba aparece su portada.
+
+![El cursor sobre un disco muestra su portada](docs/img/03-portada.webp)
+
+**Paso 2.** Haz clic en el lomo. El disco sale de su funda y se pone en el tocadiscos.
+
+![Un disco abierto, con sus botones numerados](docs/img/04-disco.webp)
+
+| # | Botón | Qué hace |
+| --- | --- | --- |
+| **1** | ▶ | Reproduce el disco desde la primera canción. |
+| **2** | Letra | Muestra la letra ([Parte 5](#parte-5--ver-la-letra)). |
+| **3** | Reproducir después | Pone el disco en fila: suena al terminar lo que estás escuchando. |
+| **4** | Agregar a lista | Guarda el disco completo en una lista de reproducción. |
+| **5** | Revisar metadatos | Revisa los datos de este disco (con el [complemento](#revisar-metadatos) encendido). |
+| **6** | ✕ | Regresa el disco al estante. También con la tecla **Esc**. |
+| **7** | Canciones | Haz clic en una para empezar desde ahí. El **⋯** de cada una tiene más opciones, como agregarla a una lista. |
+
+**Paso 3.** Mientras suena, el disco gira y abajo aparece la barra de reproducción.
+
+![La barra de reproducción, con sus partes numeradas](docs/img/05-sonando.webp)
+
+| # | Qué es | Qué hace |
+| --- | --- | --- |
+| **1** | ⏮ ⏯ ⏭ | Anterior, pausa o reproducir, y siguiente. |
+| **2** | Barra de tiempo | Arrástrala para adelantar o regresar. |
+| **3** | Calidad | La calidad real del archivo que suena, por ejemplo «FLAC · 24 bit · 96 kHz». |
+| **4** | Volumen | Arrastra para subir o bajar. |
+| **5** | Letra | Abre la letra de la canción que suena. |
+
+> Las teclas multimedia de tu teclado (▶ ⏸ ⏭ ⏮) también funcionan.
+
+---
+
+## Parte 5 · Ver la letra
+
+Haz clic en **Letra**. Si la letra está **sincronizada**, la línea que se está cantando se resalta y el panel la sigue sola. Haz clic en cualquier línea para saltar a ese momento de la canción.
+
+![El panel de letra siguiendo la canción](docs/img/06-letra.webp)
+
+**¿De dónde saca Surco las letras?** De tu computadora:
+
+- De un archivo `.lrc` o `.txt` con **el mismo nombre** que la canción, en la misma carpeta.
+  Ejemplo: `03 - Canción.lrc` junto a `03 - Canción.flac`.
+- De la letra guardada **dentro** del archivo de audio, si la trae.
+
+Si una canción no tiene letra, el complemento [Letras de internet](#letras-de-internet) puede buscarla.
+
+---
+
+## Parte 6 · La pila
+
+La vista **Pila** muestra los mismos discos acostados, uno sobre otro, con su nombre a la vista. Es más fácil de leer cuando tienes muchos discos.
+
+![La vista Pila](docs/img/07-pila.webp)
+
+---
+
+## Parte 7 · Listas de reproducción
+
+En la vista **Listas**, cada lista es una caja con las portadas de sus canciones asomándose.
+
+![La vista Listas, con sus partes numeradas](docs/img/08-listas.webp)
+
+| # | Qué es | Qué hace |
+| --- | --- | --- |
+| **1** | + Nueva lista | Crea una lista vacía. |
+| **2** | Una lista | Haz clic para abrirla. Dentro puedes reproducirla, ponerla en aleatorio, renombrarla, exportarla o borrarla. |
+| **3** | Importar | Escribe la ruta de un archivo `.m3u` o `.m3u8` y Surco lo convierte en lista. |
+| **4** | Elegir carpeta | Surco guarda una copia `.m3u8` de cada lista en esa carpeta y la mantiene al día. Sirve para pasar tus listas a un reproductor portátil. |
+
+**Para agregar canciones a una lista:**
+
+1. Abre un disco.
+2. Para el disco completo, usa **Agregar a lista**. Para una sola canción, usa su **⋯** → **Agregar a lista…**
+3. Elige la lista, o crea una nueva desde ahí.
+
+**Para ordenar una lista:** arrastra una canción a su nuevo lugar. Con el teclado: **Tab** hasta su asa (⠿) y muévela con **↑ ↓**. La **✕** la quita de la lista.
+
+> Tus listas **no se rompen** si mueves o renombras tus archivos: Surco recuerda cada canción por su artista, disco y título.
+
+---
+
+## Parte 8 · Cambiar tus carpetas de música
+
+Haz clic en **Carpetas**.
+
+![Ventana de carpetas de música](docs/img/09-carpetas.webp)
+
+- **Agregar carpeta** abre la ventana de tu sistema para elegir otra carpeta. Puedes tener varias.
+- La **✕** junto a una carpeta la quita de Surco. Tus archivos **no se borran**.
+- También puedes escribir la ruta y hacer clic en **Agregar**.
+
+---
+
+## Parte 9 · Complementos
+
+Los complementos son funciones extra. **Todos vienen apagados** y ninguno usa internet mientras siga así. Haz clic en **Complementos** y enciende los que quieras con su interruptor.
+
+![La ventana de complementos](docs/img/10-complementos.webp)
+
+### Actualizaciones
+
+*Recomendado.* Con este complemento, Surco se actualiza solo y no tienes que volver a descargarlo.
+
+**Paso 1.** Enciende **Actualizaciones**. Surco revisa si hay una versión nueva al abrirse y luego cada 12 horas.
+
+![El complemento de actualizaciones encendido](docs/img/11-actualizaciones.webp)
+
+- **Instalar sin preguntar:** si lo marcas, Surco descarga e instala solo la versión nueva, cuando no esté sonando nada. Nunca te corta una canción.
+- **Revisar ahora:** revisa en ese momento.
+
+**Paso 2.** Cuando haya una versión nueva, aparece este aviso abajo a la derecha:
+
+![Aviso de versión nueva](docs/img/12-aviso.webp)
+
+**Paso 3.** Si quieres, haz clic en **Ver novedades** para leer qué cambió:
+
+![El aviso mostrando las novedades](docs/img/13-novedades.webp)
+
+**Paso 4.** Haz clic en **Actualizar**. Surco descarga la versión nueva, revisa que llegó completa y sin alteraciones, se cierra y se vuelve a abrir solo. Tarda unos segundos.
+
+> **¿Qué envía?** Nada tuyo. Solo pregunta a GitHub cuál es la última versión.
+> **¿Y si algo falla?** Si la descarga llega dañada o incompleta, Surco no instala nada y sigues con tu versión.
+
+### Revisar metadatos
+
+Los **metadatos** son los datos guardados dentro de cada archivo: título, artista, disco, número de canción. A veces vienen mal: «01 - Canción [Explicit]», canciones sin número, un artista escrito de dos formas… Este complemento los encuentra y te propone cómo arreglarlos.
+
+**Paso 1.** Enciende **Revisar metadatos** en Complementos. Aparece una vista nueva, **Metadatos**, con los discos que tienen algo que revisar.
+
+![La vista Metadatos](docs/img/14-metadatos.webp)
+
+**Paso 2.** Haz clic en un disco para ver qué propone Surco.
+
+![Las correcciones propuestas para un disco](docs/img/15-metadatos-disco.webp)
+
+| # | Qué es | Qué hace |
+| --- | --- | --- |
+| **1** | Casillas | Cada cambio tiene la suya. Desmarca los que no quieras. |
+| **2** | Ahora → Propuesto | A la izquierda lo que hay ahora (tachado), a la derecha cómo quedaría. |
+| **3** | Aplicar seleccionados | Guarda los cambios marcados en tus archivos. |
+| **4** | Ignorar este disco | Lo quita de la revisión si está bien así. |
+
+**Paso 3.** Haz clic en **Aplicar seleccionados**. Si te arrepientes, usa **Deshacer**:
+
+![Cambios aplicados, con el botón Deshacer](docs/img/16-metadatos-listo.webp)
+
+> **Nada cambia hasta que aplicas.** Surco solo toca los datos y nunca el sonido: antes de guardar comprueba que el audio quedó idéntico. Puedes deshacer cada cambio durante 30 días desde **Cambios recientes**.
+
+**Qué revisa** (sin usar internet):
+
+- canciones sin título, sin número o sin artista, y discos sin nombre;
+- títulos con el número al principio («01 - Canción») o con «[Explicit]» o «Bonus Track»;
+- canciones del mismo disco con distinto artista del álbum o distinto año;
+- números repetidos y discos sin portada (de estos solo avisa).
+
+**Comparar con MusicBrainz** (opcional, usa internet): busca tu disco en [MusicBrainz](https://musicbrainz.org), una enciclopedia libre de música, y te propone sus datos. Esas propuestas vienen **desmarcadas**: tú decides. Solo envía el nombre del artista y del disco.
+
+<details>
+<summary>Detalles técnicos de este complemento</summary>
+
+- **Formatos:** FLAC, MP3, M4A (AAC y ALAC), Ogg Vorbis, Opus y WAV.
+- En WAV escribe dos bloques de etiquetas (`INFO` e `id3`). Los programas que solo leen `INFO` no verán el artista del álbum ni el número de disco, porque ese bloque no los tiene.
+- Cada cambio se escribe primero en una copia. Surco comprueba que el audio quedó idéntico byte por byte y que las etiquetas se leen como pediste; solo entonces reemplaza el archivo.
+- Conserva las etiquetas que no toca: ReplayGain, portadas, letras, identificadores de MusicBrainz…
+- Si una canción tiene varios valores en un mismo campo (por ejemplo, dos artistas guardados por separado), Surco no cambia ese campo, para no perder ninguno.
+- Deshacer no pisa una canción que hayas cambiado después con otro programa.
+
+</details>
+
+### Lanzamientos nuevos
+
+Te avisa cuando los artistas que sigues sacan un álbum, EP o sencillo.
+
+1. Enciéndelo en Complementos.
+2. Elige qué artistas seguir. Te sugiere los que más escuchas, o escribe cualquier nombre.
+3. Cada 6 horas, Surco revisa en MusicBrainz y Deezer. Lo nuevo aparece en una vista **Novedades** y te marca lo que ya tienes.
+
+> Solo envía los nombres de los artistas que elegiste. No descarga música. **Borrar datos del complemento** lo apaga y olvida todo.
+
+### Letras de internet
+
+Cuando una canción no trae letra, la busca en [LRCLIB](https://lrclib.net), un catálogo libre de letras, muchas de ellas sincronizadas.
+
+- Solo envía el artista, el título, el disco y la duración de la canción.
+- **Guardar en el archivo:** guarda la letra para tenerla sin internet. En FLAC la mete dentro del archivo sin tocar el sonido; en los demás formatos crea un `.lrc` o `.txt` junto a la canción.
+- **Buscar y guardar las que faltan en este disco** lo hace con todo el disco de una vez.
+
+---
+
+## Parte 10 · Teclas
+
+| Tecla | Qué hace |
+| --- | --- |
+| **Espacio** | Pausa o continúa. |
+| **Esc** | Regresa el disco al estante y cierra ventanas. |
+| **Tab** | Recorre los botones sin mouse. |
+| **▶ ⏸ ⏭ ⏮** del teclado | Funcionan aunque Surco no esté al frente. |
+
+---
+
+## Si algo sale mal
+
+**Hice doble clic y no pasa nada (Windows).**
+Espera 10 segundos: la primera vez tarda. Si aun así no aparece nada, abre la carpeta `%APPDATA%\Surco`. Para llegar, pega eso en la barra de direcciones del Explorador de archivos. Ahí hay un archivo **surco.log** con el error: mándaselo a quien te pasó Surco.
+
+**Windows dice que el archivo es peligroso.**
+Es porque Surco no está firmado. Sigue los pasos de [En Windows](#en-windows): **Más información** → **Ejecutar de todas formas**.
+
+**Mi Mac dice que no puede abrirlo.**
+Repite el paso 2 de [En Mac](#en-mac): la línea `xattr` quita ese bloqueo.
+
+**Agregué canciones y no aparecen.**
+Haz clic en **Volver a escanear**.
+
+**Un disco sale partido en dos, o con el artista mal escrito.**
+Casi siempre son los metadatos. Enciende [Revisar metadatos](#revisar-metadatos).
+
+**Un archivo ALAC no suena.**
+Instala [ffmpeg](https://ffmpeg.org/download.html) y vuelve a abrir Surco.
+
+**Quiero empezar de cero.**
+Cierra Surco y borra su carpeta de datos (ver [Dónde guarda sus datos](#dónde-guarda-sus-datos)). Tu música **no se toca**, pero sí se pierden tus listas.
+
+---
+
+## Para curiosos
+
+<details>
+<summary><b>Cómo funciona por dentro</b></summary>
+
+- **Lee una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
+- **Solo lee.** Nunca modifica tus archivos, salvo que tú lo apruebes en un complemento: «Guardar en el archivo» en el de letras, o «Aplicar seleccionados» en el de metadatos. Aun así, solo toca las etiquetas y nunca el audio.
+- **Sin internet.** Mientras no actives ningún complemento, Surco no se conecta a ningún servicio: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu música está en una nube montada como carpeta, ese programa sí usará la red para leer los archivos.
+- **Calidad original.** Cada canción suena desde el archivo tal cual, sin recomprimir.
+- **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC, Surco usa `ffmpeg` y convierte cada canción a FLAC (también sin pérdida) la primera vez que la escuchas; la guarda para la próxima.
+- **Ventana propia.** Surco sigue abierto mientras haya alguna ventana suya, y se cierra solo unos segundos después de cerrar la última.
+- **Letras dentro del archivo:** ID3 `SYLT` (sincronizada) y `USLT` en MP3; `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus; `©lyr` en M4A. Una letra incrustada en formato LRC también se sincroniza.
+- **Listas:** se guardan por artista, disco y título, no por ruta. Al importar un `.m3u8`, Surco busca cada canción primero por su ruta y luego por artista y título, y al final te dice cuáles no encontró. Si en la carpeta de copias ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
+
+</details>
+
+<details>
+<summary><b>Usar el código en vez del ejecutable</b></summary>
+
+Necesita **Python 3.9 o más nuevo**; no usa paquetes externos.
 
 **Windows:**
 
-1. Instala Python desde [python.org](https://www.python.org/downloads/) (sirve con las opciones predeterminadas).
-2. En esta página, **Code → Download ZIP**.
-3. Haz clic derecho en el ZIP → **Extraer todo…** (no lo abras desde dentro del ZIP).
+1. Instala Python desde [python.org](https://www.python.org/downloads/) con las opciones que trae.
+2. En esta página: **Code → Download ZIP**.
+3. Clic derecho en el ZIP → **Extraer todo…** No lo abras desde dentro del ZIP.
 4. En la carpeta extraída, doble clic en `Surco.bat`. Si no encuentra Python, te lo dice y te ofrece bajar el ejecutable.
 
-**macOS:** `python3 surco.py` en la terminal, dentro de la carpeta del proyecto.
+**Mac:** `python3 surco.py` en la Terminal, dentro de la carpeta del proyecto.
 
-**Linux:** instálalo con
+**Linux:** `./install.sh`. Después ábrelo desde tu lanzador de apps (**Surco**) o escribe `surco`.
 
-```bash
-./install.sh
-```
+El complemento de actualizaciones también funciona así: baja el código nuevo y lo reemplaza. Si la carpeta es un repositorio de git, solo avisa, y actualizas con `git pull`.
 
-Después ábrelo desde tu lanzador de apps (se llama **Surco**) o escribe `surco` en la terminal. La primera vez te pregunta dónde está tu música; también puedes indicarla con `surco --music ~/Música`.
+</details>
 
-## Cómo funciona
-
-- **Indexa una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
-- **Solo lee.** Nunca modifica tus archivos de música, salvo que tú lo apruebes en un complemento: «Guardar en el archivo» en el de letras, o «Aplicar seleccionados» en el de metadatos. Aun así solo toca las etiquetas, nunca el audio, y comprueba que el audio quedó idéntico antes de reemplazar el archivo.
-- **Sin internet.** Mientras no actives ningún complemento, Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
-- **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
-- **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
-- **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; si no, en tu navegador. Surco sigue abierto mientras haya alguna ventana suya y se cierra solo unos segundos después de cerrar la última. Si lo abriste desde una terminal, cerrar la terminal no lo cierra; con `--no-window` se detiene con Ctrl+C.
-- **Teclas multimedia.** Funcionan las teclas de reproducir, pausar, siguiente y anterior, y los controles de tu escritorio.
-
-## Letras
-
-El botón **Letra** de la barra de reproducción (y del disco abierto) muestra la letra de la pista que suena. Si la letra está sincronizada, la línea actual se resalta y el panel la sigue; haz clic en cualquier línea para saltar a ese momento. Con la rueda o el teclado puedes recorrerla libremente: el panel vuelve a seguir la canción a los pocos segundos.
-
-Surco busca la letra en tu computadora, en este orden:
-
-1. Un archivo `.lrc` o `.txt` con el mismo nombre que la pista, en su misma carpeta (`03 - Canción.lrc` junto a `03 - Canción.flac`).
-2. La letra incrustada en las etiquetas: ID3 `SYLT` (sincronizada) y `USLT` en MP3, `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus, y `©lyr` en M4A. Si una letra incrustada viene en formato LRC, también se sincroniza.
-
-## Listas de reproducción
-
-La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de discos armada con las portadas de sus pistas.
-
-- **Agregar:** en un disco abierto, el menú **⋯** de cada pista tiene «Agregar a lista…»; el botón **Agregar a lista** junto a los datos del disco agrega el disco completo. Desde ahí también puedes crear una lista nueva.
-- **Dentro de una lista:** Reproducir, Aleatorio, Renombrar, Exportar y Borrar. Haz clic en una pista para empezar desde ella; la ✕ la quita.
-- **Reordenar:** arrastra una pista a su nuevo lugar, o enfoca su asa (⠿) con Tab y muévela con las flechas ↑ ↓.
-- **Reproducir después:** desde el menú ⋯ de una pista, o el botón del disco, pone pistas en fila para que suenen al terminar la actual, sin perder el lugar en el disco o la lista que escuchas.
-- **Sobreviven a los cambios.** Las listas guardan cada pista por artista, disco y título (no por su ruta), así que siguen funcionando si vuelves a escanear, renombras o mueves tus archivos.
-- **Crear:** el botón **+ Nueva lista** en la vista Listas (y dentro de cualquier lista) crea una vacía.
-- **Copia en tu carpeta de listas:** en la vista Listas, «Elegir carpeta…» indica dónde quieres un `.m3u8` de cada lista (por ejemplo `Música/Playlists`, la de tu DAP). Desde entonces Surco mantiene esas copias al día cada vez que creas, cambias, renombras o borras una lista. Si la carpeta está dentro de tu biblioteca, las rutas son relativas, así que siguen sirviendo si copias la música a otro aparato. Surco solo reescribe o borra los archivos que él mismo creó: si ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
-- **Exportar** guarda un `.m3u8` en `listas/` dentro de la carpeta de datos de Surco y muestra la ruta.
-- **Importar:** escribe la ruta de un `.m3u` o `.m3u8` en la vista Listas. Surco empata cada pista primero por su ruta y, si no la encuentra (por ejemplo, porque la lista viene de otra computadora), por artista y título. Al terminar te dice cuántas encontró y cuáles no.
-
-## Complemento: actualizaciones
-
-Viene **apagado**, marcado como *Recomendado*. Encendido, Surco revisa en GitHub si hay una versión nueva al abrirse y luego cada 12 horas. Lo único que hace es pedir la lista de versiones; no envía nada tuyo.
-
-- Cuando hay una versión nueva aparece un aviso arriba: «Ver novedades» muestra qué cambió y **Actualizar** la descarga, verifica que coincida con la huella (SHA-256) que publica GitHub, reemplaza Surco y lo vuelve a abrir. Si la huella no coincide, no instala nada.
-- Funciona con el ejecutable y con el código (ZIP o `install.sh`). Si Surco está en una carpeta con git, solo avisa: actualízala con `git pull`. Si la carpeta no se puede escribir (por ejemplo, dentro de «Archivos de programa»), te da el enlace de descarga.
-- **Instalar sin preguntar:** descarga sola la versión nueva y la instala cuando no esté sonando nada durante un minuto. Nunca reinicia a media canción.
-
-## Complemento: revisar metadatos
-
-Viene **apagado**. Encendido, aparece la vista **Metadatos** con los discos que tienen algo que revisar. La revisión **no usa internet**; busca:
-
-- pistas sin título, sin número o sin artista, y discos sin nombre;
-- títulos con el número de pista al inicio («01 - Canción») o con «[Explicit]», «(Explicit)» o «**Bonus Track**»;
-- artista del álbum o año distintos entre pistas del mismo disco (propone el que más se repite);
-- números de pista repetidos y discos sin portada (solo avisa).
-
-Al abrir un disco ves una tabla *Ahora → Propuesto* con una casilla por cambio. **Nada se escribe hasta que eliges «Aplicar seleccionados».** También puedes abrirlo desde el disco, con el botón «Revisar metadatos».
-
-- **Comparar con MusicBrainz** (casilla aparte, usa internet): busca el disco por artista y nombre, te dice qué tanto coincide y propone sus datos (título, artista, número, disco, año). Esas propuestas vienen desmarcadas. «Otro resultado» prueba con el siguiente disco de MusicBrainz. Solo envía el artista y el nombre del disco.
-- **Formatos:** FLAC, MP3, M4A (AAC y ALAC), Ogg Vorbis, Opus y WAV. En WAV escribe dos bloques de etiquetas (`INFO` e `id3`): los programas que solo leen `INFO` no verán el artista del álbum ni el número de disco, porque ese bloque no los tiene.
-- **Seguro:** cada cambio se escribe primero en una copia; Surco comprueba que el audio quedó idéntico byte por byte y que las etiquetas se leen como pediste, y solo entonces reemplaza el archivo. Conserva las etiquetas que no toca (ReplayGain, portadas, letras…).
-- **Deshacer:** «Cambios recientes» guarda cada lote 30 días. Deshacer no pisa una pista que hayas cambiado después con otro programa.
-- «Ignorar este disco» lo saca de la revisión.
-
-## Complemento: lanzamientos nuevos
-
-Viene **apagado**. Mientras siga así, Surco no usa internet para nada.
-
-Si lo activas en **Complementos**, eliges qué artistas seguir (tu biblioteca ordenada por lo que más escuchas, o cualquier nombre que escribas) y Surco revisa cada 6 horas en MusicBrainz y Deezer si sacaron o anunciaron algo en los últimos 45 días. Lo nuevo aparece en la vista **Novedades** con un aviso del sistema, y te marca lo que ya tienes en tu biblioteca. Al empezar a seguir a un artista solo te avisa de lo que salió en esos 45 días, no de toda su discografía.
-
-- Lo único que sale de tu computadora son los nombres de los artistas que elegiste. No se descarga música.
-- Apagarlo detiene las revisiones al momento. «Borrar datos del complemento» lo apaga y borra los artistas y lanzamientos guardados.
-
-## Complemento: letras de internet
-
-También viene **apagado**. Encendido, cuando una pista no trae letra, Surco la busca en [LRCLIB](https://lrclib.net), un catálogo libre de letras (muchas sincronizadas), enviando solo el artista, el título, el disco y la duración de esa pista.
-
-- **Guardar en el archivo:** en FLAC la letra se incrusta en la etiqueta `LYRICS` (si es sincronizada, en formato LRC, que Surco y otros reproductores sincronizan). Solo se reescriben los metadatos; el audio queda idéntico. En MP3, M4A, Ogg y Opus se guarda como `.lrc` o `.txt` junto a la pista.
-- Con la opción automática apagada, el panel de letra muestra «Guardar en el archivo» para hacerlo pista por pista.
-- «Buscar y guardar las que faltan en este disco» recorre el disco que suena.
-
-## Opciones
+<details>
+<summary><b>Opciones de la línea de comandos</b></summary>
 
 | Opción | Qué hace |
 | --- | --- |
 | `--music RUTA` | Usa esta carpeta de música (se puede repetir). |
-| `--scan-only` | Escanea la biblioteca y termina; útil para la primera indexación. |
+| `--scan-only` | Escanea la biblioteca y termina; útil para la primera lectura. |
 | `--no-window` | Solo inicia el servidor en `http://127.0.0.1:8642`. |
 | `--port N` | Usa otro puerto. |
 
-## Dónde guarda sus datos
+</details>
 
-- Linux: `~/.local/share/surco/` (base de datos con tus listas, caché de ALAC, listas exportadas y la ventana)
-- Windows: `%APPDATA%\Surco\`
-- macOS: `~/Library/Application Support/Surco/`
+### Dónde guarda sus datos
 
-Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu música no se toca.
+Tu base de datos con listas y ajustes, la caché de ALAC, las listas exportadas y el registro de errores (`surco.log`) están en:
 
-## Tipografías
+- **Windows:** `%APPDATA%\Surco\`
+- **Mac:** `~/Library/Application Support/Surco/`
+- **Linux:** `~/.local/share/surco/`
 
-`web/fonts/` incluye Archivo y Courier Prime, ambas con licencia SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).
+Borrar esa carpeta reinicia Surco por completo. Tu música no se toca.
 
-## Publicar una versión nueva
+<details>
+<summary><b>Para quien publica versiones nuevas</b></summary>
 
-Sube una etiqueta (`git tag v1.1 && git push --tags`): el flujo **Ejecutables** arma los cuatro archivos y los publica en Releases. También se puede correr a mano desde Actions (ahí quedan como artefactos, solo visibles con sesión iniciada).
+1. Cambia `VERSION` en `surco.py`.
+2. Sube una etiqueta con el mismo número: `git tag v1.2.0 && git push origin v1.2.0`.
+3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
+
+</details>
 
 ## Licencia
 
-Surco se distribuye bajo la [licencia MIT](LICENSE): puedes usarlo, copiarlo, modificarlo y redistribuirlo, también con fines comerciales, siempre que conserves el aviso de copyright. Se ofrece tal cual, sin garantía. Las tipografías incluidas tienen su propia licencia (SIL Open Font License), indicada arriba.
+Surco se distribuye bajo la [licencia MIT](LICENSE): puedes usarlo, copiarlo, modificarlo y compartirlo, también con fines comerciales, siempre que conserves el aviso de copyright. Se ofrece tal cual, sin garantía.
+
+Las tipografías incluidas en `web/fonts/` (Archivo y Courier Prime) tienen su propia licencia, la SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).
