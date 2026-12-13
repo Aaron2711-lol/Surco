@@ -56,7 +56,8 @@ jobs:
         run: |
           exe=dist/${{ matrix.name }}; [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --no-window --port 8699 --music "$PWD/web" & pid=$!
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8699/ | grep -q "<title>Surco" && ok=1 && break; sleep 1; done
+          # Se guarda en un archivo: con pipefail, «curl | grep -q» falla si grep cierra antes de que llegue toda la página.
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8699/ -o pagina.html && grep -q "<title>Surco" pagina.html && ok=1 && break; sleep 1; done
           kill $pid || true
           [ "$ok" = 1 ] || { echo "No respondió"; exit 1; }
       - uses: actions/upload-artifact@v4
