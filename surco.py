@@ -18,6 +18,7 @@ from urllib.parse import quote, unquote, urlparse
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+VERSION = "1.1.0"
 FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
