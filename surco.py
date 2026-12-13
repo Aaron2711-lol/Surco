@@ -541,6 +541,8 @@ CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTE
  PRIMARY KEY(playlist_id, pos));
 CREATE TABLE IF NOT EXISTS rel_artists(name TEXT PRIMARY KEY, mb_id TEXT, mb_name TEXT, dz_id TEXT, dz_name TEXT,
  checked REAL, baseline INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS meta_undo(batch TEXT, path TEXT, before TEXT, after TEXT, time REAL);
+CREATE TABLE IF NOT EXISTS meta_ignore(album_key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS releases(key TEXT PRIMARY KEY, artist TEXT, title TEXT, kind TEXT, date TEXT, source TEXT,
  url TEXT, found REAL, recent INTEGER, seen INTEGER DEFAULT 0, notified INTEGER DEFAULT 0);
 """
@@ -1863,6 +1865,95 @@ def write_tags(path, changes):
     if not w:
         raise Bad("Surco no sabe escribir etiquetas en este formato.")
     w(path, changes)
+
+
+# ---------------------------------------------------------------- complemento: revisar metadatos
+# La revisión local no usa internet; comparar con MusicBrainz es aparte y a pedido. Nada se escribe sin que
+# el usuario marque el cambio, y cada lote se puede deshacer durante UNDO_DAYS días.
+META = {"job": False, "done": 0, "total": 0, "error": "", "last_batch": "", "results": {}, "albums": [], "ok": 0,
+        "version": -1}
+META_LOCK = threading.Lock()
+UNDO_DAYS = 30
+
+
+def current_fields(path):
+    o = read_tags(path, os.path.getsize(path))
+    return {k: str(o[k]) for k in TAG_FIELDS if o.get(k)}
+
+
+def meta_apply(items):
+    """Escribe cada {"path", "changes"} (solo pistas de la biblioteca) y guarda lo anterior para deshacer.
+    Devuelve el id del lote."""
+    known = {t["path"] for t in build_library()["tracks"].values()}
+    batch = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
+    fails, first = 0, ""
+    META.update(done=0, total=len(items), error="")
+    for it in items:
+        path, changes = it.get("path"), it.get("changes") or {}
+        try:
+            if path not in known:
+                raise Bad("Esa pista no está en tu biblioteca.")
+            changes = norm_changes(changes)
+            if changes:
+                cur = current_fields(path)
+                before = {k: cur.get(k, "") for k in changes}
+                write_tags(path, changes)
+                with DBLOCK:
+                    CON.execute("INSERT INTO meta_undo VALUES(?,?,?,?,?)", (batch, path, json.dumps(before, ensure_ascii=False),
+                                                                          json.dumps(changes, ensure_ascii=False), time.time()))
+                    CON.commit()
+                reindex(path)
+        except (Bad, OSError) as e:
+            fails += 1
+            first = first or f"{os.path.basename(str(path))}: {getattr(e, 'strerror', None) or e}"
+        META["done"] += 1
+    if fails:
+        META["error"] = f"{fails} {'archivo no se pudo' if fails == 1 else 'archivos no se pudieron'} cambiar. {first}"
+    META["last_batch"] = batch
+    return batch
+
+
+def meta_undo(batch):
+    """Vuelve a poner los valores de antes en cada archivo del lote que siga como Surco lo dejó."""
+    with DBLOCK:
+        rows = [dict(r) for r in CON.execute("SELECT * FROM meta_undo WHERE batch=?", (batch,))]
+    restored = skipped = 0
+    for r in rows:
+        try:
+            after = json.loads(r["after"])
+            if not os.path.exists(r["path"]) or not tags_ok(read_tags(r["path"], os.path.getsize(r["path"])), after):
+                skipped += 1  # alguien lo cambió después: no se pisa
+                continue
+            write_tags(r["path"], json.loads(r["before"]))
+            reindex(r["path"])
+            restored += 1
+        except (Bad, OSError):
+            skipped += 1
+    with DBLOCK:
+        CON.execute("DELETE FROM meta_undo WHERE batch=?", (batch,))
+        CON.commit()
+    return {"restored": restored, "skipped": skipped}
+
+
+def meta_history():
+    with DBLOCK:
+        CON.execute("DELETE FROM meta_undo WHERE time<?", (time.time() - UNDO_DAYS * 86400,))
+        CON.commit()
+        rows = CON.execute("SELECT batch, MIN(time) t, COUNT(*) n, GROUP_CONCAT(after, '\n') a FROM meta_undo "
+                           "GROUP BY batch ORDER BY t DESC LIMIT 50").fetchall()
+    out = []
+    for r in rows:
+        fields = set()
+        for line in (r["a"] or "").split("\n"):
+            try:
+                fields |= set(json.loads(line))
+            except ValueError:
+                pass
+        names = {"title": "título", "artist": "artista", "album": "disco", "albumartist": "artista del álbum",
+                 "track": "número", "disc": "disco n.º", "year": "año", "genre": "género"}
+        out.append({"batch": r["batch"], "time": r["t"], "files": r["n"],
+                    "summary": ", ".join(names.get(f, f) for f in TAG_FIELDS if f in fields)})
+    return out
 
 
 # ---------------------------------------------------------------- complemento: lanzamientos nuevos
