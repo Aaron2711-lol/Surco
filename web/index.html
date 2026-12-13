@@ -54,6 +54,7 @@ body.has-bar .app{padding-bottom:77px}
 .spiral .g0{stroke:var(--line);stroke-width:1.1}
 .spiral .g1{stroke:var(--ink);stroke-width:1.4;transition:stroke-dashoffset .35s ease-out}
 .spiral .nd{fill:#d65a3a}
+.prog[hidden]{display:none}
 .prog{margin-top:18px;display:flex;align-items:center;gap:14px;font-size:14px;color:var(--mute)}
 .prog .spiral{width:64px;height:64px}
 .prog .g0{stroke:color-mix(in srgb,var(--mute) 45%,transparent)}
@@ -242,6 +243,35 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .wall.newsed .shelf,.wall.newsed .pile,.wall.newsed .lists{display:none}.wall.newsed .news{display:block}
 .badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:#c8553d;color:#fff;font:700 11px/1 Archivo,sans-serif}
 .badge:empty{display:none}
+.meta{flex:1;overflow-y:auto;padding:24px max(2.5vw,16px) 40px;display:none}
+.wall.metaed .shelf,.wall.metaed .pile,.wall.metaed .lists,.wall.metaed .news{display:none}.wall.metaed .meta{display:block}
+.tagrec{display:inline-block;margin-left:8px;padding:3px 9px;border-radius:999px;background:var(--ink);color:var(--bg);font:700 11px/1.2 Archivo,sans-serif;letter-spacing:.03em;text-transform:uppercase;vertical-align:2px}
+#openAddons.dot::after{content:"";width:8px;height:8px;border-radius:50%;background:#c8553d;margin-left:2px}
+.updbar{position:fixed;z-index:45;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;max-width:min(94vw,720px);padding:10px 12px 10px 18px;background:var(--ink);color:var(--bg);border-radius:14px;box-shadow:0 18px 40px -16px rgb(0 0 0/.55);font-size:14px}
+.updbar[hidden]{display:none}
+.updbar b{font-weight:700}
+.updbar button,.updbar a{color:var(--bg);border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);border-radius:999px;padding:6px 12px;min-height:32px;font:600 13px/1 Archivo,sans-serif;text-decoration:none;display:inline-flex;align-items:center}
+.updbar button.main{background:var(--bg);color:var(--ink);border-color:var(--bg)}
+.updbar code{font:inherit;font-weight:700}
+.updbar pre{flex-basis:100%;margin:2px 0 4px;white-space:pre-wrap;font:13px/1.45 Archivo,sans-serif;max-height:40vh;overflow:auto;opacity:.9}
+.mlist{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.mlist button{width:100%;display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 14px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel)}
+.mlist button:hover{border-color:var(--mute)}
+.mlist i{grid-row:span 3;width:52px;height:52px;border-radius:4px;background:center/cover var(--bg2)}
+.mlist b{font:700 15px/1.2 Archivo,sans-serif;overflow-wrap:anywhere}.mlist small{color:var(--mute);font-size:13px}
+.mchips{display:flex;flex-wrap:wrap;gap:5px}.mchips span{border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px}
+.mtab{width:100%;max-width:980px;border-collapse:collapse;margin-top:18px;font-size:14px}
+.mtab th,.mtab td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.mtab thead th{color:var(--mute);font-weight:600;font-size:13px}
+.mtab tbody th{font-weight:700;padding-top:16px;border-bottom:none}
+.mtab td:first-child{width:34px}.mtab input{width:18px;height:18px;accent-color:var(--ink)}
+.mtab .now{color:var(--mute);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--mute) 50%,transparent)}
+.mtab .src{color:var(--mute);font-size:12px}
+.mwarn{margin:14px 0 0;padding:0 0 0 18px;color:var(--mute);font-size:14px}
+.mdone{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.mhist{list-style:none;margin:8px 0 0;padding:0;max-width:860px}
+.mhist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.mhist li span{color:var(--mute)}.mhist li .pill{margin-left:auto}
 .m3u{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:-12px 0 28px;font-size:14px;color:var(--mute)}
 .m3u code{color:var(--ink);font:14px/1.4 "Courier Prime",monospace;overflow-wrap:anywhere}
 .m3u .btn{min-height:36px;padding:0 14px;font-size:14px}
@@ -323,7 +353,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
    <button data-s="genre" aria-pressed="true">Género</button><button data-s="artist" aria-pressed="false">Artista</button><button data-s="az" aria-pressed="false">A–Z</button><button data-s="plays" aria-pressed="false">Más escuchados</button>
   </div>
   <div class="seg" role="group" aria-label="Vista" id="view">
-   <button data-v="shelf" aria-pressed="true">Estante</button><button data-v="pile" aria-pressed="false">Pila</button><button data-v="lists" aria-pressed="false">Listas</button><button data-v="news" aria-pressed="false" id="newsBtn" hidden>Novedades<span class="badge" id="newsN"></span></button>
+   <button data-v="shelf" aria-pressed="true">Estante</button><button data-v="pile" aria-pressed="false">Pila</button><button data-v="lists" aria-pressed="false">Listas</button><button data-v="news" aria-pressed="false" id="newsBtn" hidden>Novedades<span class="badge" id="newsN"></span></button><button data-v="meta" aria-pressed="false" id="metaBtn" hidden>Metadatos</button>
   </div>
  </header>
  <aside class="side">
@@ -345,7 +375,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
     <li>Esc lo regresa al estante; la barra espaciadora pausa.</li>
    </ul>
    <h2>Sobre la calidad</h2>
-   <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: nunca los modifica.</p>
+   <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: los modifica únicamente si apruebas un cambio en un complemento.</p>
    <p class="stats" id="ffNote" hidden>Instala ffmpeg para escuchar tus discos ALAC: Surco los convierte a FLAC, sin pérdida.</p>
   </div>
  </aside>
@@ -354,6 +384,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   <div class="pile" id="pile"></div>
   <div class="lists" id="lists"></div>
   <div class="news" id="news"></div>
+  <div class="meta" id="meta"></div>
   <div class="drop" id="drop" hidden>
    <div>
     <h2>¿Dónde vive tu música?</h2>
@@ -382,7 +413,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
    <button class="round" id="rClose" aria-label="Regresar al estante"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button>
   </div>
   <div class="chips" id="rChips"></div>
-  <div class="acts" id="rActs"><button class="pill" id="rLyr" aria-controls="lyr" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Letra</button><button class="pill" id="rLater">Reproducir después</button><button class="pill" id="rAdd" aria-haspopup="menu" aria-expanded="false">Agregar a lista</button></div>
+  <div class="acts" id="rActs"><button class="pill" id="rLyr" aria-controls="lyr" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Letra</button><button class="pill" id="rLater">Reproducir después</button><button class="pill" id="rAdd" aria-haspopup="menu" aria-expanded="false">Agregar a lista</button><button class="pill" id="rMeta" hidden>Revisar metadatos</button></div>
   <div class="tlh"><span id="rTlh">Lista de pistas</span><span id="rLen"></span></div>
   <ol class="tl" id="rTracks"></ol>
   <div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>
@@ -424,6 +455,15 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
  <div class="cfgbox">
   <div class="nh"><div><h2 id="adT">Complementos</h2><p>Surco funciona sin internet. Los complementos son opcionales y vienen apagados.</p></div><button class="round" id="adClose" aria-label="Cerrar"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
   <section class="addon">
+   <label class="sw"><input type="checkbox" id="updOn"><span aria-hidden="true"></span>Actualizaciones<em class="tagrec">Recomendado</em></label>
+   <p>Revisa en GitHub si hay una versión nueva de Surco y la instala desde aquí. Solo consulta la lista de versiones; no envía nada tuyo.</p>
+   <div id="updBody" hidden>
+    <label class="chk"><input type="checkbox" id="updAuto"><span>Instalar sin preguntar. Se instala sola cuando no esté sonando nada.</span></label>
+    <div class="btns"><button class="btn ghost" id="updCheck">Revisar ahora</button></div>
+    <p class="stats" id="updStat" role="status"></p>
+   </div>
+  </section>
+  <section class="addon">
    <label class="sw"><input type="checkbox" id="relOn"><span aria-hidden="true"></span>Lanzamientos nuevos</label>
    <p>Mientras Surco está abierto, revisa cada 6 horas si los artistas que elijas sacaron un álbum, EP o sencillo, y te avisa. Para eso consulta MusicBrainz y Deezer, solo con los nombres de esos artistas. No descarga música. Al apagarlo, Surco vuelve a no usar internet.</p>
    <div id="relBody" hidden>
@@ -442,6 +482,14 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
     <label class="chk"><input type="checkbox" id="lnEmbed"><span>Guardar en el archivo cada letra que encuentre. En FLAC va dentro de la etiqueta LYRICS; en otros formatos, como un archivo .lrc junto a la pista. Es lo único que Surco escribe en tu música, y nunca toca el audio.</span></label>
    </div>
   </section>
+  <section class="addon">
+   <label class="sw"><input type="checkbox" id="mtOn"><span aria-hidden="true"></span>Revisar metadatos</label>
+   <p>Busca etiquetas incompletas o inconsistentes en tus discos y te propone cómo corregirlas. No cambia nada sin que lo apruebes. La revisión no usa internet.</p>
+   <div id="mtBody" hidden>
+    <label class="chk"><input type="checkbox" id="mtMb"><span>Comparar con MusicBrainz (usa internet). Solo envía el artista y el nombre del disco que compares.</span></label>
+    <div class="btns"><button class="btn ghost" id="mtGo">Abrir la revisión</button></div>
+   </div>
+  </section>
  </div>
 </div>
 <div class="cfg" id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP">
@@ -453,6 +501,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 </div>
 <div class="sr" id="live" aria-live="polite"></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="updbar" id="updbar" hidden role="status" aria-live="polite"></div>
 
 <script>
 {
@@ -484,6 +533,7 @@ async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json(
  tById=new Map;pkMap=new Map;albums.forEach(al=>al.tracks.forEach(t=>{const x={t,al};tById.set(t.id,x);if(!pkMap.has(t.pk))pkMap.set(t.pk,x)}));
  const re=x=>tById.get(x.t.id)||x;queue=queue.map(re);upNext=upNext.map(re);if(cur){const x=re(cur);cur={al:x.al,t:x.t}}
  if(openAl){openAl=byId.get(openAl.id)||null;if(!openAl)closeAlbum();else drawTracks()}
+ if(meta.enabled)metaLoad();
  const n=albums.reduce((s,a)=>s+a.tracks.length,0),ll=albums.reduce((s,a)=>s+a.tracks.filter(t=>LOSSLESS.has(t.codec)).length,0),hrs=albums.reduce((s,a)=>s+a.tracks.reduce((x,t)=>x+t.duration,0),0)/3600;
  $('#stats').textContent=n?`${num(albums.length)} discos · ${num(n)} pistas · ${hrs>=1?num(Math.round(hrs))+' horas':Math.round(hrs*60)+' min'} · ${Math.round(ll/n*100)} % sin pérdida`:'Todavía no hay discos en el estante.';
  const sl=shelf.scrollLeft;render();shelf.scrollLeft=sl;if(view==='lists')drawLists();colorize()}
@@ -544,6 +594,7 @@ function fillAlbum(al){openAl=al;const u=coverUrl(al),bg=u?`url("${u}")`:'none';
  $('#rTitle').textContent=al.title;$('#rArtist').textContent=al.artist;tint(al);
  const fm=[...new Set(al.tracks.map(fmtOf).filter(Boolean))],p=alPlays(al);
  $('#rChips').innerHTML=[al.year,al.genre!=='Sin clasificar'&&al.genre,`${al.tracks.length} pistas`,fm.length===1?fm[0]:fm.length?'Formatos mixtos':'',p?`${num(p)} reproducciones`:'',al.tracks.some(t=>t.codec==='ALAC')&&!ffmpeg?'ALAC: instala ffmpeg':''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
+ $('#rMeta').hidden=!meta.enabled;const ma=meta.enabled&&(meta.albums||[]).find(x=>x.id===al.id);$('#rMeta').textContent=ma?`Revisar metadatos (${ma.issues.reduce((s,i)=>s+i.n,0)})`:'Revisar metadatos';
  drawTracks()}
 function drawTracks(){const al=openAl;if(!al)return;
  if(qMode()){const pl=plById(qctx.list);$('#rTlh').textContent=pl?'Lista · '+pl.name:'Lista de reproducción';
@@ -816,6 +867,8 @@ function drawRelArt(){const q=$('#relQ').value.trim().toLowerCase(),sel=new Set(
 function relSave(){clearTimeout(relSaveT);relSaveT=setTimeout(async()=>{rel=await api('/api/releases/config',{artists:rel.artists});relStat();relLoad()},700)}
 function openAddons(){$('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();$('#addons').hidden=false;$('#adClose').focus()}
 $('#openAddons').addEventListener('click',openAddons);
+$('#openAddons').addEventListener('click',()=>{$('#openAddons').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
+ $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();$('#mtOn').checked=meta.enabled;$('#mtMb').checked=!!meta.mb;$('#mtBody').hidden=!meta.enabled});
 $('#adClose').addEventListener('click',()=>$('#addons').hidden=true);
 $('#addons').addEventListener('click',e=>{if(e.target.id==='addons')$('#addons').hidden=true});
 $('#relOn').addEventListener('change',async e=>{const on=e.target.checked;
@@ -844,23 +897,113 @@ $('#openAddons').addEventListener('click',()=>{$('#lnOn').checked=lyNet.enabled;
 $('#lyAct').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!cur)return;
  if(b.matches('[data-lysave]')){b.disabled=true;const r=await api('/api/lyricsnet/save',{id:cur.t.id});if(r.error){toast(r.error);b.disabled=false;return}Object.assign(lyData,r);lyCache.set(cur.t.id,lyData);lyDraw();toast('Letra guardada en el archivo.')}
  else if(b.matches('[data-lyall]')){const r=await api('/api/lyricsnet/batch',{ids:cur.al.tracks.map(t=>t.id)});if(r.error){toast(r.error);return}lyNet=r;lnWas=true;lyActs();setTimeout(lnLoad,1500)}});
+
+/* ---------- complemento: actualizaciones (apagado por defecto; quien consulta GitHub es el servidor) ---------- */
+let upd={enabled:false,auto:false,state:'idle'},VER='',updT,idleSince=Date.now(),notesOpen=false;
+try{if(!localStorage.getItem('surco.addonsSeen'))$('#openAddons').classList.add('dot')}catch(e){}
+async function updLoad(){try{upd=await fetch('/api/update').then(r=>r.json())}catch(e){return}if(!VER)VER=upd.version;updDraw();clearTimeout(updT);
+ if(upd.state==='downloading'||upd.checking)updT=setTimeout(updLoad,800);else if(upd.enabled)updT=setTimeout(updLoad,upd.auto&&upd.state==='ready'?15000:600000);
+ if(upd.state==='ready'&&updWant){updWant=false;updApply()}
+ if(upd.latest&&upd.enabled){let k='';try{k=localStorage.getItem('surco.updNotified')}catch(e){}if(k!==upd.latest){try{localStorage.setItem('surco.updNotified',upd.latest)}catch(e){}
+  if('Notification'in window&&Notification.permission==='granted')try{new Notification(`Surco ${upd.latest} está disponible`,{body:'Ábrelo para actualizar.',icon:'/icon.svg',tag:'surco-upd'})}catch(e){}}}}
+let updWant=false;
+function updStat(){const t=$('#updStat');if(!t)return;
+ t.textContent=!upd.enabled?'':`Tienes Surco ${upd.version}. `+(upd.checking?'Revisando…':upd.error&&upd.state!=='error'?upd.error:upd.latest?`Hay una versión nueva: ${upd.latest}.`:upd.last?`Estás al día. Última revisión: ${new Date(upd.last*1000).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}.`:'Todavía no reviso.');
+ $('#updCheck').disabled=!!upd.checking;$('#updAuto').disabled=upd.kind!=='exe'&&upd.kind!=='source'}
+function updDraw(){updStat();const b=$('#updbar');if(!upd.enabled||!upd.latest){b.hidden=true;return}
+ const v=esc(upd.latest),notes=upd.notes?`<button data-un aria-expanded="${notesOpen}">${notesOpen?'Ocultar novedades':'Ver novedades'}</button>`:'',pre=notesOpen&&upd.notes?`<pre>${esc(upd.notes)}</pre>`:'';
+ let h;
+ if(upd.kind==='git')h=`<span>Hay una versión nueva (${v}). Esta copia es un repositorio git: actualízala con <code>git pull</code>.</span>${notes}`;
+ else if(upd.kind==='readonly')h=`<span>Surco ${v} está disponible, pero no puedo reemplazar esta copia desde aquí.</span>${notes}<a href="${esc(upd.page)}" target="_blank" rel="noopener noreferrer">Ir a la descarga ↗</a>`;
+ else if(upd.state==='downloading')h=`<span>Descargando Surco ${v}… ${upd.progress||0} %</span>`;
+ else if(upd.state==='installing'||upd.state==='installed'||upd.state==='restarting')h=`<span>Reiniciando Surco…</span>`;
+ else if(upd.state==='error')h=`<span>${esc(upd.error||'La actualización falló.')}</span><button class="main" data-ug>Reintentar</button>`;
+ else if(upd.state==='ready'&&upd.auto)h=`<span>Surco ${v} se instalará cuando no esté sonando nada.</span>${notes}<button class="main" data-ug>Instalar ahora</button>`;
+ else h=`<span><b>Surco ${v}</b> está disponible</span>${notes}<button class="main" data-ug>Actualizar</button>`;
+ b.innerHTML=h+pre;b.hidden=false}
+async function updApply(){upd.state='restarting';updDraw();const r=await api('/api/update/apply',{});if(r.error){upd.state='error';upd.error=r.error;updDraw()}}
+async function updGo(){if(upd.state==='ready'){updApply();return}const r=await api('/api/update/download',{});if(r.error){toast(r.error);return}upd=r;updWant=true;updDraw();setTimeout(updLoad,500)}
+$('#updbar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.matches('[data-un]')){notesOpen=!notesOpen;updDraw()}else if(b.matches('[data-ug]'))updGo()});
+$('#updOn').addEventListener('change',async e=>{const on=e.target.checked;
+ if(on&&'Notification'in window&&Notification.permission==='default')try{Notification.requestPermission().catch(()=>{})}catch(x){}  /* sin esperar: el ajuste se guarda ya */
+ upd=await api('/api/update/config',{enabled:on});$('#updBody').hidden=!on;$('#updAuto').checked=upd.auto;updDraw();if(on){await api('/api/update/check',{});setTimeout(updLoad,1200)}
+ toast(on?'Surco revisará si hay versiones nuevas.':'Actualizaciones apagadas.')});
+$('#updAuto').addEventListener('change',async e=>{upd=await api('/api/update/config',{auto:e.target.checked});updDraw();if(upd.auto&&upd.latest)updLoad()});
+$('#updCheck').addEventListener('click',async()=>{const r=await api('/api/update/check',{});if(r.error){toast(r.error);return}upd.checking=true;updStat();setTimeout(updLoad,1000)});
+/* instalar sin preguntar: solo con nada sonando por 60 s */
+au.addEventListener('play',()=>idleSince=null);au.addEventListener('pause',()=>idleSince=Date.now());au.addEventListener('ended',()=>idleSince=Date.now());
+setInterval(()=>{if(au.paused&&idleSince===null)idleSince=Date.now();if(upd.enabled&&upd.auto&&upd.state==='ready'&&au.paused&&idleSince&&Date.now()-idleSince>=60000){idleSince=Date.now();toast(`Instalando Surco ${upd.latest}…`);updApply()}},15000);
+/* ---------- complemento: revisar metadatos ---------- */
+let meta={enabled:false,albums:[],history:[]},metaOpen=null,metaDet=null,metaFilter='all',metaT,metaWas=null;
+const FIELD={title:'Título',artist:'Artista',album:'Disco',albumartist:'Artista del álbum',track:'Número',disc:'Disco n.º',year:'Año',genre:'Género'};
+let metaFirst=true;const VIEW0=(()=>{try{return localStorage.getItem('surco.view')}catch(e){return null}})();
+async function metaLoad(){try{meta=await fetch('/api/meta').then(r=>r.json())}catch(e){return}$('#metaBtn').hidden=!meta.enabled;if(!meta.enabled&&view==='meta')setView('shelf');
+ if(metaFirst){metaFirst=false;try{if(meta.enabled&&VIEW0==='meta')setView('meta')}catch(e){}}
+ if(openAl)$('#rMeta').hidden=!meta.enabled;clearTimeout(metaT);
+ if(meta.job){metaT=setTimeout(metaLoad,800)}else if(metaWas){const w=metaWas;metaWas=null;metaFinished(w)}
+ if(view==='meta')drawMeta()}
+function metaFinished(w){if(w==='undo'){const u=meta.undo||{};toast(u.skipped?`Deshice ${pistas(u.restored)}; ${num(u.skipped)} ya habían cambiado y no las toqué.`:`Listo: deshice los cambios de ${pistas(u.restored)}.`)}
+ else{metaNote={batch:meta.last_batch,n:meta.total,error:meta.error}}if(metaOpen)metaDetail(metaOpen);poll()}
+let metaNote=null;
+async function metaDetail(id){metaOpen=id;const r=await fetch('/api/meta/album/'+encodeURIComponent(id)).then(r=>r.json());if(r.error){toast(r.error);metaOpen=null;drawMeta();return}metaDet=r;drawMeta()}
+function drawMeta(){const el=$('#meta');if(!meta.enabled){el.innerHTML='';return}
+ if(metaOpen&&metaDet&&metaDet.id===metaOpen){drawMetaAlbum(el);return}
+ const q=query,L=(meta.albums||[]).filter(a=>(!q||(a.artist+' '+a.title).toLowerCase().includes(q))&&(metaFilter==='all'||(metaFilter==='fix'?a.fixes>0:a.fixes===0)));
+ const n=(meta.albums||[]).length;
+ el.innerHTML=`<div class="lhead"><div><h2>Metadatos</h2><p>${n?`${num(n)} ${n===1?'disco con algo que revisar':'discos con algo que revisar'} · ${num(meta.ok||0)} bien`:`Tus ${num(meta.ok||0)} discos se ven bien.`}</p></div>
+  <div class="seg" role="group" aria-label="Filtrar" id="mFilter">${[['all','Todos'],['fix','Con correcciones'],['warn','Solo avisos']].map(([k,t])=>`<button data-mf="${k}" aria-pressed="${metaFilter===k}">${t}</button>`).join('')}</div></div>
+  ${L.length?`<ul class="mlist">${L.map(a=>`<li><button data-ma="${esc(a.id)}"><i style="${a.cover?`background-image:url('/cover/${esc(a.id)}')`:''}"></i><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.fixes?` · ${num(a.fixes)} ${a.fixes===1?'corrección':'correcciones'}`:''}</small><span class="mchips">${a.issues.map(i=>`<span>${i.n>1?num(i.n)+' · ':''}${esc(i.text)}</span>`).join('')}</span></button></li>`).join('')}</ul>`
+   :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${n?'Nada con ese filtro':'Todo en orden'}</h3><p>${n?'Prueba con otro filtro o búsqueda.':'No encontré etiquetas incompletas ni inconsistentes.'}</p></div></div>`}
+  ${meta.history&&meta.history.length?`<h3 class="hint">Cambios recientes</h3><ul class="mhist">${meta.history.map(h=>`<li><b>${new Date(h.time*1000).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}</b><span>${pistas(h.files)} · ${esc(h.summary)}</span><button class="pill" data-undo="${esc(h.batch)}"${meta.job?' disabled':''}>Deshacer</button></li>`).join('')}</ul>`:''}`}
+function drawMetaAlbum(el){const d=metaDet,al=byId.get(d.id),m=d.mb;
+ const rows=d.tracks.map(t=>{const mbF=new Set(t.proposals.filter(p=>p.source==='mb').map(p=>p.field));return{...t,proposals:t.proposals.filter(p=>p.source==='mb'||!mbF.has(p.field))}});
+ const any=rows.some(t=>t.proposals.length),warns=[...new Set(rows.flatMap(t=>t.warnings))];
+ el.innerHTML=`<button class="back" data-mback>← Todos los discos</button>
+  <div class="lhead" style="margin-top:12px"><div><h2>${esc(al?al.title:'Disco')}</h2><p>${esc(al?al.artist:'')}</p></div>
+  <div class="btns" style="margin:0"><button class="btn" data-mapply${any&&!meta.job?'':' disabled'}>Aplicar seleccionados</button>${meta.mb_on?`<button class="btn ghost" data-mmb>Comparar con MusicBrainz</button>${m?'<button class="btn ghost" data-mnext>Otro resultado</button>':''}`:''}<button class="btn ghost" data-mign>Ignorar este disco</button></div></div>
+  ${m?`<p class="note">MusicBrainz: <b>${esc(m.title)}</b> de ${esc(m.artist)}${m.date?' · '+esc(m.date):''} · coincidencia ${esc(m.score)} · <a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">ver en MusicBrainz ↗</a></p>`:''}
+  ${meta.job?`<p class="note" role="status">Guardando ${num(meta.done)} de ${num(meta.total)}…</p>`:metaNote?`<div class="note mdone" role="status">${metaNote.error?esc(metaNote.error):`Listo: ${pistas(metaNote.n)} ${metaNote.n===1?'corregida':'corregidas'}.`}${metaNote.batch?`<button class="pill" data-undo="${esc(metaNote.batch)}">Deshacer</button>`:''}</div>`:''}
+  ${warns.length?`<ul class="mwarn">${warns.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
+  ${any?`<table class="mtab"><thead><tr><th scope="col"><span class="sr">Aplicar</span></th><th scope="col">Campo</th><th scope="col">Ahora</th><th scope="col">Propuesto</th></tr></thead>
+  ${rows.filter(t=>t.proposals.length).map(t=>`<tbody><tr><th scope="rowgroup" colspan="4">${t.track?esc((t.disc>1?t.disc+'·':'')+t.track)+'. ':''}${esc(t.title)}</th></tr>${t.proposals.map(p=>{const id=`mp-${esc(t.track_id)}-${p.field}`;return`<tr><td><input type="checkbox" id="${id}" data-tid="${esc(t.track_id)}" data-f="${p.field}" data-v="${esc(p.new)}"${p.source==='local'?' checked':''}></td><td><label for="${id}">${FIELD[p.field]||p.field}</label><div class="src">${esc(p.why)}</div></td><td class="now">${p.now?esc(p.now):'<i>vacío</i>'}</td><td>${esc(p.new)}</td></tr>`}).join('')}</tbody>`).join('')}</table>`
+   :`<p class="stats" style="margin-top:18px">${m?'MusicBrainz coincide con tus etiquetas.':'No hay correcciones que proponer para este disco.'}${meta.mb_on&&!m?' Puedes compararlo con MusicBrainz.':''}</p>`}`}
+$('#meta').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.mf){metaFilter=b.dataset.mf;drawMeta();return}
+ if(b.dataset.ma){metaNote=null;await metaDetail(b.dataset.ma);$('#meta').scrollTop=0;const f=$('#meta .back');if(f)f.focus();return}
+ if(b.matches('[data-mback]')){metaOpen=null;metaDet=null;metaNote=null;drawMeta();return}
+ if(b.dataset.undo){b.disabled=true;const r=await api('/api/meta/undo',{batch:b.dataset.undo});if(r.error){toast(r.error);b.disabled=false;return}metaNote=null;meta.job=true;metaWas='undo';metaLoad();return}
+ if(b.matches('[data-mign]')){await api('/api/meta/ignore',{id:metaOpen,on:true});toast('Ese disco ya no aparecerá en la revisión.');metaOpen=null;metaDet=null;metaLoad();return}
+ if(b.matches('[data-mmb],[data-mnext]')){b.disabled=true;const t=b.textContent;b.textContent='Buscando…';
+  const r=await api('/api/meta/mb',{id:metaOpen,skip:b.matches('[data-mnext]')&&metaDet.mb?metaDet.mb.skip+1:0});b.textContent=t;b.disabled=false;
+  if(r.error){toast(r.error);return}toast(r.proposals_added?`MusicBrainz propone ${num(r.proposals_added)} ${r.proposals_added===1?'cambio':'cambios'} (desmarcados).`:'MusicBrainz coincide con tus etiquetas.');metaDetail(metaOpen);return}
+ if(b.matches('[data-mapply]')){const by=new Map;$$('#meta .mtab input:checked').forEach(c=>{const x=by.get(c.dataset.tid)||{};x[c.dataset.f]=c.dataset.v;by.set(c.dataset.tid,x)});
+  if(!by.size){toast('Marca al menos un cambio.');return}
+  const r=await api('/api/meta/apply',{items:[...by].map(([id,changes])=>({id,changes}))});if(r.error||r.busy){toast(r.error||'Ya estoy guardando otros cambios.');return}
+  metaNote=null;meta.job=true;meta.done=0;meta.total=by.size;metaWas='apply';drawMeta();metaLoad()}});
+$('#mtOn').addEventListener('change',async e=>{meta=await api('/api/meta/config',{enabled:e.target.checked});$('#mtBody').hidden=!meta.enabled;$('#mtMb').checked=!!meta.mb;metaLoad();
+ toast(meta.enabled?'Revisión de metadatos activada: la encuentras en la vista Metadatos.':'Revisión de metadatos apagada.')});
+$('#mtMb').addEventListener('change',async e=>{meta=await api('/api/meta/config',{mb:e.target.checked});metaLoad();toast(e.target.checked?'Comparar con MusicBrainz activado.':'Comparar con MusicBrainz apagado: la revisión no usa internet.')});
+$('#mtGo').addEventListener('click',()=>{$('#addons').hidden=true;metaOpen=null;metaDet=null;setView('meta')});
+$('#rMeta').addEventListener('click',async()=>{const id=openAl.id;closeAlbum();metaNote=null;setView('meta');await metaDetail(id);const f=$('#meta .back');if(f)f.focus()});
 /* ---------- controles ---------- */
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===m));try{localStorage.setItem('surco.sort',m)}catch(e){}}
-function setView(v){if(!['shelf','pile','lists','news'].includes(v)||v==='news'&&!rel.enabled)v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
- wall.classList.toggle('piled',v==='pile');wall.classList.toggle('listed',v==='lists');wall.classList.toggle('newsed',v==='news');$('#sort').hidden=v==='lists'||v==='news';
- if(v==='news')drawNews();
+function setView(v){if(!['shelf','pile','lists','news','meta'].includes(v)||v==='news'&&!rel.enabled||v==='meta'&&!meta.enabled)v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
+ wall.classList.toggle('piled',v==='pile');wall.classList.toggle('listed',v==='lists');wall.classList.toggle('newsed',v==='news');wall.classList.toggle('metaed',v==='meta');$('#sort').hidden=v==='lists'||v==='news'||v==='meta';
+ if(v==='news')drawNews();if(v==='meta')drawMeta();
  const ph=v==='lists'?'Buscar lista':'Buscar disco o artista';$('#q').placeholder=ph;$('#q').setAttribute('aria-label',ph);
  if(v==='lists')drawLists();try{localStorage.setItem('surco.view',v)}catch(e){}}
 $('#sort').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSort(b.dataset.s);render()}});
 $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
-let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render();if(view==='lists'&&openList===null)drawLists()},120)});
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 setSort(sortMode);setView(view);ghost();
+updLoad();metaLoad();
 loadLibrary().then(()=>{loadLists();poll();lnLoad();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
 /* mantiene vivo el servidor mientras esta ventana esté abierta */
 if(window.EventSource){const es=new EventSource('/api/alive');let lostT;
- es.onopen=()=>clearTimeout(lostT);
- es.onerror=()=>{clearTimeout(lostT);lostT=setTimeout(()=>{if(es.readyState!==1)toast('Se perdió la conexión con Surco. Ábrelo de nuevo desde el lanzador.')},4000)}}
+ let lost=false;
+ es.onopen=async()=>{clearTimeout(lostT);if(!lost)return;lost=false;try{const p=await fetch('/api/ping').then(r=>r.json());if(p.version&&p.version!==VER)location.reload()}catch(e){}};
+ es.onerror=()=>{lost=true;clearTimeout(lostT);lostT=setTimeout(()=>{if(es.readyState!==1&&upd.state!=='restarting')toast('Se perdió la conexión con Surco. Ábrelo de nuevo desde el lanzador.')},upd.state==='restarting'?30000:4000)}}
 }
 </script>
 </body>
