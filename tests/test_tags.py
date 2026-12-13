@@ -146,5 +146,55 @@ class Mp3(unittest.TestCase):
             surco.write_tags(p, {"title": "x"})
 
 
+def add_wav_chunk(path, cid, data):
+    b = bytearray(open(path, "rb").read())
+    b += cid + len(data).to_bytes(4, "little") + data + (b"\0" if len(data) & 1 else b"")
+    b[4:8] = (len(b) - 8).to_bytes(4, "little")
+    open(path, "wb").write(b)
+
+
+class Wav(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def test_wav_roundtrip(self):
+        p = sample("wav", self.d)
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": UNI, "artist": "A", "album": "Disco", "albumartist": "Fred again..", "track": 7,
+                             "disc": 2, "year": "2021", "genre": "Pop"})
+        o = tags(p)
+        self.assertEqual((o["title"], o["artist"], o["album"], o["albumartist"], o["track"], o["disc"], o["year"], o["genre"]),
+                         (UNI, "A", "Disco", "Fred again..", 7, 2, "2021", "Pop"))
+        self.assertEqual(ffprobe_tags(p)["title"], UNI)
+        self.assertEqual(audio_md5(p), md5)
+
+    def test_wav_info_keeps_unknown(self):
+        p = sample("wav_info", self.d)
+        surco.write_tags(p, {"title": "nuevo"})
+        t = ffprobe_tags(p)
+        self.assertEqual((t["title"], t["comment"]), ("nuevo", "conservar"))
+
+    def test_wav_new_id3_seeded_with_info(self):
+        p = sample("wav_info", self.d)  # INFO con título «Info»
+        surco.write_tags(p, {"albumartist": "X"})
+        b = open(p, "rb").read()
+        i = b.index(b"id3 ")
+        o = {}
+        surco.id3(__import__("io").BytesIO(b[i + 8:]), o)
+        self.assertEqual((o.get("title"), o.get("albumartist")), ("Info", "X"))
+
+    def test_wav_reads_id3_chunk(self):
+        p = sample("wav_info", self.d)  # INFO: «Info»
+        body = surco.id3_build(b"", 4, {"title": "Desde id3"})
+        add_wav_chunk(p, b"id3 ", b"ID3\x04\x00\x00" + surco.ss_bytes(len(body)) + body)
+        self.assertEqual(tags(p)["title"], "Desde id3")
+
+    def test_rf64_rejected(self):
+        p = sample("wav", self.d)
+        b = bytearray(open(p, "rb").read()); b[0:4] = b"RF64"; open(p, "wb").write(b)
+        with self.assertRaisesRegex(surco.Bad, "RF64"):
+            surco.write_tags(p, {"title": "x"})
+
+
 if __name__ == "__main__":
     unittest.main()

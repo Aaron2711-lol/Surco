@@ -429,7 +429,7 @@ def p_wav(f, o, size):
     if h[:4] != b"RIFF" or h[8:12] != b"WAVE":
         return
     o["codec"] = "WAV"
-    p, br = 12, 0
+    p, br, info = 12, 0, []
     while p + 8 <= size:
         f.seek(p)
         c = f.read(8)
@@ -445,15 +445,31 @@ def p_wav(f, o, size):
         elif cid == b"LIST":
             b = f.read(min(sz, 65536))
             if b[:4] == b"INFO":
-                w = {b"INAM": "title", b"IART": "artist", b"IPRD": "album", b"IGNR": "genre", b"ICRD": "year",
-                     b"ITRK": "track", b"IPRT": "track"}
-                i = 4
-                while i + 8 <= len(b):
-                    k, ln = b[i:i + 4], struct.unpack_from("<I", b, i + 4)[0]
-                    if k in w:
-                        set_tag(o, w[k], b[i + 8:i + 8 + ln].decode("utf-8", "replace"))
-                    i += 8 + ln + (ln & 1)
+                for k, v in riff_sub(b[4:]):
+                    if k in WINFO:
+                        info.append((WINFO[k], v.decode("utf-8", "replace")))
+        elif cid in (b"id3 ", b"ID3 ") and sz < 16 << 20:
+            try:
+                id3(io.BytesIO(f.read(sz)), o)  # tiene prioridad sobre INFO, que no tiene todos los campos
+            except Exception:
+                pass
         p += 8 + sz + (sz & 1)
+    for k, v in info:
+        set_tag(o, k, v)
+
+
+WINFO = {b"INAM": "title", b"IART": "artist", b"IPRD": "album", b"IGNR": "genre", b"ICRD": "year", b"ITRK": "track",
+         b"IPRT": "track"}
+
+
+def riff_sub(b):
+    """Subbloques (id, valor sin nulos finales) de un LIST/INFO."""
+    i, out = 0, []
+    while i + 8 <= len(b):
+        k, ln = b[i:i + 4], struct.unpack_from("<I", b, i + 4)[0]
+        out.append((k, b[i + 8:i + 8 + ln].rstrip(b"\0")))
+        i += 8 + ln + (ln & 1)
+    return out
 
 
 def p_ogg(f, o, size, want_pic=False):
@@ -1164,6 +1180,10 @@ def audio_digest(path, ext=None):
                 if f.read(3) == b"TAG":
                     end = size - 128
             _sha_range(f, id3_end(f), end, h)
+        elif ext in (".wav", ".wave"):
+            for cid, off, sz in riff_chunks(f, size):
+                if cid == b"data":
+                    _sha_range(f, off, off + sz, h)
         else:
             raise Bad("Surco no sabe escribir etiquetas en este formato.")
     return h.hexdigest()
@@ -1373,7 +1393,105 @@ def mp3_set_tags(path, changes):
     safe_rewrite(path, lambda tmp: _copy_after(path, tmp, new, end), check)
 
 
-WRITERS = {".flac": flac_set_comments, ".mp3": mp3_set_tags, ".aac": mp3_set_tags}
+def riff_chunks(f, size):
+    """Bloques de un WAV: [id, desplazamiento de los datos, tamaño]."""
+    f.seek(0)
+    h = f.read(12)
+    if h[:4] == b"RF64":
+        raise Bad("Este WAV es RF64 (más de 4 GB); Surco no lo edita.")
+    if h[:4] != b"RIFF" or h[8:12] != b"WAVE":
+        raise Bad("No es un WAV válido.")
+    out, p = [], 12
+    while p + 8 <= size:
+        f.seek(p)
+        c = f.read(8)
+        cid, sz = c[:4], struct.unpack_from("<I", c, 4)[0]
+        if p + 8 + sz > size:
+            if cid != b"data":
+                raise Bad("El WAV está incompleto.")
+            sz = size - p - 8
+        out.append([cid, p + 8, sz])
+        p += 8 + sz + (sz & 1)
+    return out
+
+
+def riff_chunk(cid, data):
+    return cid + struct.pack("<I", len(data)) + data + (b"\0" if len(data) & 1 else b"")
+
+
+WINFO_W = {"title": b"INAM", "artist": b"IART", "album": b"IPRD", "genre": b"IGNR", "year": b"ICRD", "track": b"ITRK"}
+
+
+def wav_set_tags(path, changes):
+    """WAV: escribe LIST/INFO (lo que admite) y un bloque «id3 » con todos los campos."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        chunks = riff_chunks(f, size)
+        small = {i: (f.seek(off), f.read(sz))[1] for i, (cid, off, sz) in enumerate(chunks)
+                 if cid in (b"LIST", b"id3 ", b"ID3 ")}
+    cur = read_tags(path, size)
+    info_i = next((i for i, d in small.items() if chunks[i][0] == b"LIST" and d[:4] == b"INFO"), None)
+    id3_i = next((i for i in small if chunks[i][0] in (b"id3 ", b"ID3 ")), None)
+    seed = {k: (str(cur[k]) if k in cur else "") for k in TAG_FIELDS}
+    # INFO: solo sus campos; si no existía, se siembra con lo que ya se ve
+    sub = riff_sub(small[info_i][4:]) if info_i is not None else []
+    want = {**({k: v for k, v in seed.items() if k in WINFO_W} if info_i is None else {}),
+            **{k: v for k, v in changes.items() if k in WINFO_W}}
+    drop = {WINFO_W[k] for k in want} | ({b"IPRT"} if "track" in want else set())
+    sub = [(k, v) for k, v in sub if k not in drop] + [(WINFO_W[k], v.encode("utf-8")) for k, v in want.items() if v]
+    info = b"INFO" + b"".join(riff_chunk(k, v + b"\0") for k, v in sub)
+    # id3: todos los campos
+    if id3_i is not None:
+        d = small[id3_i]
+        if d[:3] != b"ID3" or d[3] not in (3, 4) or d[5] & 0xC0:
+            raise Bad(ID3_BAD)
+        ver, body = d[3], d[10:10 + syncsafe(d[6:10])]
+        frames = id3_build(body, ver, changes)
+    else:
+        ver = 4
+        frames = id3_build(b"", 4, {**{k: v for k, v in seed.items() if v}, **changes})
+    tag = b"ID3" + bytes([ver, 0, 0]) + ss_bytes(len(frames)) + frames
+    if info_i is None:
+        chunks.append([b"LIST", None, 0]); info_i = len(chunks) - 1
+    if id3_i is None:
+        chunks.append([b"id3 ", None, 0]); id3_i = len(chunks) - 1
+    new = {info_i: info, id3_i: tag}
+
+    def build(tmp):
+        with open(path, "rb") as src, open(tmp, "wb") as dst:
+            dst.write(b"RIFF\0\0\0\0WAVE")
+            for i, (cid, off, sz) in enumerate(chunks):
+                if i in new:
+                    dst.write(riff_chunk(cid, new[i]))
+                    continue
+                dst.write(cid + struct.pack("<I", sz))
+                src.seek(off)
+                left = sz
+                while left > 0:
+                    b = src.read(min(1 << 20, left))
+                    if not b:
+                        raise Bad("No pude leer el WAV completo.")
+                    dst.write(b)
+                    left -= len(b)
+                if sz & 1:
+                    dst.write(b"\0")
+            total = dst.tell()
+            if total - 8 >= 1 << 32:
+                raise Bad("El WAV quedaría de más de 4 GB.")
+            dst.seek(4)
+            dst.write(struct.pack("<I", total - 8))
+            dst.flush()
+            os.fsync(dst.fileno())
+
+    def check(tmp):
+        if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=".wav"), changes):
+            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+    safe_rewrite(path, build, check)
+
+
+WRITERS = {".flac": flac_set_comments, ".mp3": mp3_set_tags, ".aac": mp3_set_tags, ".wav": wav_set_tags,
+           ".wave": wav_set_tags}
 
 
 def write_tags(path, changes):
