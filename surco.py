@@ -9,7 +9,7 @@ El complemento «Lanzamientos nuevos» es lo único que se conecta a internet
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, hashlib, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
+import argparse, base64, hashlib, io, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -486,9 +486,9 @@ def p_ogg(f, o, size, want_pic=False):
                 o["duration"] = (gp - pre) / rate
 
 
-def read_tags(path, size, want_pic=False):
+def read_tags(path, size, want_pic=False, ext=None):
     o = {}
-    ext = os.path.splitext(path)[1].lower()
+    ext = ext or os.path.splitext(path)[1].lower()
     try:
         with open(path, "rb") as f:
             if ext == ".flac":
@@ -1064,6 +1064,245 @@ def import_m3u(path, name=None):
     return {"playlist": pl, "matched": len(keys), "total": len(keys) + len(missing), "missing": missing[:100]}
 
 
+# ---------------------------------------------------------------- escritura de etiquetas
+# Surco solo escribe etiquetas cuando el usuario lo aprueba (letras, revisión de metadatos). Toda escritura
+# comprueba que el audio queda idéntico y que las etiquetas se leen como se pidió ANTES de reemplazar el
+# archivo; si algo falla, el original no se toca.
+TAG_FIELDS = ("title", "artist", "album", "albumartist", "track", "disc", "year", "genre")
+VWRITE = {"title": "TITLE", "artist": "ARTIST", "album": "ALBUM", "albumartist": "ALBUMARTIST", "track": "TRACKNUMBER",
+          "disc": "DISCNUMBER", "year": "DATE", "genre": "GENRE"}
+VALIAS = {f: tuple(k for k, v in VKEYS.items() if v == f) for f in TAG_FIELDS}
+LYR_KEYS = (b"LYRICS", b"UNSYNCEDLYRICS", b"UNSYNCED LYRICS")
+
+
+def norm_changes(changes):
+    """{campo: valor} con solo campos conocidos; "" quiere decir borrar."""
+    out = {}
+    for k, v in (changes or {}).items():
+        if k == "_lyrics":
+            out[k] = v
+        elif k in TAG_FIELDS:
+            v = "" if v is None or v == 0 and k in ("track", "disc") else str(v).strip()
+            if k in ("track", "disc") and v and not re.fullmatch(r"\d{1,4}", v):
+                raise Bad(f"«{v}» no es un número de {'pista' if k == 'track' else 'disco'}.")
+            out[k] = v
+    return out
+
+
+def with_total(old, new):
+    """Conserva el total de «3/12» al cambiar el número: with_total("3/12", "7") == "7/12"."""
+    m = re.match(r"^\s*\d*\s*/\s*(\d+)", old or "")
+    return f"{new}/{m.group(1)}" if new and m else new
+
+
+def tags_ok(o, changes):
+    """¿Las etiquetas leídas (o) tienen los valores pedidos?"""
+    for k, v in changes.items():
+        if k == "_lyrics":
+            continue
+        want = {}
+        set_tag(want, k, v)
+        if o.get(k) != want.get(k):
+            return False
+    return True
+
+
+def check_bytes(parse, data, changes):
+    o = {}
+    parse(io.BytesIO(data), o)
+    if not tags_ok(o, changes):
+        raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+
+def flac_meta_end(f):
+    """Posición donde terminan los metadatos de un FLAC (ahí empieza el audio)."""
+    start = id3(f, {})
+    f.seek(start)
+    if f.read(4) != b"fLaC":
+        raise Bad("No es un FLAC válido.")
+    last = False
+    while not last:
+        h = f.read(4)
+        if len(h) < 4:
+            raise Bad("Metadatos de FLAC incompletos.")
+        last = bool(h[0] & 0x80)
+        f.seek(int.from_bytes(h[1:4], "big"), 1)
+    return f.tell()
+
+
+def id3_end(f):
+    f.seek(0)
+    h = f.read(10)
+    if len(h) == 10 and h[:3] == b"ID3":
+        return 10 + syncsafe(h[6:10]) + (10 if h[5] & 0x10 else 0)
+    return 0
+
+
+def _sha_range(f, start, end, h):
+    f.seek(start)
+    left = end - start
+    while left > 0:
+        b = f.read(min(1 << 20, left))
+        if not b:
+            break
+        h.update(b)
+        left -= len(b)
+
+
+def audio_digest(path, ext=None):
+    """SHA-256 solo del audio (sin etiquetas), para comprobar que escribir etiquetas no lo cambió."""
+    ext = ext or os.path.splitext(path)[1].lower()
+    h = hashlib.sha256()
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        if ext == ".flac":
+            _sha_range(f, flac_meta_end(f), size, h)
+        elif ext in (".mp3", ".aac"):
+            end = size
+            if size >= 128:
+                f.seek(size - 128)
+                if f.read(3) == b"TAG":
+                    end = size - 128
+            _sha_range(f, id3_end(f), end, h)
+        else:
+            raise Bad("Surco no sabe escribir etiquetas en este formato.")
+    return h.hexdigest()
+
+
+def safe_rewrite(path, build, check=None):
+    """build(tmp) escribe la versión nueva completa en una copia; se reemplaza el original solo si el audio
+    quedó idéntico y check(tmp) no se queja. Si algo falla, se borra la copia y el original queda igual."""
+    ext = os.path.splitext(path)[1].lower()
+    tmp = path + ".surco-tmp"
+    try:
+        before = audio_digest(path)
+        build(tmp)
+        if audio_digest(tmp, ext) != before:
+            raise Bad("El audio habría cambiado; no toqué el archivo.")
+        if check:
+            check(tmp)
+        try:
+            shutil.copymode(path, tmp)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _copy_after(path, tmp, head, start):
+    """Escribe head y después los bytes de path desde start (el audio), y fuerza a disco."""
+    with open(path, "rb") as src, open(tmp, "wb") as dst:
+        dst.write(head)
+        src.seek(start)
+        shutil.copyfileobj(src, dst, 1 << 20)
+        dst.flush()
+        os.fsync(dst.fileno())
+
+
+def vorbis_edit(comments, changes):
+    """Aplica changes a una lista de comentarios Vorbis (bytes «CLAVE=valor»), conservando el resto."""
+    keys = {}
+    for k, v in changes.items():
+        if k == "_lyrics":
+            keys.update({x: None for x in LYR_KEYS})
+        else:
+            keys.update({a.encode(): None for a in VALIAS[k]})
+    old = {}
+    for c in comments:
+        k, _, v = c.partition(b"=")
+        old.setdefault(k.upper(), v.decode("utf-8", "replace"))
+    out = [c for c in comments if c.partition(b"=")[0].upper() not in keys]
+    for k, v in changes.items():
+        if k == "_lyrics":
+            if v is not None:
+                out.append(b"LYRICS=" + v.encode("utf-8"))
+        elif v:
+            if k in ("track", "disc"):
+                v = with_total(old.get(VWRITE[k].encode()), v)
+            out.append(VWRITE[k].encode() + b"=" + v.encode("utf-8"))
+    return out
+
+
+def flac_set_comments(path, changes):
+    """Cambia los comentarios Vorbis de un FLAC. Si el relleno alcanza, solo reescribe los metadatos (el audio
+    no se toca); si no, rehace el archivo en una copia y la cambia al final."""
+    with open(path, "rb") as f:
+        if id3_end(f):
+            raise Bad("Este FLAC trae una etiqueta ID3 al inicio; Surco no lo edita.")
+        f.seek(0)
+        if f.read(4) != b"fLaC":
+            raise Bad("No es un FLAC válido.")
+        blocks, last = [], False
+        while not last:
+            h = f.read(4)
+            if len(h) < 4:
+                raise Bad("Metadatos de FLAC incompletos.")
+            last, typ, ln = bool(h[0] & 0x80), h[0] & 0x7F, int.from_bytes(h[1:4], "big")
+            blocks.append([typ, f.read(ln)])
+        meta_end = f.tell()
+    vendor, comments = b"Surco", []
+    for b in blocks:
+        if b[0] == 4:
+            d = b[1]
+            vl = struct.unpack_from("<I", d, 0)[0]; vendor = d[4:4 + vl]; p = 4 + vl
+            n = struct.unpack_from("<I", d, p)[0]; p += 4
+            for _ in range(n):
+                ln = struct.unpack_from("<I", d, p)[0]; p += 4
+                comments.append(d[p:p + ln]); p += ln
+    comments = vorbis_edit(comments, changes)
+    vc = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments)) + b"".join(
+        struct.pack("<I", len(c)) + c for c in comments)
+    if len(vc) >= 1 << 24:
+        raise Bad("Las etiquetas son demasiado largas.")
+    keep = [b for b in blocks if b[0] not in (1, 4)]  # sin relleno ni comentarios viejos
+    keep.insert(1 if keep and keep[0][0] == 0 else 0, [4, vc])
+    used = 4 + sum(4 + len(b[1]) for b in keep)
+    room = meta_end - used  # espacio que quedaría para relleno si reescribimos en su lugar
+
+    def header(bs, pad):
+        out = [b"fLaC"]
+        allb = bs + ([[1, b"\0" * pad]] if pad is not None else [])
+        for i, (typ, d) in enumerate(allb):
+            out.append(bytes([typ | (0x80 if i == len(allb) - 1 else 0)]) + len(d).to_bytes(3, "big") + d)
+        return b"".join(out)
+
+    def check(tmp):
+        with open(tmp, "rb") as f:
+            o = {}
+            p_flac(f, o)
+        if not tags_ok(o, changes):
+            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+    if room == 0 or room >= 4:  # cabe: solo se reescriben los metadatos, el audio no se toca
+        hdr = header(keep, room - 4 if room >= 4 else None)
+        assert len(hdr) == meta_end
+        check_bytes(p_flac, hdr, changes)
+        with open(path, "r+b") as f:
+            f.write(hdr)
+            f.flush()
+            os.fsync(f.fileno())
+        return
+    hdr = header(keep, 8192)
+    safe_rewrite(path, lambda tmp: _copy_after(path, tmp, hdr, meta_end), check)
+
+
+WRITERS = {".flac": flac_set_comments}
+
+
+def write_tags(path, changes):
+    """Escribe los campos pedidos (TAG_FIELDS; "" borra) en el archivo, de forma segura."""
+    changes = norm_changes(changes)
+    if not changes:
+        return
+    ext = os.path.splitext(path)[1].lower()
+    w = WRITERS.get(ext)
+    if not w:
+        raise Bad("Surco no sabe escribir etiquetas en este formato.")
+    w(path, changes)
+
+
 # ---------------------------------------------------------------- complemento: lanzamientos nuevos
 # Lo ÚNICO de Surco que usa internet, y solo si el usuario lo activa. La ventana sigue sin poder salir
 # (CSP connect-src 'self'): quien consulta MusicBrainz y Deezer es este servidor, y solo con los
@@ -1322,81 +1561,12 @@ def lrclib_find(t):
     return (hit.get("syncedLyrics") or hit.get("plainLyrics") or "").strip() or None
 
 
-def flac_set_lyrics(path, text):
-    """Pone LYRICS=texto en la etiqueta Vorbis de un FLAC. Usa el relleno (padding) del archivo si alcanza,
-    así que solo reescribe los metadatos; si no, rehace el archivo en una copia y la cambia al final."""
-    with open(path, "rb") as f:
-        if f.read(4) != b"fLaC":
-            raise Bad("No es un FLAC válido.")
-        blocks, last = [], False
-        while not last:
-            h = f.read(4)
-            if len(h) < 4:
-                raise Bad("Metadatos de FLAC incompletos.")
-            last, typ, ln = bool(h[0] & 0x80), h[0] & 0x7F, int.from_bytes(h[1:4], "big")
-            blocks.append([typ, f.read(ln)])
-        meta_end = f.tell()
-    vendor, comments = b"Surco", []
-    for b in blocks:
-        if b[0] == 4:
-            d = b[1]
-            vl = struct.unpack_from("<I", d, 0)[0]; vendor = d[4:4 + vl]; p = 4 + vl
-            n = struct.unpack_from("<I", d, p)[0]; p += 4
-            for _ in range(n):
-                ln = struct.unpack_from("<I", d, p)[0]; p += 4
-                c = d[p:p + ln]; p += ln
-                if c.split(b"=", 1)[0].upper() not in (b"LYRICS", b"UNSYNCEDLYRICS", b"UNSYNCED LYRICS"):
-                    comments.append(c)
-    if text is not None:  # None: solo quitar la letra
-        comments.append(b"LYRICS=" + text.encode("utf-8"))
-    vc = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments)) + b"".join(
-        struct.pack("<I", len(c)) + c for c in comments)
-    if len(vc) >= 1 << 24:
-        raise Bad("La letra es demasiado larga.")
-    keep = [b for b in blocks if b[0] not in (1, 4)]  # sin relleno ni comentarios viejos
-    keep.insert(1 if keep and keep[0][0] == 0 else 0, [4, vc])
-    used = 4 + sum(4 + len(b[1]) for b in keep)
-    room = meta_end - used  # espacio que quedaría para relleno si reescribimos en su lugar
-
-    def header(bs, pad):
-        out = [b"fLaC"]
-        allb = bs + ([[1, b"\0" * pad]] if pad is not None else [])
-        for i, (typ, d) in enumerate(allb):
-            out.append(bytes([typ | (0x80 if i == len(allb) - 1 else 0)]) + len(d).to_bytes(3, "big") + d)
-        return b"".join(out)
-
-    if room == 0 or room >= 4:  # cabe: solo se reescriben los metadatos, el audio no se toca
-        hdr = header(keep, room - 4 if room >= 4 else None)
-        assert len(hdr) == meta_end
-        with open(path, "r+b") as f:
-            f.write(hdr)
-            f.flush()
-            os.fsync(f.fileno())
-        return
-    hdr = header(keep, 8192)
-    tmp = path + ".surco-tmp"
-    size = os.path.getsize(path)
-    try:
-        with open(path, "rb") as src, open(tmp, "wb") as dst:
-            dst.write(hdr)
-            src.seek(meta_end)
-            shutil.copyfileobj(src, dst, 1 << 20)
-            dst.flush()
-            os.fsync(dst.fileno())
-        if os.path.getsize(tmp) - len(hdr) != size - meta_end:
-            raise Bad("La copia no quedó completa; no toqué el archivo.")
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-
-
 def lyr_save(t, text):
     """Guarda la letra: incrustada en FLAC, o como .lrc/.txt al lado en los demás formatos."""
     path = t["path"]
     synced = bool(re.search(r"^\[\d+:\d", text, re.M))
     if path.lower().endswith(".flac"):
-        flac_set_lyrics(path, text)
+        flac_set_comments(path, {"_lyrics": text})
         reindex(path)
         return "flac"
     side = os.path.splitext(path)[0] + (".lrc" if synced else ".txt")
