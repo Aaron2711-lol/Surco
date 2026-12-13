@@ -1842,9 +1842,13 @@ def open_window(url):
 
 
 def main():
-    for name in ("stdout", "stderr"):  # el ejecutable de Windows no tiene consola
-        if getattr(sys, name) is None:
-            setattr(sys, name, open(os.devnull, "w"))
+    if sys.stdout is None or sys.stderr is None:  # pythonw y el ejecutable de Windows no tienen consola
+        try:
+            log = open(DATA / "surco.log", "w", encoding="utf-8", buffering=1)
+        except OSError:
+            log = open(os.devnull, "w")
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
     ap = argparse.ArgumentParser(description="Surco: reproductor local con forma de caja de discos.")
     ap.add_argument("--music", action="append", help="Carpeta de música (se puede repetir). Se guarda para la próxima vez.")
     ap.add_argument("--port", type=int, default=8642)

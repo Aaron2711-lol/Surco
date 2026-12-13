@@ -4,59 +4,76 @@ Tu biblioteca de música como una caja de discos: lomos en un estante, portadas 
 
 Surco es un reproductor para tu propia colección de archivos (FLAC, MP3, ALAC y más). No es un servicio de streaming ni descarga música: lee las carpetas que le indiques, arma un estante con tus discos y los reproduce en su calidad original. Funciona sin internet; solo se conecta si activas alguno de sus complementos opcionales.
 
-## Qué necesita
+## Descargar y abrir
 
-**Ejecutable (lo más fácil):** nada más. No hace falta instalar Python.
+La forma más fácil es el **ejecutable**: un solo archivo, no hace falta instalar Python ni nada más. Descarga el de tu sistema:
 
-| Sistema | Requisito |
-| --- | --- |
-| Windows | Windows 10 u 11 de 64 bits |
-| macOS | macOS 15 o más reciente (Apple Silicon o Intel) |
-| Linux | x86_64 con glibc 2.35 o más reciente (Ubuntu 22.04, Fedora 36, Arch y similares) |
+| Sistema | Descarga directa | Requisito |
+| --- | --- | --- |
+| Windows | [Surco-windows-x64.exe](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-windows-x64.exe) | Windows 10 u 11 de 64 bits |
+| macOS (Apple Silicon: M1, M2…) | [Surco-macos-arm64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-arm64) | macOS 15 o más reciente |
+| macOS (Intel) | [Surco-macos-intel](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-macos-intel) | macOS 15 o más reciente |
+| Linux | [Surco-linux-x86_64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-linux-x86_64) | x86_64 con glibc 2.35 o más reciente (Ubuntu 22.04, Fedora 36, Arch…) |
 
-**Desde el código:** Python 3.9 o más reciente. No usa paquetes externos, solo la biblioteca estándar.
+Los enlaces siempre bajan la versión más reciente. También están en la página [Releases](https://github.com/Aaron2711-lol/Surco/releases/latest), en la sección **Assets** (los archivos «Source code» son el código, no el programa).
 
-**En cualquier caso:**
+Los ejecutables no están firmados, así que la primera vez el sistema desconfía. Es normal:
 
-- **Un navegador.** Surco se abre en su propia ventana si tienes Chrome, Chromium, Edge, Brave o Vivaldi; si no, en tu navegador predeterminado.
+### Windows
+
+1. Descarga `Surco-windows-x64.exe`. Si el navegador dice que «no se descarga con frecuencia», elige **Conservar** (en Edge: ⋯ → Conservar → Conservar de todos modos).
+2. Haz doble clic. Si aparece «Windows protegió su PC», haz clic en **Más información** y luego en **Ejecutar de todas formas**.
+3. Espera unos segundos (la primera vez tarda un poco en abrir). Te pregunta dónde está tu música y abre Surco en su propia ventana.
+
+Puedes mover el `.exe` adonde quieras (al Escritorio, por ejemplo); tus datos se guardan aparte, en `%APPDATA%\Surco\`.
+
+### macOS
+
+1. Descarga el archivo de tu Mac (menú Apple → Acerca de esta Mac: «Chip Apple M…» es Apple Silicon; «Procesador Intel» es Intel).
+2. En la Terminal, dentro de la carpeta de Descargas, dale permiso y ábrelo:
+   ```bash
+   cd ~/Downloads
+   chmod +x Surco-macos-arm64
+   xattr -d com.apple.quarantine Surco-macos-arm64
+   ./Surco-macos-arm64
+   ```
+   (Cambia `arm64` por `intel` si tu Mac es Intel.)
+
+### Linux
+
+```bash
+chmod +x Surco-linux-x86_64
+./Surco-linux-x86_64
+```
+
+### Qué más necesita
+
+- **Un navegador.** Surco se abre en su propia ventana si tienes Chrome, Chromium, Edge, Brave o Vivaldi; si no, en tu navegador predeterminado. En Windows siempre está Edge.
 - **ffmpeg (opcional)**, solo para escuchar archivos ALAC. Lo demás no lo necesita.
 - **Tu música en carpetas.** Sirve cualquier carpeta local, una unidad externa o una nube montada como carpeta (OneDrive con rclone, por ejemplo).
 
-## Ejecutable de un solo archivo
+Si algo falla y no aparece ninguna ventana, Surco deja el error en `surco.log`, dentro de su carpeta de datos (ver [Dónde guarda sus datos](#dónde-guarda-sus-datos)).
 
-En la página del repositorio, sección **Releases** (o **Actions → Ejecutables**), hay un archivo por sistema:
+## Desde el código
 
-| Sistema | Archivo |
-| --- | --- |
-| Windows | `Surco-windows-x64.exe` |
-| Linux | `Surco-linux-x86_64` (dale permiso con `chmod +x`) |
-| macOS (Apple Silicon) | `Surco-macos-arm64` (también necesita `chmod +x`) |
-| macOS (Intel) | `Surco-macos-intel` (también necesita `chmod +x`) |
+Solo si quieres el código en vez del ejecutable. Necesita **Python 3.9 o más reciente**; no usa paquetes externos.
 
-No necesita Python ni instalar nada: ábrelo y te pregunta dónde está tu música. Para verse en su propia ventana usa Chrome, Chromium, Edge, Brave o Vivaldi si los tienes; si no, abre tu navegador. Los ejecutables no están firmados, así que la primera vez el sistema puede advertirlo:
+**Windows:**
 
-- **Windows:** «Más información → Ejecutar de todas formas».
-- **macOS:** dale permiso con `chmod +x Surco-macos-arm64` y ábrelo. Si macOS lo bloquea, ve a Ajustes del Sistema → Privacidad y seguridad → «Abrir de todos modos», o en la terminal: `xattr -d com.apple.quarantine Surco-macos-arm64`.
+1. Instala Python desde [python.org](https://www.python.org/downloads/) (sirve con las opciones predeterminadas).
+2. En esta página, **Code → Download ZIP**.
+3. Haz clic derecho en el ZIP → **Extraer todo…** (no lo abras desde dentro del ZIP).
+4. En la carpeta extraída, doble clic en `Surco.bat`. Si no encuentra Python, te lo dice y te ofrece bajar el ejecutable.
 
-Para armar una versión nueva, sube una etiqueta (`git tag v1.1 && git push --tags`) o corre el flujo **Ejecutables** a mano desde Actions.
+**macOS:** `python3 surco.py` en la terminal, dentro de la carpeta del proyecto.
 
-## Instalar desde el código (Linux)
+**Linux:** instálalo con
 
 ```bash
 ./install.sh
 ```
 
-Después ábrelo desde tu lanzador de apps (se llama **Surco**) o escribe `surco` en la terminal. La primera vez te pregunta dónde está tu música.
-
-También puedes indicarla desde la terminal:
-
-```bash
-surco --music ~/Música
-```
-
-## Desde el código en Windows o macOS
-
-En Windows, doble clic en `Surco.bat`. En macOS, `python3 surco.py` en la terminal, dentro de la carpeta del proyecto.
+Después ábrelo desde tu lanzador de apps (se llama **Surco**) o escribe `surco` en la terminal. La primera vez te pregunta dónde está tu música; también puedes indicarla con `surco --music ~/Música`.
 
 ## Cómo funciona
 
@@ -128,6 +145,10 @@ Borrar esa carpeta reinicia Surco por completo (también borra tus listas); tu m
 ## Tipografías
 
 `web/fonts/` incluye Archivo y Courier Prime, ambas con licencia SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).
+
+## Publicar una versión nueva
+
+Sube una etiqueta (`git tag v1.1 && git push --tags`): el flujo **Ejecutables** arma los cuatro archivos y los publica en Releases. También se puede correr a mano desde Actions (ahí quedan como artefactos, solo visibles con sesión iniciada).
 
 ## Licencia
 
