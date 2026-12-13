@@ -1288,7 +1288,92 @@ def flac_set_comments(path, changes):
     safe_rewrite(path, lambda tmp: _copy_after(path, tmp, hdr, meta_end), check)
 
 
-WRITERS = {".flac": flac_set_comments}
+ID3W = {"title": ("TIT2",), "artist": ("TPE1",), "album": ("TALB",), "albumartist": ("TPE2",), "track": ("TRCK",),
+        "disc": ("TPOS",), "genre": ("TCON",), "year": ("TDRC", "TYER", "TDAT")}
+ID3_BAD = "Esta etiqueta ID3 es de un tipo que Surco no sabe escribir."
+
+
+def ss_bytes(n):
+    return bytes([(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127])
+
+
+def id3_frames(tag, ver):
+    """Marcos crudos [(id, banderas, datos)] del cuerpo de una etiqueta ID3v2.3/2.4 (sin cabecera)."""
+    out, p = [], 0
+    while p + 10 <= len(tag):
+        fid = tag[p:p + 4]
+        if not re.fullmatch(rb"[A-Z0-9]{4}", fid):
+            break  # relleno
+        sz = syncsafe(tag[p + 4:p + 8]) if ver == 4 else struct.unpack_from(">I", tag, p + 4)[0]
+        fl = tag[p + 8:p + 10]
+        if p + 10 + sz > len(tag):
+            raise Bad(ID3_BAD)
+        if (ver == 4 and fl[1] & 0x0E) or (ver == 3 and fl[1] & 0xC0):  # comprimido, cifrado o desincronizado
+            raise Bad(ID3_BAD)
+        out.append((fid.decode("latin1"), fl, tag[p + 10:p + 10 + sz]))
+        p += 10 + sz
+    return out
+
+
+def id3_text(fid, ver, text):
+    d = (b"\x03" + text.encode("utf-8")) if ver == 4 else (b"\x01" + text.encode("utf-16"))
+    return (fid, b"\0\0", d)
+
+
+def id3_build(old_tag, ver, changes):
+    """Cuerpo nuevo de la etiqueta (marcos, sin cabecera ni relleno) con changes aplicados."""
+    frames = id3_frames(old_tag, ver) if old_tag else []
+    drop = {f for k in changes for f in ID3W[k]}
+    old = {fid: dec_enc(d[0], d[1:]) for fid, _, d in frames if fid in ("TRCK", "TPOS") and d}
+    frames = [x for x in frames if x[0] not in drop]
+    for k, v in changes.items():
+        if not v:
+            continue
+        if k in ("track", "disc"):
+            v = with_total(clean(old.get(ID3W[k][0])), v)
+        fid = ("TDRC" if ver == 4 else "TYER") if k == "year" else ID3W[k][0]
+        frames.append(id3_text(fid, ver, v))
+    return b"".join(fid.encode("latin1") + (ss_bytes(len(d)) if ver == 4 else struct.pack(">I", len(d))) + fl + d
+                    for fid, fl, d in frames)
+
+
+def mp3_set_tags(path, changes):
+    """ID3v2 en MP3 y .aac: conserva los marcos que no se tocan; usa el relleno si cabe."""
+    with open(path, "rb") as f:
+        h = f.read(10)
+        has = len(h) == 10 and h[:3] == b"ID3"
+        ver, fl, size = (h[3], h[5], syncsafe(h[6:10])) if has else (4, 0, 0)
+        if has and (ver not in (3, 4) or fl & 0x80):
+            raise Bad(ID3_BAD)
+        body = f.read(size) if has else b""
+        end = 10 + size + (10 if fl & 0x10 else 0) if has else 0
+    if fl & 0x40:  # cabecera extendida: se descarta al reescribir
+        body = body[syncsafe(body[0:4]):] if ver == 4 else body[struct.unpack_from(">I", body, 0)[0] + 4:]
+    frames = id3_build(body, ver, changes)
+
+    def tag(pad):
+        return b"ID3" + bytes([ver, 0, 0]) + ss_bytes(len(frames) + pad) + frames + b"\0" * pad
+
+    def check(p):
+        with open(p, "rb") as f:
+            o = {}
+            id3(f, o)
+        if not tags_ok(o, changes):
+            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+    if has and not fl & 0x10 and len(frames) <= size:
+        new = tag(size - len(frames))
+        check_bytes(id3, new, changes)
+        with open(path, "r+b") as f:
+            f.write(new)
+            f.flush()
+            os.fsync(f.fileno())
+        return
+    new = tag(2048)
+    safe_rewrite(path, lambda tmp: _copy_after(path, tmp, new, end), check)
+
+
+WRITERS = {".flac": flac_set_comments, ".mp3": mp3_set_tags, ".aac": mp3_set_tags}
 
 
 def write_tags(path, changes):

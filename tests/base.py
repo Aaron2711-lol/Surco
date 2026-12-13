@@ -25,8 +25,8 @@ _ARGS = {
 }
 
 
-def sample(kind, dirpath, name=None, **tags):
-    """Crea 1 s de tono del tipo pedido con las etiquetas dadas; devuelve la ruta."""
+def sample(kind, dirpath, name=None, cover=False, **tags):
+    """Crea 1 s de tono del tipo pedido con las etiquetas dadas; devuelve la ruta. cover=True incrusta una portada."""
     ext, args = _ARGS[kind]
     path = os.path.join(dirpath, (name or kind) + ext)
     if kind == "wav_info" and not tags:
@@ -38,6 +38,12 @@ def sample(kind, dirpath, name=None, **tags):
         meta += ["-metadata", f"{k}={v}"]
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=44100",
            "-ac", "2", *args, *meta, "-fflags", "+bitexact", path]
+    if cover:
+        img = os.path.join(dirpath, "_cover.png")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=16x16", "-frames:v", "1", img], check=True)
+        i = cmd.index("-ac")
+        cmd[i:i] = ["-i", img, "-map", "0:a", "-map", "1:v", "-c:v", "png" if kind.startswith("flac") else "mjpeg",
+                    "-disposition:v", "attached_pic"]
     if kind == "wav":
         cmd[-1:-1] = ["-write_bext", "0"]
     subprocess.run(cmd, check=True)

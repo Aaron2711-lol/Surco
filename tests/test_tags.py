@@ -88,5 +88,63 @@ class Flac(unittest.TestCase):
         self.assertFalse(os.path.exists(p + ".surco-tmp"))
 
 
+class Mp3(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def roundtrip(self, kind):
+        p = sample(kind, self.d, title="viejo", artist="A")
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": UNI, "albumartist": "Fred again..", "track": 7, "disc": 2, "year": "2021", "genre": "Pop"})
+        o = tags(p)
+        self.assertEqual((o["title"], o["albumartist"], o["track"], o["disc"], o["year"], o["genre"], o.get("artist")),
+                         (UNI, "Fred again..", 7, 2, "2021", "Pop", None if kind == "mp3_notag" else "A"))
+        self.assertEqual(ffprobe_tags(p)["title"], UNI)
+        self.assertEqual(audio_md5(p), md5)
+        return p
+
+    def test_mp3_roundtrip(self):
+        p = self.roundtrip("mp3")
+        self.assertEqual(open(p, "rb").read(4)[3], 4)
+
+    def test_mp3_v23_roundtrip(self):
+        p = self.roundtrip("mp3_v23")
+        self.assertEqual(open(p, "rb").read(4)[3], 3)
+
+    def test_mp3_notag_creates(self):
+        p = self.roundtrip("mp3_notag")
+        self.assertEqual(open(p, "rb").read(3), b"ID3")
+
+    def test_mp3_keeps_unknown(self):
+        p = sample("mp3", self.d, cover=True, title="x", REPLAYGAIN_TRACK_GAIN="-6.1 dB")
+        surco.write_tags(p, {"title": "nuevo"})
+        self.assertEqual(ffprobe_tags(p)["replaygain_track_gain"], "-6.1 dB")
+        self.assertGreater(tags(p)["pic"]["len"], 0)
+
+    def test_mp3_track_total_kept(self):
+        p = sample("mp3", self.d, title="x", track="3/12")
+        surco.write_tags(p, {"track": 7})
+        self.assertEqual(ffprobe_tags(p)["track"], "7/12")
+
+    def test_mp3_inplace_when_fits(self):
+        p = sample("mp3", self.d, title="un titulo largo")
+        surco.write_tags(p, {"title": "x"})
+        size = os.path.getsize(p)
+        surco.write_tags(p, {"title": "otro"})
+        self.assertEqual(os.path.getsize(p), size)
+        self.assertEqual(tags(p)["title"], "otro")
+
+    def test_mp3_delete_year(self):
+        p = sample("mp3_v23", self.d, title="x", date="1999")
+        surco.write_tags(p, {"year": ""})
+        self.assertNotIn("year", tags(p))
+
+    def test_v22_rejected(self):
+        p = os.path.join(self.d, "v22.mp3")
+        open(p, "wb").write(b"ID3\x02\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 100)
+        with self.assertRaisesRegex(surco.Bad, "ID3"):
+            surco.write_tags(p, {"title": "x"})
+
+
 if __name__ == "__main__":
     unittest.main()
