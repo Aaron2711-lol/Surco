@@ -31,7 +31,7 @@ En la página del repositorio, sección **Releases** (o **Actions → Ejecutable
 | Windows | `Surco-windows-x64.exe` |
 | Linux | `Surco-linux-x86_64` (dale permiso con `chmod +x`) |
 | macOS (Apple Silicon) | `Surco-macos-arm64` (también necesita `chmod +x`) |
-| macOS (Intel) | `Surco-macos-intel` |
+| macOS (Intel) | `Surco-macos-intel` (también necesita `chmod +x`) |
 
 No necesita Python ni instalar nada: ábrelo y te pregunta dónde está tu música. Para verse en su propia ventana usa Chrome, Chromium, Edge, Brave o Vivaldi si los tienes; si no, abre tu navegador. Los ejecutables no están firmados, así que la primera vez el sistema puede advertirlo:
 
