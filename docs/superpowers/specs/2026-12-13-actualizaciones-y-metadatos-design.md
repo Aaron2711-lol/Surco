@@ -1,6 +1,6 @@
 # Complementos: Actualizaciones y Revisar metadatos
 
-Fecha: 2026-12-13 · Estado: aprobado en la conversación, pendiente de revisión del documento
+Fecha: 2026-12-13 · Estado: aprobado
 
 ## Para qué
 
@@ -14,10 +14,9 @@ Surco ya lo usan amigos del autor (Windows 11, sin saber de GitHub ni de Python)
 **Metas**
 - Actualización en un clic desde la app, para el ejecutable y para el código (ZIP o `install.sh`), verificada antes de reemplazar nada.
 - Revisión de metadatos útil sin internet, y comparación opcional con MusicBrainz.
-- Escritura de etiquetas en FLAC, MP3 (y .aac con ID3), M4A (AAC y ALAC) y Ogg (Vorbis y Opus), sin paquetes externos.
+- Escritura de etiquetas en FLAC, MP3 (y .aac con ID3), M4A (AAC y ALAC), Ogg (Vorbis y Opus) y WAV, sin paquetes externos.
 
 **No-metas**
-- Escribir etiquetas en WAV (su soporte de etiquetas es pobre; se reporta, no se corrige).
 - Cambiar portadas, letras o géneros desde MusicBrainz (MB no tiene géneros confiables).
 - Renombrar o mover archivos.
 - Huellas acústicas (AcoustID necesita `fpcalc` y una clave).
@@ -86,7 +85,7 @@ Para la actualización del código se consideró bajar el `zipball` automático 
 - Tarjeta en Complementos: «Revisar metadatos». Encendida, aparece la vista **Metadatos** junto a Estante, Pila, Listas y Novedades. La revisión local no usa internet. Dentro, una casilla aparte: **Comparar con MusicBrainz (usa internet)**, apagada.
 - Vista Metadatos: arriba un resumen («37 discos con algo que revisar · 812 bien»). Lista de discos con problemas: portada pequeña, artista — disco, y chips con lo encontrado («3 sin número de pista», «título con [Explicit]»). Filtro: Todos / Con correcciones / Solo avisos.
 - Al abrir un disco: tabla por pista con columnas Campo · Ahora · Propuesto y una casilla por cambio (marcadas por defecto las de la revisión local; las de MusicBrainz desmarcadas). Botones: **Aplicar seleccionados**, **Comparar con MusicBrainz** (si está encendido), **Otro resultado** (siguiente candidato de MB), **Ignorar este disco**.
-- Avisos que no se corrigen solos aparecen sin casilla (p. ej. «sin portada», «WAV: no se pueden guardar etiquetas»).
+- Avisos que no se corrigen solos aparecen sin casilla (p. ej. «sin portada», «números de pista repetidos»).
 - En el disco abierto del estante, si tiene problemas: un chip «Revisar metadatos» que lleva a su revisión.
 - Mientras escribe: «Guardando 4 de 12…». Al terminar: «Listo: 12 pistas corregidas · Deshacer». El historial («Cambios recientes») lista cada lote con **Deshacer**.
 
@@ -106,7 +105,6 @@ Por disco (mismo agrupamiento que `build_library`), sobre las etiquetas crudas d
 | Año distinto entre pistas, o vacío en algunas | El más común |
 | Sin artista | El artista del álbum |
 | Sin portada (ni incrustada ni en la carpeta) | Aviso |
-| WAV | Aviso: no se corrige |
 
 La revisión corre en un hilo al encender el complemento y después de cada escaneo que cambie algo; el resultado se guarda en memoria (no se persiste), y los discos ignorados en una tabla.
 
@@ -126,9 +124,10 @@ Una función `write_tags(path, cambios)` con `cambios` = {campo: valor} sobre lo
 - **MP3 / .aac (ID3v2.3 y v2.4):** reescribe la etiqueta conservando los marcos que no se tocan, byte por byte; los marcos tocados se escriben en UTF-8 (v2.4) o UTF-16 (v2.3). Si no tiene ID3v2, se crea v2.4. ID3v2.2, etiquetas con desincronización global o compresión: se rechaza con un mensaje. Usa el relleno si cabe; si no, copia con 2 KB de relleno nuevo. ID3v1 al final se deja igual.
 - **M4A/MP4 (AAC, ALAC):** reconstruye `moov/udta/meta/ilst` (crea `udta`/`meta`/`ilst` si faltan); si `moov` está antes de `mdat` y cambia de tamaño, suma la diferencia a cada entrada de `stco`/`co64`. Archivos fragmentados (`moof`) se rechazan. Siempre vía copia.
 - **Ogg Vorbis / Opus:** reemplaza el paquete de comentarios, repagina los paquetes de cabecera, renumera las páginas siguientes y recalcula el CRC de cada página. Solo un flujo lógico (encadenados o multiplexados se rechazan). Siempre vía copia.
+- **WAV:** escribe dos bloques RIFF: `LIST/INFO` con lo que admite (INAM título, IART artista, IPRD álbum, ICRD año, IGNR género, ITRK pista) y un bloque `id3 ` con todos los campos (mismo escritor ID3v2.4). Reemplaza los que existan, conserva los demás bloques, ajusta el tamaño RIFF y el relleno a par. La lectura aprende el bloque `id3 ` (tiene prioridad sobre INFO). Limitación conocida: un programa que solo lee INFO no verá artista del álbum ni disco. Siempre vía copia; el audio a verificar es el contenido del bloque `data`. RF64 (>4 GB) se rechaza.
 - **Seguridad, para todos:**
   1. Escribe en una copia `archivo.surco-tmp` junto al original (o en su lugar si FLAC/MP3 caben en el relleno, igual que hoy).
-  2. Verifica que el audio quedó idéntico: FLAC → bytes después de los metadatos; MP3 → bytes después de la etiqueta ID3v2; M4A → contenido de `mdat`; Ogg → secuencia de paquetes de audio y granule positions. Compara SHA-256 antes/después.
+  2. Verifica que el audio quedó idéntico: FLAC → bytes después de los metadatos; MP3 → bytes después de la etiqueta ID3v2; M4A → contenido de `mdat`; WAV → contenido de `data`; Ogg → secuencia de paquetes de audio y granule positions. Compara SHA-256 antes/después.
   3. Relee la copia con `read_tags` y confirma los valores nuevos.
   4. Solo entonces `os.replace`, conservando permisos. Si algo falla, borra la copia y el original queda intacto.
   5. `reindex` la pista.
@@ -145,7 +144,7 @@ Una función `write_tags(path, cambios)` con `cambios` = {campo: valor} sobre lo
 ## Decisiones tomadas por quien construye (revisables)
 
 - Revisión cada 12 h; instalación automática solo con nada sonando por 1 min.
-- WAV fuera de la escritura.
+- WAV se escribe en INFO e `id3 ` (aprobado tras discutirlo).
 - Propuestas de MB desmarcadas por defecto; las locales marcadas.
 - Sin botón «aplicar a toda la biblioteca»: se corrige disco por disco.
 - El historial de deshacer dura 30 días.
@@ -153,6 +152,6 @@ Una función `write_tags(path, cambios)` con `cambios` = {campo: valor} sobre lo
 
 ## Pruebas
 
-- Archivos de muestra generados en las pruebas (con ffmpeg en la máquina del desarrollador y en CI): FLAC con/sin relleno, MP3 v2.3/v2.4/sin etiqueta, M4A AAC y ALAC con `moov` antes y después de `mdat`, Ogg Vorbis, Opus. Para cada uno: escribir, verificar audio idéntico (ffmpeg `-f md5` del audio decodificado además de la comparación por bytes), releer, deshacer.
+- Archivos de muestra generados en las pruebas (con ffmpeg en la máquina del desarrollador y en CI): FLAC con/sin relleno, MP3 v2.3/v2.4/sin etiqueta, M4A AAC y ALAC con `moov` antes y después de `mdat`, Ogg Vorbis, Opus, WAV con y sin LIST. Para cada uno: escribir, verificar audio idéntico (ffmpeg `-f md5` del audio decodificado además de la comparación por bytes), releer, deshacer.
 - Actualización: servidor HTTP local que imita la API de GitHub (URL base configurable por variable de entorno solo para pruebas); probar huella buena, huella mala, sin huella, ZIP con rutas maliciosas, carpeta con git.
 - `python -m unittest` en `tests/`, y el flujo de CI los corre antes de armar.
