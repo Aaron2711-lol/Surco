@@ -196,5 +196,74 @@ class Wav(unittest.TestCase):
             surco.write_tags(p, {"title": "x"})
 
 
+def strip_udta(path):
+    """Quita moov/udta de un M4A cuyo moov está al final (no mueve el audio)."""
+    b = bytearray(open(path, "rb").read())
+    m = b.rindex(b"moov") - 4
+    assert int.from_bytes(b[m:m + 4], "big") == len(b) - m
+    u = b.index(b"udta", m) - 4
+    n = int.from_bytes(b[u:u + 4], "big")
+    del b[u:u + n]
+    b[m:m + 4] = (len(b) - m).to_bytes(4, "big")
+    open(path, "wb").write(b)
+
+
+class M4a(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def roundtrip(self, kind, **kw):
+        p = sample(kind, self.d, artist="A", **kw)
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": UNI, "albumartist": "Fred again..", "track": 7, "disc": 2, "year": "2021", "genre": "Pop"})
+        o = tags(p)
+        self.assertEqual((o["title"], o["albumartist"], o["track"], o["disc"], o["year"], o["genre"]),
+                         (UNI, "Fred again..", 7, 2, "2021", "Pop"))
+        self.assertEqual(ffprobe_tags(p)["title"], UNI)
+        self.assertEqual(audio_md5(p), md5)
+        return p
+
+    def test_m4a_aac_roundtrip(self):
+        self.roundtrip("aac_m4a", title="viejo")
+
+    def test_m4a_alac_roundtrip(self):
+        p = self.roundtrip("alac_m4a", title="viejo")
+        self.assertEqual(tags(p)["codec"], "ALAC")
+
+    def test_m4a_moov_end_roundtrip(self):
+        self.roundtrip("m4a_moov_end", title="viejo")
+
+    def test_m4a_long_title_twice(self):
+        p = self.roundtrip("aac_m4a", title="viejo")
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": "z" * 3000})
+        surco.write_tags(p, {"title": "corto"})
+        self.assertEqual(tags(p)["title"], "corto")
+        self.assertEqual(audio_md5(p), md5)
+
+    def test_m4a_keeps_unknown(self):
+        p = sample("aac_m4a", self.d, cover=True, title="x", comment="conservar")
+        surco.write_tags(p, {"title": "nuevo"})
+        self.assertGreater(tags(p)["pic"]["len"], 0)
+        self.assertEqual(ffprobe_tags(p)["comment"], "conservar")
+
+    def test_m4a_track_total_kept(self):
+        p = sample("aac_m4a", self.d, title="x", track="3/12")
+        surco.write_tags(p, {"track": 7})
+        self.assertEqual(ffprobe_tags(p)["track"], "7/12")
+
+    def test_m4a_creates_ilst(self):
+        p = sample("m4a_moov_end", self.d)
+        strip_udta(p)
+        self.assertFalse(b"ilst" in open(p, "rb").read())
+        self.roundtrip_existing(p)
+
+    def roundtrip_existing(self, p):
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": UNI})
+        self.assertEqual(tags(p)["title"], UNI)
+        self.assertEqual(audio_md5(p), md5)
+
+
 if __name__ == "__main__":
     unittest.main()

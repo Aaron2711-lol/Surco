@@ -1180,6 +1180,10 @@ def audio_digest(path, ext=None):
                 if f.read(3) == b"TAG":
                     end = size - 128
             _sha_range(f, id3_end(f), end, h)
+        elif ext in (".m4a", ".mp4"):
+            for t, a, e in mp4_top(path):
+                if t == b"mdat":
+                    _sha_range(f, a, e, h)  # incluye la cabecera de mdat: su tamaño tampoco debe cambiar
         elif ext in (".wav", ".wave"):
             for cid, off, sz in riff_chunks(f, size):
                 if cid == b"data":
@@ -1490,8 +1494,193 @@ def wav_set_tags(path, changes):
     safe_rewrite(path, build, check)
 
 
+MP4W = {"title": "\xa9nam", "artist": "\xa9ART", "album": "\xa9alb", "albumartist": "aART", "year": "\xa9day",
+        "genre": "\xa9gen", "track": "trkn", "disc": "disk"}
+MP4_CONT = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"udta", b"dinf"}
+
+
+def atoms(b, s, e):
+    """Átomos entre s y e: [(tipo, inicio, inicio de datos, fin)]."""
+    out = []
+    while s + 8 <= e:
+        sz, t, h = struct.unpack_from(">I", b, s)[0], bytes(b[s + 4:s + 8]), 8
+        if sz == 1:
+            sz, h = struct.unpack_from(">Q", b, s + 8)[0], 16
+        elif sz == 0:
+            sz = e - s
+        if sz < h or s + sz > e:
+            raise Bad("El M4A tiene una estructura que Surco no entiende.")
+        out.append((t, s, s + h, s + sz))
+        s += sz
+    return out
+
+
+def atom(t, payload):
+    if len(payload) + 8 >= 1 << 32:
+        raise Bad("Átomo demasiado grande.")
+    return struct.pack(">I", len(payload) + 8) + t + payload
+
+
+def mp4_top(path):
+    """Átomos de nivel superior leyendo solo las cabeceras: [(tipo, inicio, fin)]."""
+    size, out, pos = os.path.getsize(path), [], 0
+    with open(path, "rb") as f:
+        while pos + 8 <= size:
+            f.seek(pos)
+            h = f.read(16)
+            sz, t = struct.unpack_from(">I", h, 0)[0], h[4:8]
+            if sz == 1:
+                sz = struct.unpack_from(">Q", h, 8)[0]
+            elif sz == 0:
+                sz = size - pos
+            if sz < 8 or pos + sz > size:
+                raise Bad("El M4A está incompleto.")
+            out.append((t, pos, pos + sz))
+            pos += sz
+    return out
+
+
+def mp4_item(name, value, old=None):
+    if name in ("trkn", "disk"):
+        total = 0
+        # átomo + data (8 + 8) + tipo y locale (8) + 00 00 NN NN TT TT: conserva el total (pista 3 de 12)
+        if old is not None and len(old) >= 30:
+            total = struct.unpack_from(">H", old, 28)[0]
+        payload = struct.pack(">HHH", 0, int(value), total) + (b"\0\0" if name == "trkn" else b"")
+        return atom(name.encode("latin1"), atom(b"data", struct.pack(">II", 0, 0) + payload))
+    return atom(name.encode("latin1"), atom(b"data", struct.pack(">II", 1, 0) + value.encode("utf-8")))
+
+
+def mp4_ilst(payload, changes):
+    kids = atoms(payload, 0, len(payload))
+    names = {MP4W[k].encode("latin1") for k in changes} | ({b"gnre"} if "genre" in changes else set())
+    old = {t: payload[s:e] for t, s, _, e in kids}
+    out = b"".join(payload[s:e] for t, s, _, e in kids if t not in names)
+    for k, v in changes.items():
+        if v:
+            n = MP4W[k]
+            out += mp4_item(n, v, old.get(n.encode("latin1")))
+    return out
+
+
+HDLR_MDIR = atom(b"hdlr", b"\0" * 8 + b"mdirappl" + b"\0" * 9)
+
+
+def mp4_set_child(payload, path, leaf):
+    """Reemplaza (o crea) el hijo path[0] dentro de payload y sigue bajando; leaf(payload) -> payload nuevo."""
+    name = path[0]
+    kids = atoms(payload, 0, len(payload))
+    hit = next((k for k in kids if k[0] == name), None)
+    if hit:
+        inner = payload[hit[2]:hit[3]]
+    else:
+        inner = b"\0\0\0\0" + HDLR_MDIR if name == b"meta" else b""
+    pre, body = (inner[:4], inner[4:]) if name == b"meta" else (b"", inner)
+    body = mp4_set_child(body, path[1:], leaf) if len(path) > 1 else leaf(body)
+    new = atom(name, pre + body)
+    if hit:
+        return payload[:hit[1]] + new + payload[hit[3]:]
+    return payload + new
+
+
+def mp4_offsets(b, s, e, fn):
+    """Llama fn(pos, ancho) por cada entrada de stco (4 bytes) y co64 (8 bytes) dentro de moov."""
+    for t, a, p, q in atoms(b, s, e):
+        if t in MP4_CONT:
+            mp4_offsets(b, p, q, fn)
+        elif t in (b"stco", b"co64"):
+            n, w = struct.unpack_from(">I", b, p + 4)[0], 4 if t == b"stco" else 8
+            for i in range(n):
+                fn(p + 8 + i * w, w)
+
+
+def mp4_chunk_sig(path):
+    """Huella de los primeros bytes de cada fragmento de audio al que apuntan stco/co64: si los
+    desplazamientos quedaran mal, cambia."""
+    top = mp4_top(path)
+    mv = next(x for x in top if x[0] == b"moov")
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        f.seek(mv[1])
+        b = f.read(mv[2] - mv[1])
+        offs = []
+        mp4_offsets(b, 8, len(b), lambda p, w: offs.append(int.from_bytes(b[p:p + w], "big")))
+        for o in offs:
+            f.seek(o)
+            h.update(f.read(16))
+    return h.hexdigest()
+
+
+def mp4_set_tags(path, changes):
+    """M4A (AAC, ALAC): reconstruye moov/udta/meta/ilst. Si moov va antes del audio y cambia de tamaño,
+    usa un átomo free vecino para compensar o corrige los desplazamientos de stco/co64."""
+    top = mp4_top(path)
+    if any(t == b"moof" for t, _, _ in top):
+        raise Bad("Este M4A está fragmentado; Surco no lo edita.")
+    mi = [i for i, x in enumerate(top) if x[0] == b"moov"]
+    if len(mi) != 1:
+        raise Bad("El M4A no tiene un moov válido.")
+    mi = mi[0]
+    _, ms, me = top[mi]
+    with open(path, "rb") as f:
+        f.seek(ms)
+        moov = f.read(me - ms)
+    hl = 16 if struct.unpack_from(">I", moov, 0)[0] == 1 else 8
+    body = mp4_set_child(moov[hl:], [b"udta", b"meta", b"ilst"], lambda p: mp4_ilst(p, changes))
+    new = bytearray(atom(b"moov", body))
+    delta = len(new) - (me - ms)
+    before_audio = any(t == b"mdat" and a > ms for t, a, _ in top)
+    pieces = [(t, a, e) for t, a, e in top]  # se copian tal cual salvo moov (y un free vecino)
+    repl = {mi: bytes(new)}
+    if delta and before_audio:
+        nx = mi + 1 if mi + 1 < len(top) and top[mi + 1][0] in (b"free", b"skip") else None
+        fsz = top[nx][2] - top[nx][1] if nx is not None else 0
+        if nx is not None and fsz - delta >= 8:
+            repl[nx] = atom(b"free", b"\0" * (fsz - delta - 8))
+        elif nx is None and delta <= -8:
+            repl[mi] = bytes(new) + atom(b"free", b"\0" * (-delta - 8))
+        else:
+            if nx is not None:
+                repl[nx] = b""  # el free se va y los desplazamientos se corrigen
+                delta -= fsz
+
+            def fix(p, w):
+                v = int.from_bytes(new[p:p + w], "big") + delta
+                if v < 0 or v >= 1 << (8 * w):
+                    raise Bad("No pude ajustar los desplazamientos del M4A.")
+                new[p:p + w] = v.to_bytes(w, "big")
+            mp4_offsets(new, 8, len(new), fix)
+            repl[mi] = bytes(new)
+    sig = mp4_chunk_sig(path)
+
+    def build(tmp):
+        with open(path, "rb") as src, open(tmp, "wb") as dst:
+            for i, (t, a, e) in enumerate(pieces):
+                if i in repl:
+                    dst.write(repl[i])
+                    continue
+                src.seek(a)
+                left = e - a
+                while left > 0:
+                    b = src.read(min(1 << 20, left))
+                    if not b:
+                        raise Bad("No pude leer el M4A completo.")
+                    dst.write(b)
+                    left -= len(b)
+            dst.flush()
+            os.fsync(dst.fileno())
+
+    def check(tmp):
+        if mp4_chunk_sig(tmp) != sig:
+            raise Bad("El audio quedaría desalineado; no toqué el archivo.")
+        if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=".m4a"), changes):
+            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+    safe_rewrite(path, build, check)
+
+
 WRITERS = {".flac": flac_set_comments, ".mp3": mp3_set_tags, ".aac": mp3_set_tags, ".wav": wav_set_tags,
-           ".wave": wav_set_tags}
+           ".wave": wav_set_tags, ".m4a": mp4_set_tags, ".mp4": mp4_set_tags}
 
 
 def write_tags(path, changes):
