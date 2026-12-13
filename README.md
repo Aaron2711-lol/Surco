@@ -78,7 +78,7 @@ Después ábrelo desde tu lanzador de apps (se llama **Surco**) o escribe `surco
 ## Cómo funciona
 
 - **Indexa una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
-- **Solo lee.** Nunca modifica tus archivos de música, salvo que actives «Guardar en el archivo» en el complemento de letras (y aun así solo toca la etiqueta de la letra, nunca el audio).
+- **Solo lee.** Nunca modifica tus archivos de música, salvo que tú lo apruebes en un complemento: «Guardar en el archivo» en el de letras, o «Aplicar seleccionados» en el de metadatos. Aun así solo toca las etiquetas, nunca el audio, y comprueba que el audio quedó idéntico antes de reemplazar el archivo.
 - **Sin internet.** Mientras no actives ningún complemento, Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
 - **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
@@ -107,6 +107,31 @@ La vista **Listas** (junto a Estante y Pila) muestra cada lista como una caja de
 - **Copia en tu carpeta de listas:** en la vista Listas, «Elegir carpeta…» indica dónde quieres un `.m3u8` de cada lista (por ejemplo `Música/Playlists`, la de tu DAP). Desde entonces Surco mantiene esas copias al día cada vez que creas, cambias, renombras o borras una lista. Si la carpeta está dentro de tu biblioteca, las rutas son relativas, así que siguen sirviendo si copias la música a otro aparato. Surco solo reescribe o borra los archivos que él mismo creó: si ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
 - **Exportar** guarda un `.m3u8` en `listas/` dentro de la carpeta de datos de Surco y muestra la ruta.
 - **Importar:** escribe la ruta de un `.m3u` o `.m3u8` en la vista Listas. Surco empata cada pista primero por su ruta y, si no la encuentra (por ejemplo, porque la lista viene de otra computadora), por artista y título. Al terminar te dice cuántas encontró y cuáles no.
+
+## Complemento: actualizaciones
+
+Viene **apagado**, marcado como *Recomendado*. Encendido, Surco revisa en GitHub si hay una versión nueva al abrirse y luego cada 12 horas. Lo único que hace es pedir la lista de versiones; no envía nada tuyo.
+
+- Cuando hay una versión nueva aparece un aviso arriba: «Ver novedades» muestra qué cambió y **Actualizar** la descarga, verifica que coincida con la huella (SHA-256) que publica GitHub, reemplaza Surco y lo vuelve a abrir. Si la huella no coincide, no instala nada.
+- Funciona con el ejecutable y con el código (ZIP o `install.sh`). Si Surco está en una carpeta con git, solo avisa: actualízala con `git pull`. Si la carpeta no se puede escribir (por ejemplo, dentro de «Archivos de programa»), te da el enlace de descarga.
+- **Instalar sin preguntar:** descarga sola la versión nueva y la instala cuando no esté sonando nada durante un minuto. Nunca reinicia a media canción.
+
+## Complemento: revisar metadatos
+
+Viene **apagado**. Encendido, aparece la vista **Metadatos** con los discos que tienen algo que revisar. La revisión **no usa internet**; busca:
+
+- pistas sin título, sin número o sin artista, y discos sin nombre;
+- títulos con el número de pista al inicio («01 - Canción») o con «[Explicit]», «(Explicit)» o «**Bonus Track**»;
+- artista del álbum o año distintos entre pistas del mismo disco (propone el que más se repite);
+- números de pista repetidos y discos sin portada (solo avisa).
+
+Al abrir un disco ves una tabla *Ahora → Propuesto* con una casilla por cambio. **Nada se escribe hasta que eliges «Aplicar seleccionados».** También puedes abrirlo desde el disco, con el botón «Revisar metadatos».
+
+- **Comparar con MusicBrainz** (casilla aparte, usa internet): busca el disco por artista y nombre, te dice qué tanto coincide y propone sus datos (título, artista, número, disco, año). Esas propuestas vienen desmarcadas. «Otro resultado» prueba con el siguiente disco de MusicBrainz. Solo envía el artista y el nombre del disco.
+- **Formatos:** FLAC, MP3, M4A (AAC y ALAC), Ogg Vorbis, Opus y WAV. En WAV escribe dos bloques de etiquetas (`INFO` e `id3`): los programas que solo leen `INFO` no verán el artista del álbum ni el número de disco, porque ese bloque no los tiene.
+- **Seguro:** cada cambio se escribe primero en una copia; Surco comprueba que el audio quedó idéntico byte por byte y que las etiquetas se leen como pediste, y solo entonces reemplaza el archivo. Conserva las etiquetas que no toca (ReplayGain, portadas, letras…).
+- **Deshacer:** «Cambios recientes» guarda cada lote 30 días. Deshacer no pisa una pista que hayas cambiado después con otro programa.
+- «Ignorar este disco» lo saca de la revisión.
 
 ## Complemento: lanzamientos nuevos
 

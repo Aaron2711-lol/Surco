@@ -4,8 +4,9 @@
 Indexa tu biblioteca una sola vez (caché SQLite, escaneos posteriores solo
 revisan cambios), sirve la interfaz en http://127.0.0.1:8642 y la abre en una
 ventana propia. Solo usa la biblioteca estándar de Python 3.9+.
-El complemento «Lanzamientos nuevos» es lo único que se conecta a internet
-(MusicBrainz y Deezer), y solo si lo activas.
+Solo se conecta a internet si activas un complemento: «Actualizaciones»
+(GitHub), «Lanzamientos nuevos» (MusicBrainz y Deezer), «Letras de internet»
+(LRCLIB) o la comparación con MusicBrainz de «Revisar metadatos».
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
