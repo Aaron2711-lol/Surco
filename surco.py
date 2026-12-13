@@ -2427,6 +2427,113 @@ def upd_state():
             **{k: UPD[k] for k in ("checking", "latest", "notes", "state", "progress", "error")}}
 
 
+def bg(fn, *a):
+    def run():
+        try:
+            fn(*a)
+        except Bad:
+            pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def upd_post(act, data):
+    if act == "config":
+        kw = {k: bool(data[k]) for k in ("enabled", "auto") if k in data}
+        if kw.get("enabled"):
+            kw["last"] = 0  # revisar pronto al encenderlo
+        upd_set(**kw)
+        if not upd_cfg()["enabled"]:
+            UPD.update(latest=None, notes="", asset=None, error="")
+        UPD["wake"].set()
+        return upd_state()
+    if not upd_cfg()["enabled"]:
+        raise Bad("Activa el complemento de actualizaciones primero.")
+    if act == "check":
+        bg(upd_check)
+        return {**upd_state(), "checking": True}
+    if act == "download":
+        if UPD["state"] == "downloading":
+            return {**upd_state(), "busy": True}
+        if install_kind() not in ("exe", "source"):
+            raise Bad("Esta copia de Surco no se puede actualizar desde aquí.")
+        UPD["state"] = "downloading"
+        bg(upd_download)
+        return upd_state()
+    if act == "apply":
+        if UPD["state"] != "ready":
+            raise Bad("La actualización todavía no está lista.")
+
+        def go():
+            time.sleep(0.4)  # que la respuesta alcance a salir
+            try:
+                upd_install()
+            except Bad:
+                return
+            restart_after_update()
+        threading.Thread(target=go, daemon=True).start()
+        return {"ok": True}
+    raise Bad("Acción desconocida.")
+
+
+def meta_state():
+    st = {**meta_cfg(), **{k: META[k] for k in ("job", "done", "total", "error", "last_batch")},
+          "undo": META.get("undo"), "history": meta_history(), "mb_on": meta_cfg()["mb"]}
+    if st["enabled"]:
+        st.update(meta_review())
+    return st
+
+
+def meta_job(fn, *a):
+    def run():
+        try:
+            fn(*a)
+        finally:
+            META["job"] = False
+    with META_LOCK:
+        if META["job"]:
+            return False
+        META["job"] = True
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+
+def meta_post(act, data):
+    if act == "config":
+        kw = {k: bool(data[k]) for k in ("enabled", "mb") if k in data}
+        meta_set(**kw)
+        return meta_state()
+    if not meta_cfg()["enabled"]:
+        raise Bad("Activa «Revisar metadatos» en Complementos primero.")
+    if act == "mb":
+        try:
+            return meta_mb(str(data.get("id", "")), max(0, int(data.get("skip") or 0)))
+        except Bad:
+            raise
+        except Exception:
+            raise Bad("No pude consultar MusicBrainz (¿sin conexión?).")
+    if act == "ignore":
+        meta_ignore(str(data.get("id", "")), bool(data.get("on", True)))
+        return {"ok": True}
+    if act == "apply":
+        tracks = build_library()["tracks"]
+        items = []
+        for it in (data.get("items") or [])[:5000]:
+            t = tracks.get(str(it.get("id", "")))
+            ch = it.get("changes")
+            if t and isinstance(ch, dict):
+                items.append({"path": t["path"], "changes": {k: v for k, v in ch.items() if k in TAG_FIELDS}})
+        if not items:
+            raise Bad("No hay cambios seleccionados.")
+        META.update(done=0, total=len(items), error="", undo=None)
+        return {"ok": True} if meta_job(meta_apply, items) else {"busy": True}
+    if act == "undo":
+        def undo(b):
+            META.update(done=0, total=0, error="")
+            META["undo"] = meta_undo(b)
+        return {"ok": True} if meta_job(undo, str(data.get("batch", ""))) else {"busy": True}
+    raise Bad("Acción desconocida.")
+
+
 # ---------------------------------------------------------------- complemento: lanzamientos nuevos
 # Lo ÚNICO de Surco que usa internet, y solo si el usuario lo activa. La ventana sigue sin poder salir
 # (CSP connect-src 'self'): quien consulta MusicBrainz y Deezer es este servidor, y solo con los
@@ -2883,7 +2990,16 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/alive":
                 return self.alive()
             if path == "/api/ping":
-                return self.send_json({"app": "surco"})
+                return self.send_json({"app": "surco", "version": VERSION})
+            if path == "/api/update":
+                return self.send_json(upd_state())
+            if path == "/api/meta":
+                return self.send_json(meta_state())
+            if path.startswith("/api/meta/album/"):
+                try:
+                    return self.send_json(meta_detail(path[16:]))
+                except Bad as e:
+                    return self.send_json({"error": str(e)}, 404)
             if path == "/api/status":
                 cfg = load_config()
                 return self.send_json({**STATE, "dirs": cfg.get("dirs", []), "ffmpeg": has_ffmpeg(), "m3u_dir": cfg.get("m3u_dir", "")})
@@ -2937,6 +3053,13 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/api/lyricsnet/"):
             try:
                 return self.send_json(lyr_post(path[15:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
+        if path.startswith("/api/update/") or path.startswith("/api/meta/"):
+            try:
+                fn = upd_post if path.startswith("/api/update/") else meta_post
+                r = fn(path.split("/")[3], data if isinstance(data, dict) else {})
+                return self.send_json(r, 409 if r.get("busy") else 200)
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/releases/"):
@@ -3139,7 +3262,7 @@ def open_window(url):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def main():
+def main(argv=None):
     if sys.stdout is None or sys.stderr is None:  # pythonw y el ejecutable de Windows no tienen consola
         try:
             log = open(DATA / "surco.log", "w", encoding="utf-8", buffering=1)
@@ -3152,7 +3275,8 @@ def main():
     ap.add_argument("--port", type=int, default=8642)
     ap.add_argument("--no-window", action="store_true", help="No abrir ventana; solo servir en el puerto.")
     ap.add_argument("--scan-only", action="store_true", help="Escanear la biblioteca y salir.")
-    a = ap.parse_args()
+    ap.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
     url = f"http://127.0.0.1:{a.port}/"
     if a.music:
         save_config({**load_config(), "dirs": [os.path.abspath(os.path.expanduser(d)) for d in a.music]})
@@ -3161,17 +3285,26 @@ def main():
         n = CON.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
         print(f"{n} pistas en la biblioteca ({STATE['total']} leídas ahora) en {time.time() - t0:.1f} s")
         return
-    try:
-        srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
-    except OSError:
+    upd_cleanup()
+    srv = None
+    for _ in range(30 if a.after_update else 1):  # tras actualizar, la versión anterior tarda un poco en soltar el puerto
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+            break
+        except OSError:
+            if a.after_update:
+                time.sleep(0.5)
+    if srv is None:
         print(f"Surco ya está abierto en {url}")
         if not a.no_window:
             open_window(url)
         return
     srv.daemon_threads = True
+    SERVER["srv"] = srv
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=scan, daemon=True).start()
     threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
+    threading.Thread(target=upd_worker, daemon=True).start()  # tampoco
     print(f"Surco en {url}  (Ctrl+C para cerrar)", flush=True)
     try:
         if a.no_window:
@@ -3180,7 +3313,14 @@ def main():
         # Cerrar la terminal no debe dejar una ventana abierta sin servidor.
         if hasattr(signal, "SIGHUP"):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        open_window(url)
+        if a.after_update:  # la ventana de antes se reconecta sola; si no aparece, se abre una
+            t0 = time.time()
+            while not ALIVE["seen"] and time.time() - t0 < 15:
+                time.sleep(0.25)
+            if not ALIVE["seen"]:
+                open_window(url)
+        else:
+            open_window(url)
         while True:
             time.sleep(1)
             with ALIVE_LOCK:
@@ -3191,6 +3331,26 @@ def main():
         pass
     finally:
         srv.shutdown()
+
+
+SERVER = {"srv": None}
+
+
+def restart_after_update():
+    """Suelta el puerto, lanza la versión nueva con --after-update y termina este proceso."""
+    srv = SERVER["srv"]
+    if srv:
+        srv.shutdown()
+        srv.server_close()
+    args = [x for x in sys.argv[1:] if x != "--after-update"] + ["--after-update"]
+    cmd = [sys.executable] + args if FROZEN else [sys.executable, str(APP_DIR / "surco.py")] + args
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if platform.system() == "Windows":
+        kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen(cmd, **kw)
+    os._exit(0)
 
 
 if __name__ == "__main__":
