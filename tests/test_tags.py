@@ -265,5 +265,91 @@ class M4a(unittest.TestCase):
         self.assertEqual(audio_md5(p), md5)
 
 
+def ogg_pages(path):
+    b = open(path, "rb").read()
+    p, out = 0, []
+    while p < len(b):
+        assert b[p:p + 4] == b"OggS", p
+        n = b[p + 26]
+        ln = 27 + n + sum(b[p + 27:p + 27 + n])
+        out.append(b[p:p + ln])
+        p += ln
+    return out
+
+
+def flac_picture():
+    import struct
+    data = b"\x89PNG\r\n\x1a\n" + b"x" * 100
+    mime = b"image/png"
+    return struct.pack(">II", 3, len(mime)) + mime + struct.pack(">I", 0) + struct.pack(">IIIII", 16, 16, 24, 0, len(data)) + data
+
+
+class Ogg(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def roundtrip(self, kind):
+        p = sample(kind, self.d, title="viejo", artist="A")
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": UNI, "albumartist": "Fred again..", "track": 7, "disc": 2, "year": "2021", "genre": "Pop"})
+        o = tags(p)
+        self.assertEqual((o["title"], o["albumartist"], o["track"], o["disc"], o["year"], o["genre"], o["artist"]),
+                         (UNI, "Fred again..", 7, 2, "2021", "Pop", "A"))
+        self.assertEqual(ffprobe_tags(p)["title"], UNI)
+        self.assertEqual(audio_md5(p), md5)
+        return p
+
+    def test_ogg_roundtrip(self):
+        self.roundtrip("ogg")
+
+    def test_opus_roundtrip(self):
+        self.roundtrip("opus")
+
+    def test_ogg_crc_valid(self):
+        p = self.roundtrip("ogg")
+        pages = ogg_pages(p)
+        for i, pg in enumerate(pages):
+            z = pg[:22] + b"\0\0\0\0" + pg[26:]
+            self.assertEqual(surco.ogg_crc(z), int.from_bytes(pg[22:26], "little"))
+            self.assertEqual(int.from_bytes(pg[18:22], "little"), i)
+
+    def test_ogg_crc_known_value(self):
+        # página real de ffmpeg: su CRC debe coincidir con el nuestro
+        pg = ogg_pages(sample("ogg", self.d))[0]
+        self.assertEqual(surco.ogg_crc(pg[:22] + b"\0\0\0\0" + pg[26:]), int.from_bytes(pg[22:26], "little"))
+
+    def test_ogg_crc_fast_matches_table(self):
+        import os as _os
+        for n in (0, 1, 27, 4096, 100003):
+            d = _os.urandom(n)
+            self.assertEqual(surco.ogg_crc(d), surco.ogg_crc_slow(d))
+
+    def test_ogg_keeps_unknown(self):
+        import base64
+        pic = base64.b64encode(flac_picture()).decode()
+        p = sample("opus", self.d, title="x", R128_TRACK_GAIN="-512", METADATA_BLOCK_PICTURE=pic)
+        surco.write_tags(p, {"title": "nuevo"})
+        self.assertEqual(ffprobe_tags(p)["r128_track_gain"], "-512")
+        self.assertGreater(tags(p)["pic"]["len"], 0)
+
+    def test_ogg_big_comment(self):
+        p = sample("ogg", self.d, title="x")
+        md5 = audio_md5(p)
+        surco.write_tags(p, {"title": "y" * 200000})
+        self.assertEqual(tags(p)["title"], "y" * 200000)
+        self.assertEqual(audio_md5(p), md5)
+        surco.write_tags(p, {"title": "corto"})
+        self.assertEqual(ffprobe_tags(p)["title"], "corto")
+
+    def test_ogg_chained_rejected(self):
+        a = sample("ogg", self.d, name="a", title="a")
+        b = sample("ogg", self.d, name="b", title="b")
+        pb = ogg_pages(b)
+        pb = [pg[:14] + b"\x99\x99\x99\x99" + pg[18:] for pg in pb]  # otro número de serie
+        open(a, "ab").write(b"".join(pb))
+        with self.assertRaisesRegex(surco.Bad, "varios flujos"):
+            surco.write_tags(a, {"title": "x"})
+
+
 if __name__ == "__main__":
     unittest.main()

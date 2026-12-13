@@ -10,7 +10,7 @@ ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
 import argparse, base64, hashlib, io, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
-import struct, subprocess, sys, threading, time, unicodedata, webbrowser
+import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -485,13 +485,17 @@ def p_ogg(f, o, size, want_pic=False):
         if i >= 0:
             o["codec"], o["ch"], o["sr"], rate = "Opus", b[i + 9], 48000, 48000
             pre = struct.unpack_from("<H", b, i + 10)[0]
-    c = b.find(b"\x03vorbis")
-    c = c + 7 if c >= 0 else (b.find(b"OpusTags") + 8 if b.find(b"OpusTags") >= 0 else -1)
-    if c >= 0:
-        try:
-            vorbis(b, o, c, want_pic)
-        except Exception:
-            pass
+    try:  # el paquete de comentarios puede ocupar varias páginas: se reensambla
+        kind, pkts, _, _ = ogg_headers(f)
+        vorbis(pkts[1], o, 7 if kind == "vorbis" else 8, want_pic)
+    except Exception:
+        c = b.find(b"\x03vorbis")
+        c = c + 7 if c >= 0 else (b.find(b"OpusTags") + 8 if b.find(b"OpusTags") >= 0 else -1)
+        if c >= 0:
+            try:
+                vorbis(b, o, c, want_pic)
+            except Exception:
+                pass
     if rate:
         f.seek(max(0, size - 65536))
         tail = f.read()
@@ -1184,6 +1188,17 @@ def audio_digest(path, ext=None):
             for t, a, e in mp4_top(path):
                 if t == b"mdat":
                     _sha_range(f, a, e, h)  # incluye la cabecera de mdat: su tamaño tampoco debe cambiar
+        elif ext in (".ogg", ".oga", ".opus"):
+            _, _, at, serial = ogg_headers(f)
+            f.seek(at)
+            while True:  # el contenido de cada página de audio, sin número de página ni CRC
+                pg = ogg_page(f)
+                if pg is None:
+                    break
+                hd, lace, data = pg
+                if hd[14:18] != serial:
+                    raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+                h.update(hd[5:14] + lace + data)
         elif ext in (".wav", ".wave"):
             for cid, off, sz in riff_chunks(f, size):
                 if cid == b"data":
@@ -1679,8 +1694,163 @@ def mp4_set_tags(path, changes):
     safe_rewrite(path, build, check)
 
 
+def _ogg_table():
+    t = []
+    for i in range(256):
+        r = i << 24
+        for _ in range(8):
+            r = ((r << 1) ^ 0x04C11DB7) if r & 0x80000000 else r << 1
+        t.append(r & 0xFFFFFFFF)
+    return t
+
+
+OGG_T = _ogg_table()
+
+
+def ogg_crc_slow(data):
+    """CRC-32 de Ogg (polinomio 0x04C11DB7, sin reflejar, inicio 0), con el campo CRC en ceros."""
+    c = 0
+    for b in data:
+        c = ((c << 8) & 0xFFFFFFFF) ^ OGG_T[(c >> 24) ^ b]
+    return c
+
+
+BITREV = bytes(int(f"{i:08b}"[::-1], 2) for i in range(256))
+
+
+def ogg_crc(data):
+    """Lo mismo que ogg_crc_slow, ~50 veces más rápido: es el CRC-32 reflejado de zlib sobre los bytes con
+    los bits invertidos (con inicio 0 y sin la inversión final), y el resultado también invertido."""
+    r = ~zlib.crc32(bytes(data).translate(BITREV), 0xFFFFFFFF) & 0xFFFFFFFF
+    return int(f"{r:032b}"[::-1], 2)
+
+
+def ogg_page(f):
+    """Lee la página siguiente: (cabecera de 27 bytes, tabla de segmentos, datos) o None al final."""
+    h = f.read(27)
+    if not h:
+        return None
+    if len(h) < 27 or h[:4] != b"OggS":
+        raise Bad("El Ogg está dañado o incompleto.")
+    lace = f.read(h[26])
+    data = f.read(sum(lace))
+    if len(lace) < h[26] or len(data) < sum(lace):
+        raise Bad("El Ogg está incompleto.")
+    return h, lace, data
+
+
+def ogg_headers(f):
+    """Paquetes de cabecera de un Ogg Vorbis u Opus: (tipo, paquetes, posición del primer audio, serie)."""
+    f.seek(0)
+    pkts, cur, need, kind, serial = [], b"", None, None, None
+    while True:
+        pg = ogg_page(f)
+        if pg is None:
+            raise Bad("El Ogg no tiene cabeceras completas.")
+        h, lace, data = pg
+        sr = h[14:18]
+        if serial is None:
+            serial = sr
+        elif sr != serial:
+            raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+        p = 0
+        for n in lace:
+            cur += data[p:p + n]; p += n
+            if n < 255:
+                pkts.append(cur); cur = b""
+                if need is None:
+                    if pkts[0][:7] == b"\x01vorbis":
+                        kind, need = "vorbis", 3
+                    elif pkts[0][:8] == b"OpusHead":
+                        kind, need = "opus", 2
+                    else:
+                        raise Bad("Surco solo edita Ogg con Vorbis u Opus.")
+        if need and len(pkts) >= need:
+            if len(pkts) > need or cur:
+                raise Bad("Las cabeceras de este Ogg no terminan su página; Surco no lo edita.")
+            return kind, pkts, f.tell(), serial
+
+
+def ogg_comment_split(kind, pkt):
+    """(lista de comentarios, vendor, lo que sigue a la lista) del paquete de comentarios."""
+    p = 7 if kind == "vorbis" else 8
+    vl = struct.unpack_from("<I", pkt, p)[0]; vendor = pkt[p + 4:p + 4 + vl]; p += 4 + vl
+    n = struct.unpack_from("<I", pkt, p)[0]; p += 4
+    out = []
+    for _ in range(n):
+        ln = struct.unpack_from("<I", pkt, p)[0]; p += 4
+        out.append(pkt[p:p + ln]); p += ln
+    return out, vendor, pkt[p:]
+
+
+def ogg_pages_for(packets, serial, seq0, bos):
+    """Empaqueta paquetes de cabecera en páginas nuevas (granule 0 donde termina un paquete, -1 si no)."""
+    segs = []
+    for pk in packets:
+        segs.append([pk[i:i + 255] for i in range(0, len(pk) - len(pk) % 255, 255)] + [pk[len(pk) - len(pk) % 255:]])
+    pages, seq, cont = [], seq0, False
+    flat = [(seg, i == len(ss) - 1) for ss in segs for i, seg in enumerate(ss)]
+    while flat:
+        chunk, flat = flat[:255], flat[255:]
+        ends = any(last for _, last in chunk)
+        h = bytearray(b"OggS\0" + bytes([(1 if cont else 0) | (2 if bos and seq == seq0 else 0)]))
+        h += struct.pack("<q", 0 if ends else -1) + serial + struct.pack("<I", seq) + b"\0\0\0\0" + bytes([len(chunk)])
+        h += bytes(len(seg) for seg, _ in chunk)
+        pg = bytes(h) + b"".join(seg for seg, _ in chunk)
+        pg = pg[:22] + struct.pack("<I", ogg_crc(pg)) + pg[26:]
+        pages.append(pg)
+        cont = not chunk[-1][1]
+        seq += 1
+    return pages
+
+
+def ogg_set_tags(path, changes):
+    """Ogg Vorbis/Opus: reemplaza el paquete de comentarios, repagina las cabeceras y renumera las páginas
+    de audio (con su CRC). El contenido de las páginas de audio no cambia."""
+    with open(path, "rb") as f:
+        kind, pkts, audio_at, serial = ogg_headers(f)
+    comments, vendor, rest = ogg_comment_split(kind, pkts[1])
+    comments = vorbis_edit(comments, changes)
+    head = b"\x03vorbis" if kind == "vorbis" else b"OpusTags"
+    body = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments)) + b"".join(
+        struct.pack("<I", len(c)) + c for c in comments)
+    pkts = [pkts[0], head + body + (rest if kind == "opus" else b"\x01")] + pkts[2:]
+    new_head = ogg_pages_for(pkts[:1], serial, 0, True) + ogg_pages_for(pkts[1:], serial, 1, False)
+
+    def build(tmp):
+        with open(path, "rb") as src, open(tmp, "wb") as dst:
+            for pg in new_head:
+                dst.write(pg)
+            seq = len(new_head)
+            src.seek(audio_at)
+            while True:
+                pg = ogg_page(src)
+                if pg is None:
+                    break
+                h, lace, data = pg
+                if h[14:18] != serial:
+                    raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+                out = bytearray(h + lace + data)
+                out[18:22] = struct.pack("<I", seq)
+                out[22:26] = b"\0\0\0\0"
+                out[22:26] = struct.pack("<I", ogg_crc(out))
+                dst.write(out)
+                seq += 1
+            dst.flush()
+            os.fsync(dst.fileno())
+
+    ext = os.path.splitext(path)[1].lower()
+
+    def check(tmp):
+        if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=ext), changes):
+            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+
+    safe_rewrite(path, build, check)
+
+
 WRITERS = {".flac": flac_set_comments, ".mp3": mp3_set_tags, ".aac": mp3_set_tags, ".wav": wav_set_tags,
-           ".wave": wav_set_tags, ".m4a": mp4_set_tags, ".mp4": mp4_set_tags}
+           ".wave": wav_set_tags, ".m4a": mp4_set_tags, ".mp4": mp4_set_tags, ".ogg": ogg_set_tags,
+           ".oga": ogg_set_tags, ".opus": ogg_set_tags}
 
 
 def write_tags(path, changes):
