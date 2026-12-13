@@ -247,6 +247,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .m3u .btn{min-height:36px;padding:0 14px;font-size:14px}
 .addon{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:18px}
 .addon>p{color:var(--mute);font-size:14px;margin:10px 0 0}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px;cursor:pointer}.chk input{margin-top:3px;accent-color:var(--ink)}
+.lyact{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.lyact:empty{display:none}
+.lyact .pill{font-size:13px}
 .sw{display:flex;align-items:center;gap:12px;cursor:pointer;font:700 17px/1.2 Archivo,sans-serif}
 .sw input{position:absolute;opacity:0;width:1px;height:1px}
 .sw span{flex:none;width:46px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
@@ -412,6 +415,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
  <div class="lyh">
   <div class="nh"><div><p class="eyebrow" id="lyE">Letra</p><h2 id="lyT"></h2><p id="lySub"></p></div><button class="round" id="lyClose" aria-label="Cerrar la letra"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
   <p class="lysrc" id="lySrc"></p>
+  <div class="lyact" id="lyAct"></div>
  </div>
  <div class="lybody" id="lyBody" tabindex="-1"></div>
 </aside>
@@ -429,6 +433,13 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
     <form class="pathf" id="relAddF"><input class="search" name="a" style="width:100%" placeholder="Agregar un artista que no está en tu biblioteca" aria-label="Agregar un artista que no está en tu biblioteca"><button class="btn ghost">Agregar</button></form>
     <div class="btns"><button class="btn" id="relCheck">Revisar ahora</button><button class="btn ghost" id="relForget">Borrar datos del complemento</button></div>
     <p class="stats" id="relStat" role="status"></p>
+   </div>
+  </section>
+  <section class="addon">
+   <label class="sw"><input type="checkbox" id="lnOn"><span aria-hidden="true"></span>Letras de internet</label>
+   <p>Cuando una pista no trae letra, la busca en LRCLIB, un catálogo libre de letras, muchas sincronizadas. Solo envía el artista, el título, el disco y la duración de esa pista.</p>
+   <div id="lnBody" hidden>
+    <label class="chk"><input type="checkbox" id="lnEmbed"><span>Guardar en el archivo cada letra que encuentre. En FLAC va dentro de la etiqueta LYRICS; en otros formatos, como un archivo .lrc junto a la pista. Es lo único que Surco escribe en tu música, y nunca toca el audio.</span></label>
    </div>
   </section>
  </div>
@@ -592,7 +603,7 @@ document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='E
 
 /* ---------- letras ---------- */
 const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
-const LYSRC={lrc:'archivo .lrc junto a la pista',txt:'archivo .txt junto a la pista',sylt:'etiqueta SYLT',uslt:'etiqueta USLT',vorbis:'etiqueta LYRICS',mp4:'etiqueta ©lyr'};
+const LYSRC={lrclib:'LRCLIB',lrc:'archivo .lrc junto a la pista',txt:'archivo .txt junto a la pista',sylt:'etiqueta SYLT',uslt:'etiqueta USLT',vorbis:'etiqueta LYRICS',mp4:'etiqueta ©lyr'};
 let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyRaf=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
 function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
@@ -607,11 +618,18 @@ async function lyLoad(){if(lyr.hidden)return;
  if(!d){lyBody.innerHTML='<p class="lyl" role="status">Buscando la letra…</p>';
   try{d=await fetch('/api/lyrics/'+t.id).then(r=>{if(!r.ok)throw 0;return r.json()})}catch(e){d={synced:[],plain:'',source:null,note:'No pude leer la letra de esta pista.'}}
   if(!d.note)lyCache.set(t.id,d)}
- if(lyFor!==t.id)return;lyData=d;lyDraw()}
-function lyDraw(){const d=lyData;$('#lySrc').textContent=d.source&&(d.synced.length||d.plain)?'Fuente: '+(LYSRC[d.source]||d.source)+(d.synced.length?' · sincronizada':''):'';
+ if(lyFor!==t.id)return;lyData=d;lyDraw();
+ if(!d.plain&&!d.note&&!d.netTried&&lyNet.enabled){d.netTried=true;lyBody.innerHTML='<p class="lyl" role="status">Buscando la letra en LRCLIB…</p>';
+  const r=await api('/api/lyricsnet/find',{id:t.id});if(r.error){d.note=r.error}else if(r.plain){Object.assign(d,r)}else d.netNote=r.note;
+  if(lyFor!==t.id)return;lyData=d;lyDraw()}}
+function lyActs(){const d=lyData,el=$('#lyAct');if(!el)return;let h='';
+ if(lyNet.enabled&&cur&&d){if(d.source==='lrclib'&&!d.saved)h+='<button class="pill" data-lysave>Guardar en el archivo</button>';
+  if(cur.al.tracks.length>1)h+=`<button class="pill" data-lyall${lyNet.job?' disabled':''}>${lyNet.job?`Buscando ${num(lyNet.done)} de ${num(lyNet.total)}…`:'Buscar y guardar las que faltan en este disco'}</button>`}
+ el.innerHTML=h}
+function lyDraw(){const d=lyData;$('#lySrc').textContent=d.source&&(d.synced.length||d.plain)?'Fuente: '+(LYSRC[d.source]||d.source)+(d.synced.length?' · sincronizada':'')+(d.saved?' · guardada en el archivo':''):'';lyActs();
  if(d.synced.length){lyBody.innerHTML=`<ol class="lines">${d.synced.map((l,i)=>`<li><button class="ln${l.line?'':' gap'}" data-t="${l.t}"><span class="sr">${fmtT(l.t)}: </span>${l.line?esc(l.line):'♪'}</button></li>`).join('')}</ol>`;lyBody.scrollTop=0;lyKick();return}
  if(d.plain){lyBody.innerHTML=`<p class="plain">${esc(d.plain)}</p>`;lyBody.scrollTop=0;return}
- lyEmpty('Esta pista no tiene letra',d.note||'No trae letra en sus etiquetas. Puedes poner un archivo .lrc o .txt con el mismo nombre que la pista, en su carpeta.')}
+ lyEmpty('Esta pista no tiene letra',d.note||d.netNote||'No trae letra en sus etiquetas. Puedes poner un archivo .lrc o .txt con el mismo nombre que la pista, en su carpeta.')}
 function lyKick(){if(!lyRaf&&!lyr.hidden&&lyData&&lyData.synced.length)lyRaf=requestAnimationFrame(lyTick)}
 function lyTick(){lyRaf=0;if(lyr.hidden||!lyData||!lyData.synced.length||!cur||lyFor!==cur.t.id)return;
  const L=lyData.synced,now=au.currentTime+.12;let lo=0,hi=L.length-1,k=-1;while(lo<=hi){const m=lo+hi>>1;if(L[m].t<=now){k=m;lo=m+1}else hi=m-1}
@@ -814,6 +832,18 @@ $('#relForget').addEventListener('click',async()=>{if(!await ask({title:'¿Borra
  rel=await api('/api/releases/forget',{});$('#relOn').checked=false;$('#relBody').hidden=true;newsBadge();toast('Datos del complemento borrados.')});
 $('#news').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.matches('[data-relcfg]'))openAddons();
  else if(b.matches('[data-relcheck]')){const r=await api('/api/releases/check',{});if(r.error)toast(r.error);else{rel.checking=true;drawNews();setTimeout(relLoad,1500)}}});
+/* ---------- complemento: letras de internet (apagado por defecto) ---------- */
+let lyNet={enabled:false,embed:true,job:false},lyNetT;
+async function lnLoad(){try{lyNet=await fetch('/api/lyricsnet').then(r=>r.json())}catch(e){return}lyActs();clearTimeout(lyNetT);
+ if(lyNet.job)lyNetT=setTimeout(lnLoad,1500);else if(lnWas){lnWas=false;lyCache.clear();lyFor=null;lyLoad();toast(lyNet.error||`Listo: guardé ${num(lyNet.saved)} ${lyNet.saved===1?'letra':'letras'} de este disco.`)}}
+let lnWas=false;
+$('#lnOn').addEventListener('change',async e=>{lyNet=await api('/api/lyricsnet/config',{enabled:e.target.checked});$('#lnBody').hidden=!lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;
+ lyCache.clear();lyFor=null;lyLoad();toast(lyNet.enabled?'Letras de internet activadas.':'Letras de internet apagadas.')});
+$('#lnEmbed').addEventListener('change',async e=>{lyNet=await api('/api/lyricsnet/config',{embed:e.target.checked})});
+$('#openAddons').addEventListener('click',()=>{$('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled});
+$('#lyAct').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!cur)return;
+ if(b.matches('[data-lysave]')){b.disabled=true;const r=await api('/api/lyricsnet/save',{id:cur.t.id});if(r.error){toast(r.error);b.disabled=false;return}Object.assign(lyData,r);lyCache.set(cur.t.id,lyData);lyDraw();toast('Letra guardada en el archivo.')}
+ else if(b.matches('[data-lyall]')){const r=await api('/api/lyricsnet/batch',{ids:cur.al.tracks.map(t=>t.id)});if(r.error){toast(r.error);return}lyNet=r;lnWas=true;lyActs();setTimeout(lnLoad,1500)}});
 /* ---------- controles ---------- */
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===m));try{localStorage.setItem('surco.sort',m)}catch(e){}}
 function setView(v){if(!['shelf','pile','lists','news'].includes(v)||v==='news'&&!rel.enabled)v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
@@ -826,7 +856,7 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render();if(view==='lists'&&openList===null)drawLists()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 setSort(sortMode);setView(view);ghost();
-loadLibrary().then(()=>{loadLists();poll();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
+loadLibrary().then(()=>{loadLists();poll();lnLoad();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
 /* mantiene vivo el servidor mientras esta ventana esté abierta */
 if(window.EventSource){const es=new EventSource('/api/alive');let lostT;
  es.onopen=()=>clearTimeout(lostT);

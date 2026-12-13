@@ -38,8 +38,8 @@ Doble clic en `Surco.bat`. Necesita Python 3.9 o más reciente.
 ## Cómo funciona
 
 - **Indexa una sola vez.** La primera vez lee las etiquetas de toda tu biblioteca y las guarda en una base de datos local. Después solo revisa los archivos nuevos o modificados, así que abre en segundos aunque tengas cientos de GB.
-- **Solo lee.** Nunca modifica tus archivos de música.
-- **Sin internet.** Mientras no actives el complemento de lanzamientos, Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
+- **Solo lee.** Nunca modifica tus archivos de música, salvo que actives «Guardar en el archivo» en el complemento de letras (y aun así solo toca la etiqueta de la letra, nunca el audio).
+- **Sin internet.** Mientras no actives ningún complemento, Surco no se conecta a ningún servicio ni API: las letras, las portadas y hasta las tipografías salen de tu computadora. La ventana solo puede hablar con Surco (`127.0.0.1`), y Chromium se abre con su tráfico de fondo desactivado. Si tu carpeta de música es una unidad en la nube montada (OneDrive con rclone, por ejemplo), ese programa sí usará la red para leer los archivos.
 - **Calidad original.** Cada pista se reproduce desde el archivo tal cual, sin recomprimir. La barra inferior muestra la calidad real, por ejemplo "FLAC · 24 bit · 96 kHz".
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC necesitas `ffmpeg`: Surco convierte cada pista a FLAC la primera vez que la escuchas (también sin pérdida) y la guarda en caché.
 - **Ventana propia.** Si tienes Chromium, Chrome, Brave, Vivaldi o Edge, Surco abre en su propia ventana; si no, en tu navegador. Surco sigue abierto mientras haya alguna ventana suya y se cierra solo unos segundos después de cerrar la última. Si lo abriste desde una terminal, cerrar la terminal no lo cierra; con `--no-window` se detiene con Ctrl+C.
@@ -76,6 +76,14 @@ Si lo activas en **Complementos**, eliges qué artistas seguir (tu biblioteca or
 
 - Lo único que sale de tu computadora son los nombres de los artistas que elegiste. No se descarga música.
 - Apagarlo detiene las revisiones al momento. «Borrar datos del complemento» lo apaga y borra los artistas y lanzamientos guardados.
+
+## Complemento: letras de internet
+
+También viene **apagado**. Encendido, cuando una pista no trae letra, Surco la busca en [LRCLIB](https://lrclib.net), un catálogo libre de letras (muchas sincronizadas), enviando solo el artista, el título, el disco y la duración de esa pista.
+
+- **Guardar en el archivo:** en FLAC la letra se incrusta en la etiqueta `LYRICS` (si es sincronizada, en formato LRC, que Surco y otros reproductores sincronizan). Solo se reescriben los metadatos; el audio queda idéntico. En MP3, M4A, Ogg y Opus se guarda como `.lrc` o `.txt` junto a la pista.
+- Con la opción automática apagada, el panel de letra muestra «Guardar en el archivo» para hacerlo pista por pista.
+- «Buscar y guardar las que faltan en este disco» recorre el disco que suena.
 
 ## Opciones
 

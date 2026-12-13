@@ -597,12 +597,7 @@ def scan():
         STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
 
         def work(x):
-            p, mt, sz = x
-            o = read_tags(p, sz)
-            pic = o.get("pic") or {}
-            return (tid(p), p, mt, sz, o.get("title"), o.get("artist"), o.get("albumartist"), o.get("album"), o.get("genre"),
-                    o.get("year"), o.get("track"), o.get("disc"), o.get("duration"), o.get("codec"), o.get("sr"), o.get("bits"),
-                    o.get("ch"), pic.get("off"), pic.get("len"), pic.get("mime"))
+            return track_row(*x)
 
         batch = []
         with ThreadPoolExecutor(max_workers=8) as ex:
@@ -629,6 +624,21 @@ def scan():
     finally:
         STATE.update(scanning=False, phase="")
         SCAN_LOCK.release()
+
+
+def track_row(p, mt, sz):
+    o = read_tags(p, sz)
+    pic = o.get("pic") or {}
+    return (tid(p), p, mt, sz, o.get("title"), o.get("artist"), o.get("albumartist"), o.get("album"), o.get("genre"),
+            o.get("year"), o.get("track"), o.get("disc"), o.get("duration"), o.get("codec"), o.get("sr"), o.get("bits"),
+            o.get("ch"), pic.get("off"), pic.get("len"), pic.get("mime"))
+
+
+def reindex(p):
+    """Vuelve a leer una pista que Surco acaba de modificar (la portada incrustada cambia de posición)."""
+    st = os.stat(p)
+    flush([track_row(p, st.st_mtime, st.st_size)])
+    STATE["version"] += 1
 
 
 def flush(batch):
@@ -1076,8 +1086,9 @@ def rel_set(**kw):
     save_config(cfg)
 
 
-def fetch_json(url, mb=False):
-    if not rel_cfg()["enabled"]:  # nunca salir a internet con el complemento apagado
+def fetch_json(url, mb=False, need="releases"):
+    on = lyr_cfg()["enabled"] if need == "lyrics" else rel_cfg()["enabled"]
+    if not on:  # nunca salir a internet con el complemento apagado
         raise Bad("El complemento está apagado.")
     for intento in range(6):
         if mb:  # MusicBrainz pide como máximo una consulta por segundo
@@ -1260,6 +1271,216 @@ def rel_post(act, data):
     raise Bad("Acción desconocida.")
 
 
+# ---------------------------------------------------------------- complemento: letras de internet
+# Apagado por defecto. Encendido, busca en LRCLIB (lrclib.net, letras libres y sincronizadas) la letra que
+# a una pista le falta, y si se lo pides la incrusta: en FLAC dentro de la etiqueta LYRICS; en otros
+# formatos como un archivo .lrc o .txt junto a la pista (Surco ya lee ambos).
+LYR = {"job": False, "done": 0, "total": 0, "found": 0, "saved": 0, "error": "", "cache": {}}
+LYR_LOCK = threading.Lock()
+
+
+def lyr_cfg():
+    c = load_config().get("lyrics_net") or {}
+    return {"enabled": bool(c.get("enabled")), "embed": bool(c.get("embed", True))}
+
+
+def lyr_set(**kw):
+    cfg = load_config()
+    cfg["lyrics_net"] = {**lyr_cfg(), **kw}
+    save_config(cfg)
+
+
+def lrclib_find(t):
+    """Devuelve el texto LRC (o simple) de LRCLIB para la pista, o None si no hay."""
+    artist = t.get("artist") or t.get("albumartist") or ""
+    title = t.get("title") or ""
+    if not artist or not title:
+        return None
+    dur = float(t.get("duration") or 0)
+    q = {"artist_name": artist, "track_name": title, "album_name": t.get("album") or ""}
+    if dur:
+        q["duration"] = str(round(dur))
+    base = "https://lrclib.net/api/"
+    enc = lambda d: "&".join(f"{k}={quote(v)}" for k, v in d.items())
+    hit = None
+    try:
+        hit = fetch_json(base + "get?" + enc(q), need="lyrics")
+    except HTTPError as e:
+        if e.code != 404:
+            raise
+    if not hit or not (hit.get("syncedLyrics") or hit.get("plainLyrics")):
+        res = fetch_json(base + "search?" + enc({"track_name": title, "artist_name": artist}), need="lyrics") or []
+        res = [r for r in res if (r.get("syncedLyrics") or r.get("plainLyrics"))
+               and (not dur or not r.get("duration") or abs(float(r["duration"]) - dur) <= 4)]
+        res.sort(key=lambda r: (not r.get("syncedLyrics"), abs(float(r.get("duration") or dur) - dur)))
+        hit = res[0] if res else None
+    if not hit:
+        return None
+    if hit.get("instrumental") and not (hit.get("syncedLyrics") or hit.get("plainLyrics")):
+        return None
+    return (hit.get("syncedLyrics") or hit.get("plainLyrics") or "").strip() or None
+
+
+def flac_set_lyrics(path, text):
+    """Pone LYRICS=texto en la etiqueta Vorbis de un FLAC. Usa el relleno (padding) del archivo si alcanza,
+    así que solo reescribe los metadatos; si no, rehace el archivo en una copia y la cambia al final."""
+    with open(path, "rb") as f:
+        if f.read(4) != b"fLaC":
+            raise Bad("No es un FLAC válido.")
+        blocks, last = [], False
+        while not last:
+            h = f.read(4)
+            if len(h) < 4:
+                raise Bad("Metadatos de FLAC incompletos.")
+            last, typ, ln = bool(h[0] & 0x80), h[0] & 0x7F, int.from_bytes(h[1:4], "big")
+            blocks.append([typ, f.read(ln)])
+        meta_end = f.tell()
+    vendor, comments = b"Surco", []
+    for b in blocks:
+        if b[0] == 4:
+            d = b[1]
+            vl = struct.unpack_from("<I", d, 0)[0]; vendor = d[4:4 + vl]; p = 4 + vl
+            n = struct.unpack_from("<I", d, p)[0]; p += 4
+            for _ in range(n):
+                ln = struct.unpack_from("<I", d, p)[0]; p += 4
+                c = d[p:p + ln]; p += ln
+                if c.split(b"=", 1)[0].upper() not in (b"LYRICS", b"UNSYNCEDLYRICS", b"UNSYNCED LYRICS"):
+                    comments.append(c)
+    if text is not None:  # None: solo quitar la letra
+        comments.append(b"LYRICS=" + text.encode("utf-8"))
+    vc = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments)) + b"".join(
+        struct.pack("<I", len(c)) + c for c in comments)
+    if len(vc) >= 1 << 24:
+        raise Bad("La letra es demasiado larga.")
+    keep = [b for b in blocks if b[0] not in (1, 4)]  # sin relleno ni comentarios viejos
+    keep.insert(1 if keep and keep[0][0] == 0 else 0, [4, vc])
+    used = 4 + sum(4 + len(b[1]) for b in keep)
+    room = meta_end - used  # espacio que quedaría para relleno si reescribimos en su lugar
+
+    def header(bs, pad):
+        out = [b"fLaC"]
+        allb = bs + ([[1, b"\0" * pad]] if pad is not None else [])
+        for i, (typ, d) in enumerate(allb):
+            out.append(bytes([typ | (0x80 if i == len(allb) - 1 else 0)]) + len(d).to_bytes(3, "big") + d)
+        return b"".join(out)
+
+    if room == 0 or room >= 4:  # cabe: solo se reescriben los metadatos, el audio no se toca
+        hdr = header(keep, room - 4 if room >= 4 else None)
+        assert len(hdr) == meta_end
+        with open(path, "r+b") as f:
+            f.write(hdr)
+            f.flush()
+            os.fsync(f.fileno())
+        return
+    hdr = header(keep, 8192)
+    tmp = path + ".surco-tmp"
+    size = os.path.getsize(path)
+    try:
+        with open(path, "rb") as src, open(tmp, "wb") as dst:
+            dst.write(hdr)
+            src.seek(meta_end)
+            shutil.copyfileobj(src, dst, 1 << 20)
+            dst.flush()
+            os.fsync(dst.fileno())
+        if os.path.getsize(tmp) - len(hdr) != size - meta_end:
+            raise Bad("La copia no quedó completa; no toqué el archivo.")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def lyr_save(t, text):
+    """Guarda la letra: incrustada en FLAC, o como .lrc/.txt al lado en los demás formatos."""
+    path = t["path"]
+    synced = bool(re.search(r"^\[\d+:\d", text, re.M))
+    if path.lower().endswith(".flac"):
+        flac_set_lyrics(path, text)
+        reindex(path)
+        return "flac"
+    side = os.path.splitext(path)[0] + (".lrc" if synced else ".txt")
+    if os.path.exists(side):
+        raise Bad("Ya hay un archivo de letra junto a la pista.")
+    with open(side, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return "lrc" if synced else "txt"
+
+
+def lyr_one(t, save):
+    cur = find_lyrics(t)
+    if cur.get("plain"):
+        return {**cur, "had": True}
+    text = LYR["cache"].get(t["id"]) or lrclib_find(t)
+    if not text:
+        return {"synced": [], "plain": "", "source": None, "note": "Tampoco la encontré en LRCLIB."}
+    LYR["cache"][t["id"]] = text
+    r = lyrics_pack(text, "lrclib") or {"synced": [], "plain": "", "source": None}
+    if save:
+        r["saved"] = lyr_save(t, text)
+    return r
+
+
+def lyr_batch(ids):
+    tracks = build_library()["tracks"]
+    LYR.update(job=True, done=0, total=len(ids), found=0, saved=0, error="")
+    fails = 0
+    try:
+        for i in ids:
+            if not lyr_cfg()["enabled"]:
+                break
+            t = tracks.get(i)
+            if t:
+                try:
+                    r = lyr_one(t, save=True)
+                    if r.get("saved"):
+                        LYR["found"] += 1; LYR["saved"] += 1
+                except Bad as e:
+                    LYR["error"] = str(e)
+                except Exception:
+                    fails += 1
+            LYR["done"] += 1
+        if fails:
+            LYR["error"] = f"{fails} búsquedas fallaron (¿sin conexión?)."
+    finally:
+        LYR["job"] = False
+
+
+def lyr_post(act, data):
+    if act == "config":
+        kw = {k: bool(data[k]) for k in ("enabled", "embed") if k in data}
+        lyr_set(**kw)
+        if not lyr_cfg()["enabled"]:
+            LYR["cache"].clear()
+        return lyr_state()
+    if not lyr_cfg()["enabled"]:
+        raise Bad("Activa el complemento de letras primero.")
+    tracks = build_library()["tracks"]
+    if act in ("find", "save"):
+        t = tracks.get(str(data.get("id", "")))
+        if not t:
+            raise Bad("No encontré esa pista.")
+        try:
+            r = lyr_one(t, save=act == "save" or lyr_cfg()["embed"])
+        except Bad:
+            raise
+        except Exception:
+            raise Bad("No pude consultar LRCLIB (¿sin conexión?).")
+        return r
+    if act == "batch":
+        with LYR_LOCK:
+            if LYR["job"]:
+                raise Bad("Ya estoy buscando letras.")
+            ids = [str(i) for i in data.get("ids", []) if str(i) in tracks][:2000]
+            LYR["job"] = True
+        threading.Thread(target=lyr_batch, args=(ids,), daemon=True).start()
+        return lyr_state()
+    raise Bad("Acción desconocida.")
+
+
+def lyr_state():
+    return {**lyr_cfg(), **{k: LYR[k] for k in ("job", "done", "total", "found", "saved", "error")}}
+
+
 # ---------------------------------------------------------------- utilidades del sistema
 def has_ffmpeg():
     return shutil.which("ffmpeg") is not None
@@ -1380,6 +1601,8 @@ class H(BaseHTTPRequestHandler):
                 return self.wfile.write(lib["json"])
             if path == "/api/playlists":
                 return self.send_json(pl_all())
+            if path == "/api/lyricsnet":
+                return self.send_json(lyr_state())
             if path.startswith("/api/lyrics/"):
                 t = build_library()["tracks"].get(path[12:])
                 return self.send_json(find_lyrics(t)) if t else self.send_json({"error": "No encontré esa pista."}, 404)
@@ -1413,6 +1636,11 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/rescan":
             threading.Thread(target=lambda: (scan(), m3u_sync()), daemon=True).start()
             return self.send_json({"ok": True})
+        if path.startswith("/api/lyricsnet/"):
+            try:
+                return self.send_json(lyr_post(path[15:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/releases/"):
             try:
                 return self.send_json(rel_post(path[14:], data if isinstance(data, dict) else {}))
