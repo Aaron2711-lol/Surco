@@ -356,6 +356,7 @@ Cierra Surco y borra su carpeta de datos (ver [Dónde guarda sus datos](#dónde-
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC, Surco usa `ffmpeg` y convierte cada canción a FLAC (también sin pérdida) la primera vez que la escuchas; la guarda para la próxima.
 - **Ventana propia.** Surco sigue abierto mientras haya alguna ventana suya, y se cierra solo unos segundos después de cerrar la última.
 - **Letras dentro del archivo:** ID3 `SYLT` (sincronizada) y `USLT` en MP3; `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus; `©lyr` en M4A. Una letra incrustada en formato LRC también se sincroniza.
+- **Mover la música no rompe nada.** Cada canción y cada disco tienen un identificador que sale de sus etiquetas (artista del disco, disco, número y título), no de dónde está el archivo. Puedes mover o renombrar archivos y carpetas, o mudar la biblioteca entera a otro disco o a un servidor, y solo cambias la carpeta en **Carpetas**. Si cambias las etiquetas de una canción, su identificador también cambia; tus listas y conteos no se pierden, porque se guardan aparte.
 - **Listas:** se guardan por artista, disco y título, no por ruta. Al importar un `.m3u8`, Surco busca cada canción primero por su ruta y luego por artista y título, y al final te dice cuáles no encontró. Si en la carpeta de copias ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
 
 </details>
@@ -401,6 +402,8 @@ Tu base de datos con listas y ajustes, la caché de ALAC, las listas exportadas 
 - **Linux:** `~/.local/share/surco/`
 
 Borrar esa carpeta reinicia Surco por completo. Tu música no se toca.
+
+Cuando una versión nueva de Surco cambia la forma de la base de datos, primero guarda una copia de la anterior en esa misma carpeta, como `library-respaldo-v0.db`. Si algo saliera mal, cierra Surco, borra `library.db` (y `library.db-wal` y `library.db-shm`, si están) y renombra esa copia a `library.db`. Cuando todo funcione bien, puedes borrarla.
 
 <details>
 <summary><b>Para quien publica versiones nuevas</b></summary>
