@@ -590,72 +590,15 @@ def tid(path):
 
 
 def scan():
+    """Pide a cada fuente que actualice su catálogo. Solo un escaneo a la vez."""
     if not SCAN_LOCK.acquire(blocking=False):
         return
     try:
-        dirs = [d for d in load_config().get("dirs", []) if os.path.isdir(d)]
         STATE.update(scanning=True, phase="Buscando archivos", done=0, total=0, found=0, error="")
-        files, images = [], {}
-        for root in dirs:
-            stack = [root]
-            while stack:
-                d = stack.pop()
-                try:
-                    it = list(os.scandir(d))
-                except OSError:
-                    continue
-                for e in it:
-                    try:
-                        if e.is_dir(follow_symlinks=False):
-                            if not e.name.startswith("."):
-                                stack.append(e.path)
-                            continue
-                        ext = os.path.splitext(e.name)[1].lower()
-                        if ext == ".surco-tmp":  # copia de una escritura que no terminó: el original quedó intacto
-                            try:
-                                os.remove(e.path)
-                            except OSError:
-                                pass
-                            continue
-                        if ext in AUDIO_EXT:
-                            st = e.stat()
-                            files.append((e.path, st.st_mtime, st.st_size))
-                            if len(files) % 500 == 0:
-                                STATE["found"] = len(files)
-                        elif ext in IMG_EXT:
-                            images.setdefault(d, []).append(e.name)
-                    except OSError:
-                        pass
-        STATE["found"] = len(files)
-        with DBLOCK:
-            known = {r["path"]: (r["mtime"], r["size"]) for r in CON.execute("SELECT path,mtime,size FROM tracks")}
-        present = {p for p, _, _ in files}
-        todo = [x for x in files if known.get(x[0]) != (x[1], x[2])]
-        gone = [p for p in known if p not in present]
-        STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
-
-        def work(x):
-            return track_row(*x)
-
-        batch = []
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            for row in ex.map(work, todo, chunksize=16):
-                batch.append(row)
-                STATE["done"] += 1
-                if len(batch) >= 300:
-                    flush(batch); batch = []
-        flush(batch)
-        with DBLOCK:
-            if gone:
-                CON.executemany("DELETE FROM tracks WHERE path=?", [(p,) for p in gone])
-            CON.execute("DELETE FROM images")
-            rows = []
-            for d, names in images.items():
-                names.sort(key=lambda n: next((i for i, r in enumerate(IMG_RANK) if re.match(r, n, re.I)), 9))
-                rows.append((d, os.path.join(d, names[0])))
-            CON.executemany("INSERT INTO images VALUES(?,?)", rows)
-            CON.commit()
-        if todo or gone or STATE["version"] == 0:
+        changed = False
+        for src in sources():
+            changed = src.scan() or changed
+        if changed or STATE["version"] == 0:
             STATE["version"] += 1
     except Exception as e:
         STATE["error"] = str(e)
@@ -679,16 +622,17 @@ def reindex(p):
     STATE["version"] += 1
 
 
-def flush(batch):
+def flush(batch, con=None):
     if not batch:
         return
+    con = con or CON
     with DBLOCK:
-        CON.executemany("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", batch)
-        CON.commit()
+        con.executemany("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", batch)
+        con.commit()
 
 
 # ---------------------------------------------------------------- biblioteca
-LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}, "bypk": {}}
+LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}, "bypk": {}, "sources": {}}
 LIBLOCK = threading.Lock()
 
 
@@ -752,8 +696,178 @@ def rel_path(path, roots):
     return unicodedata.normalize("NFC", path.replace("\\", "/"))
 
 
-def assemble(con=None, dirs=None):
-    """Arma los discos a partir del catálogo. Devuelve (discos, portadas, pistas, {aid de antes: aid nuevo}).
+# ---------------------------------------------------------------- fuentes de biblioteca
+# Plan servidor-y-clientes, §4.2 (fase C0). La biblioteca sale de una o más «fuentes». Hoy solo existen las carpetas
+# de la computadora (LocalSource). Un cliente de Subsonic o Jellyfin será otra subclase de Source, con su propio
+# catálogo en SQLite; el armado de discos e identificadores (assemble) y la página no necesitan saber de dónde vino
+# cada pista.
+class Source:
+    sid = "?"  # nombre corto y estable de la fuente; va en el campo «src» de cada pista
+
+    def scan(self):
+        """Pone al día el catálogo de la fuente. Devuelve True si cambió algo."""
+        raise NotImplementedError
+
+    def tracks(self):
+        """Pistas del catálogo, como dicts con los campos de la tabla «tracks» (las etiquetas) y además:
+          · album (ya deducido si faltaba la etiqueta), group (pistas con el mismo group forman un disco),
+          · raw: las etiquetas tal como vienen, antes de deducir nada (si falta, se copian de los campos);
+          · rel y where: desempates estables para los identificadores (§3.3), del más al menos estable;
+          · group_rel y group_where: lo mismo para el disco.
+        Pueden traer más campos propios de la fuente."""
+        raise NotImplementedError
+
+    def cover(self, T):
+        """Portada del disco con las pistas T: una tupla que entiende H.cover, o None."""
+        return None
+
+    def audio(self, t):
+        """(ruta, tipo MIME) del audio a reproducir, o None si ya no está disponible."""
+        return None
+
+
+class LocalSource(Source):
+    """Carpetas de la computadora (o montadas en ella). Catálogo: las tablas «tracks» e «images»."""
+    sid = "local"
+
+    def __init__(self, dirs, con=None):
+        self.dirs = list(dirs)
+        self.con = con or CON
+        self.imgs = {}
+
+    def scan(self):
+        con = self.con
+        dirs = [d for d in self.dirs if os.path.isdir(d)]
+        files, images = [], {}
+        for root in dirs:
+            stack = [root]
+            while stack:
+                d = stack.pop()
+                try:
+                    it = list(os.scandir(d))
+                except OSError:
+                    continue
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if not e.name.startswith("."):
+                                stack.append(e.path)
+                            continue
+                        ext = os.path.splitext(e.name)[1].lower()
+                        if ext == ".surco-tmp":  # copia de una escritura que no terminó: el original quedó intacto
+                            try:
+                                os.remove(e.path)
+                            except OSError:
+                                pass
+                            continue
+                        if ext in AUDIO_EXT:
+                            st = e.stat()
+                            files.append((e.path, st.st_mtime, st.st_size))
+                            if len(files) % 500 == 0:
+                                STATE["found"] = len(files)
+                        elif ext in IMG_EXT:
+                            images.setdefault(d, []).append(e.name)
+                    except OSError:
+                        pass
+        STATE["found"] = len(files)
+        with DBLOCK:
+            known = {r["path"]: (r["mtime"], r["size"]) for r in con.execute("SELECT path,mtime,size FROM tracks")}
+        present = {p for p, _, _ in files}
+        todo = [x for x in files if known.get(x[0]) != (x[1], x[2])]
+        gone = [p for p in known if p not in present]
+        STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
+
+        def work(x):
+            return track_row(*x)
+
+        batch = []
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for row in ex.map(work, todo, chunksize=16):
+                batch.append(row)
+                STATE["done"] += 1
+                if len(batch) >= 300:
+                    flush(batch, con); batch = []
+        flush(batch, con)
+        with DBLOCK:
+            if gone:
+                con.executemany("DELETE FROM tracks WHERE path=?", [(p,) for p in gone])
+            con.execute("DELETE FROM images")
+            rows = []
+            for d, names in images.items():
+                names.sort(key=lambda n: next((i for i, r in enumerate(IMG_RANK) if re.match(r, n, re.I)), 9))
+                rows.append((d, os.path.join(d, names[0])))
+            con.executemany("INSERT INTO images VALUES(?,?)", rows)
+            con.commit()
+        return bool(todo or gone)
+
+    def tracks(self):
+        with DBLOCK:
+            rows = [dict(r) for r in self.con.execute("SELECT * FROM tracks")]
+            self.imgs = {r["dir"]: r["path"] for r in self.con.execute("SELECT * FROM images")}
+        for t in rows:
+            t["raw"] = {k: t[k] for k in TAG_FIELDS}  # lo que dicen las etiquetas, antes de deducir nada
+            parent = os.path.dirname(t["path"])
+            t["realdir"] = parent
+            ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+            m = re.match(r"^(?:cd|disc|disk|disco)\s*0*(\d+)$", ad, re.I)
+            if m:
+                t["disc"] = t["disc"] or int(m.group(1))
+                parent = os.path.dirname(parent)
+                ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+            base = os.path.splitext(os.path.basename(t["path"]))[0]
+            num = re.match(r"^(\d{1,3})[\s.\-_]+", base)
+            if not t["track"] and num:
+                t["track"] = int(num.group(1))
+            if not t["title"]:
+                ti = base[num.end():] if num else base
+                if " - " in ti and not t["artist"]:
+                    ti = ti.split(" - ")[-1]
+                t["title"] = ti.strip() or base
+            album = t["album"]
+            if not album:
+                mm = re.match(r"^(.+?)\s+-\s+(.+?)(?:\s*[\(\[](\d{4})[\)\]])?$", ad)
+                if mm:
+                    album, t["artistguess"] = mm.group(2), mm.group(1)
+                    t["year"] = t["year"] or mm.group(3)
+                else:
+                    album = re.sub(r"\s*[\(\[]\d{4}[\)\]]$", "", ad) or "Sin título"
+            if not t["artist"] and not t.get("artistguess"):
+                t["artistguess"] = up
+            t["album"] = album
+            t["albumdir"] = parent
+            t["group"] = (parent + "|" + album).lower()  # así agrupaba Surco 1.1.1; de aquí sale el aid de antes
+            t["rel"], t["where"] = rel_path(t["path"], self.dirs), t["path"]
+            t["group_rel"], t["group_where"] = rel_path(parent, self.dirs), parent
+        return rows
+
+    def cover(self, T):
+        pic = next((t for t in T if t["pic_len"] and t["pic_off"] is not None), None)
+        if pic:
+            return ("embedded", pic["path"], pic["pic_off"], pic["pic_len"], pic["pic_mime"])
+        for d in list(dict.fromkeys(t["realdir"] for t in T)) + [T[0]["albumdir"], os.path.dirname(T[0]["albumdir"])]:
+            if d in self.imgs:
+                return ("file", self.imgs[d])
+        return None
+
+    def audio(self, t):
+        if not os.path.isfile(t["path"]):
+            return None
+        path, ctype = t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream")
+        if t["codec"] == "ALAC" and has_ffmpeg():
+            conv = alac_to_flac(t)
+            if conv:
+                path, ctype = str(conv), "audio/flac"
+        return path, ctype
+
+
+def sources(con=None, dirs=None):
+    """Las fuentes de la biblioteca según la configuración. Hoy: solo las carpetas."""
+    return [LocalSource(load_config().get("dirs", []) if dirs is None else dirs, con)]
+
+
+def assemble(con=None, srcs=None):
+    """Arma los discos con las pistas de todas las fuentes.
+    Devuelve (discos, portadas, pistas, {aid de antes: aid nuevo}, {sid: fuente}).
 
     Identificadores estables (plan servidor-y-clientes, §3.3): no dependen de la ruta del archivo, así que mover o
     renombrar archivos y carpetas no los cambia.
@@ -761,70 +875,38 @@ def assemble(con=None, dirs=None):
       · disco = hash de «artista del disco|disco».
     Si dos chocan, desempata la ruta dentro de la carpeta de la biblioteca y, si aún chocan, la ruta completa."""
     con = con or CON
-    dirs = load_config().get("dirs", []) if dirs is None else dirs
+    srcs = sources(con) if srcs is None else srcs
     with DBLOCK:
-        rows = [dict(r) for r in con.execute("SELECT * FROM tracks")]
-        imgs = {r["dir"]: r["path"] for r in con.execute("SELECT * FROM images")}
         plays = {r["key"]: r["n"] for r in con.execute("SELECT key,n FROM plays")}
         colors = {r["album"]: r["color"] for r in con.execute("SELECT * FROM colors")}
     groups = {}
-    for t in rows:
-        t["raw"] = {k: t[k] for k in TAG_FIELDS}  # lo que dicen las etiquetas, antes de deducir nada
-        parent = os.path.dirname(t["path"])
-        t["realdir"] = parent
-        ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
-        m = re.match(r"^(?:cd|disc|disk|disco)\s*0*(\d+)$", ad, re.I)
-        if m:
-            t["disc"] = t["disc"] or int(m.group(1))
-            parent = os.path.dirname(parent)
-            ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
-        base = os.path.splitext(os.path.basename(t["path"]))[0]
-        num = re.match(r"^(\d{1,3})[\s.\-_]+", base)
-        if not t["track"] and num:
-            t["track"] = int(num.group(1))
-        if not t["title"]:
-            ti = base[num.end():] if num else base
-            if " - " in ti and not t["artist"]:
-                ti = ti.split(" - ")[-1]
-            t["title"] = ti.strip() or base
-        album = t["album"]
-        if not album:
-            mm = re.match(r"^(.+?)\s+-\s+(.+?)(?:\s*[\(\[](\d{4})[\)\]])?$", ad)
-            if mm:
-                album, t["artistguess"] = mm.group(2), mm.group(1)
-                t["year"] = t["year"] or mm.group(3)
-            else:
-                album = re.sub(r"\s*[\(\[]\d{4}[\)\]]$", "", ad) or "Sin título"
-        if not t["artist"] and not t.get("artistguess"):
-            t["artistguess"] = up
-        t["albumdir"] = parent
-        t["rel"] = rel_path(t["path"], dirs)
-        groups.setdefault((parent + "|" + album).lower(), (album, []))[1].append(t)
+    for src in srcs:
+        for t in src.tracks():
+            t["src"] = src.sid
+            t.setdefault("raw", {k: t.get(k) for k in TAG_FIELDS})
+            groups.setdefault((src.sid, t["group"]), (src, t["album"], []))[2].append(t)
     discs = []
-    for key, (title, T) in groups.items():
+    for (sid, key), (src, title, T) in groups.items():
         T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
         aa = most(t["albumartist"] for t in T)
         arts = {t["artist"] for t in T if t["artist"]}
         artist = aa or ("Varios artistas" if len(arts) > 2 and len(T) > 3 else
                         most(t["artist"] for t in T) or most(t.get("artistguess") for t in T) or "Artista desconocido")
-        discs.append((key, title, artist, T))
-    aids = unique_ids([(id_key(artist, title), (rel_path(T[0]["albumdir"], dirs), T[0]["albumdir"]))
-                       for _, title, artist, T in discs], 12)
-    every = [(t, artist, title) for _, title, artist, T in discs for t in T]
-    tids = unique_ids([(id_key(artist, title, t["disc"] or 1, t["track"] or 0, t["title"]), (t["rel"], t["path"]))
+        discs.append((src, key, title, artist, T))
+    aids = unique_ids([(id_key(artist, title), (T[0]["group_rel"], T[0]["group_where"]))
+                       for _, _, title, artist, T in discs], 12)
+    every = [(t, artist, title) for _, _, title, artist, T in discs for t in T]
+    tids = unique_ids([(id_key(artist, title, t["disc"] or 1, t["track"] or 0, t["title"]), (t["rel"], t["where"]))
                        for t, artist, title in every], 16)
     for (t, _, _), i in zip(every, tids):
         t["id"] = i
     albums, covers, tracks, legacy = [], {}, {}, {}
-    for (key, title, artist, T), aid in zip(discs, aids):
-        legacy[hid(key, 12)] = aid  # el identificador de Surco 1.1.1 y anteriores, para migrar colores y omisiones
-        pic = next((t for t in T if t["pic_len"] and t["pic_off"] is not None), None)
-        if pic:
-            covers[aid] = ("embedded", pic["path"], pic["pic_off"], pic["pic_len"], pic["pic_mime"])
-        else:
-            for d in list(dict.fromkeys(t["realdir"] for t in T)) + [T[0]["albumdir"], os.path.dirname(T[0]["albumdir"])]:
-                if d in imgs:
-                    covers[aid] = ("file", imgs[d]); break
+    for (src, key, title, artist, T), aid in zip(discs, aids):
+        if src.sid == "local":
+            legacy[hid(key, 12)] = aid  # el identificador de Surco 1.1.1 y anteriores, para migrar colores y omisiones
+        c = src.cover(T)
+        if c:
+            covers[aid] = c
         out = []
         for t in T:
             pk = (artist + "|" + title + "|" + t["title"]).lower()
@@ -833,24 +915,27 @@ def assemble(con=None, dirs=None):
             kbps = 0
             if t["duration"] and t["codec"] not in LOSSLESS:
                 kbps = round((t["size"] - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
-            out.append({"id": t["id"], "title": t["title"], "artist": t["artist"] or "", "track": t["track"] or 0,
-                        "disc": t["disc"] or 0, "duration": round(t["duration"] or 0, 2), "codec": t["codec"] or "",
-                        "sr": t["sr"] or 0, "bits": t["bits"] or 0, "kbps": kbps, "pk": pk, "plays": plays.get(pk, 0)})
+            o = {"id": t["id"], "title": t["title"], "artist": t["artist"] or "", "track": t["track"] or 0,
+                 "disc": t["disc"] or 0, "duration": round(t["duration"] or 0, 2), "codec": t["codec"] or "",
+                 "sr": t["sr"] or 0, "bits": t["bits"] or 0, "kbps": kbps, "pk": pk, "plays": plays.get(pk, 0)}
+            if t["src"] != "local":  # las pistas locales no lo llevan: así el JSON de siempre no cambia
+                o["src"] = t["src"]
+            out.append(o)
         albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
                        "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
-    return albums, covers, tracks, legacy
+    return albums, covers, tracks, legacy, {src.sid: src for src in srcs}
 
 
 def build_library():
     with LIBLOCK:
         if LIB["version"] == STATE["version"] and LIB["json"]:
             return LIB
-        albums, covers, tracks, _ = assemble()
+        albums, covers, tracks, _, srcs = assemble()
         payload = {"version": STATE["version"], "albums": albums}
         bypk = {}
         for t in tracks.values():
             bypk.setdefault(t["pk"], t["id"])
-        LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk,
+        LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk, sources=srcs,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
 
@@ -892,7 +977,7 @@ def migrate(con=None, path=None, dirs=None):
             # identificador de disco de antes (salía de la carpeta). Se pasan al identificador estable.
             rf, con.row_factory = con.row_factory, sqlite3.Row
             try:
-                legacy = assemble(con, dirs)[3]
+                legacy = assemble(con, sources(con, dirs))[3]
             finally:
                 con.row_factory = rf
             for table, col in (("colors", "album"), ("meta_ignore", "album_key")):
@@ -3356,13 +3441,11 @@ class H(BaseHTTPRequestHandler):
     def audio(self, track_id):
         lib = build_library()
         t = lib["tracks"].get(track_id)
-        if not t or not os.path.isfile(t["path"]):
+        src = t and lib["sources"].get(t["src"])
+        got = src.audio(t) if src else None
+        if not got:
             return self.send_error(404)
-        path, ctype = t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream")
-        if t["codec"] == "ALAC" and has_ffmpeg():
-            conv = alac_to_flac(t)
-            if conv:
-                path, ctype = str(conv), "audio/flac"
+        path, ctype = got
         size = os.path.getsize(path)
         start, end = 0, size - 1
         rng = self.headers.get("Range")

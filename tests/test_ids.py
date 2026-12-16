@@ -126,7 +126,7 @@ class Migration(unittest.TestCase):
         after = self.dump(c)
         for t in ("tracks", "plays", "playlists", "playlist_items"):
             self.assertEqual(after[t], before[t], t)
-        albums = {a["title"]: a for a in surco.assemble(c, [self.root])[0]}
+        albums = {a["title"]: a for a in surco.assemble(c, surco.sources(c, [self.root]))[0]}
         a_new, b_new = albums["Disco A"]["id"], albums["Disco B"]["id"]
         self.assertNotEqual(a_new, self.a_old)
         self.assertEqual(dict(after["colors"]), {a_new: "#112233", "ffffffffffff": "#445566"})
