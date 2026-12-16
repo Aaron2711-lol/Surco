@@ -564,7 +564,9 @@ def db():
 
 
 CON = db()
-CON.executescript(SCHEMA)
+# La versión del esquema vive en «PRAGMA user_version». 0 = antes de los identificadores estables (Surco 1.1.1 y
+# anteriores); 1 = identificadores estables. La migración corre al importar este módulo, más abajo (migrate()).
+DB_VERSION = 1
 
 
 def load_config():
@@ -698,75 +700,152 @@ def most(vals):
     return max(c, key=c.get) if c else ""
 
 
+def hid(text, n):
+    return hashlib.sha1(text.encode("utf-8", "surrogatepass")).hexdigest()[:n]
+
+
+def unique_ids(entries, n):
+    """entries: [(clave, (desempate, …))] → identificadores en el mismo orden, sin repetirse.
+
+    El identificador sale de la clave. Si varias entradas tienen la misma clave, la primera (por sus desempates)
+    se queda con el limpio y las demás agregan sus desempates, uno a uno, hasta no chocar."""
+    by = {}
+    for i, (key, _) in enumerate(entries):
+        by.setdefault(key, []).append(i)
+    out, used, rest = [None] * len(entries), set(), []
+    for key in sorted(by):
+        idx = sorted(by[key], key=lambda i: entries[i][1])
+        cand = hid(key, n)
+        if cand in used:  # dos claves distintas con el mismo hash: casi imposible, pero no debe romper nada
+            rest.append(idx[0])
+        else:
+            out[idx[0]] = cand
+            used.add(cand)
+        rest += idx[1:]
+    for i in rest:
+        key, tbs = entries[i]
+        cand, k = None, key
+        for tb in tbs:
+            k += "|" + tb
+            cand = hid(k, n)
+            if cand not in used:
+                break
+        c = 2
+        while cand is None or cand in used:
+            cand = hid(f"{k}|{c}", n); c += 1
+        out[i] = cand
+        used.add(cand)
+    return out
+
+
+def id_key(*parts):
+    """Clave para un identificador estable: sin mayúsculas, espacios dobles ni «[Explicit]»."""
+    return "|".join(nkey(p) for p in parts)
+
+
+def rel_path(path, roots):
+    """Ruta dentro de la carpeta de la biblioteca que la contiene (con «/»): no cambia al mudar la carpeta entera."""
+    for r in sorted(roots, key=len, reverse=True):
+        r = r.rstrip("/\\")
+        if path.startswith(r + os.sep) or (os.altsep and path.startswith(r + os.altsep)):
+            return unicodedata.normalize("NFC", path[len(r) + 1:].replace("\\", "/"))
+    return unicodedata.normalize("NFC", path.replace("\\", "/"))
+
+
+def assemble(con=None, dirs=None):
+    """Arma los discos a partir del catálogo. Devuelve (discos, portadas, pistas, {aid de antes: aid nuevo}).
+
+    Identificadores estables (plan servidor-y-clientes, §3.3): no dependen de la ruta del archivo, así que mover o
+    renombrar archivos y carpetas no los cambia.
+      · pista = hash de «artista del disco|disco|número de disco|número|título»;
+      · disco = hash de «artista del disco|disco».
+    Si dos chocan, desempata la ruta dentro de la carpeta de la biblioteca y, si aún chocan, la ruta completa."""
+    con = con or CON
+    dirs = load_config().get("dirs", []) if dirs is None else dirs
+    with DBLOCK:
+        rows = [dict(r) for r in con.execute("SELECT * FROM tracks")]
+        imgs = {r["dir"]: r["path"] for r in con.execute("SELECT * FROM images")}
+        plays = {r["key"]: r["n"] for r in con.execute("SELECT key,n FROM plays")}
+        colors = {r["album"]: r["color"] for r in con.execute("SELECT * FROM colors")}
+    groups = {}
+    for t in rows:
+        t["raw"] = {k: t[k] for k in TAG_FIELDS}  # lo que dicen las etiquetas, antes de deducir nada
+        parent = os.path.dirname(t["path"])
+        t["realdir"] = parent
+        ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+        m = re.match(r"^(?:cd|disc|disk|disco)\s*0*(\d+)$", ad, re.I)
+        if m:
+            t["disc"] = t["disc"] or int(m.group(1))
+            parent = os.path.dirname(parent)
+            ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
+        base = os.path.splitext(os.path.basename(t["path"]))[0]
+        num = re.match(r"^(\d{1,3})[\s.\-_]+", base)
+        if not t["track"] and num:
+            t["track"] = int(num.group(1))
+        if not t["title"]:
+            ti = base[num.end():] if num else base
+            if " - " in ti and not t["artist"]:
+                ti = ti.split(" - ")[-1]
+            t["title"] = ti.strip() or base
+        album = t["album"]
+        if not album:
+            mm = re.match(r"^(.+?)\s+-\s+(.+?)(?:\s*[\(\[](\d{4})[\)\]])?$", ad)
+            if mm:
+                album, t["artistguess"] = mm.group(2), mm.group(1)
+                t["year"] = t["year"] or mm.group(3)
+            else:
+                album = re.sub(r"\s*[\(\[]\d{4}[\)\]]$", "", ad) or "Sin título"
+        if not t["artist"] and not t.get("artistguess"):
+            t["artistguess"] = up
+        t["albumdir"] = parent
+        t["rel"] = rel_path(t["path"], dirs)
+        groups.setdefault((parent + "|" + album).lower(), (album, []))[1].append(t)
+    discs = []
+    for key, (title, T) in groups.items():
+        T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
+        aa = most(t["albumartist"] for t in T)
+        arts = {t["artist"] for t in T if t["artist"]}
+        artist = aa or ("Varios artistas" if len(arts) > 2 and len(T) > 3 else
+                        most(t["artist"] for t in T) or most(t.get("artistguess") for t in T) or "Artista desconocido")
+        discs.append((key, title, artist, T))
+    aids = unique_ids([(id_key(artist, title), (rel_path(T[0]["albumdir"], dirs), T[0]["albumdir"]))
+                       for _, title, artist, T in discs], 12)
+    every = [(t, artist, title) for _, title, artist, T in discs for t in T]
+    tids = unique_ids([(id_key(artist, title, t["disc"] or 1, t["track"] or 0, t["title"]), (t["rel"], t["path"]))
+                       for t, artist, title in every], 16)
+    for (t, _, _), i in zip(every, tids):
+        t["id"] = i
+    albums, covers, tracks, legacy = [], {}, {}, {}
+    for (key, title, artist, T), aid in zip(discs, aids):
+        legacy[hid(key, 12)] = aid  # el identificador de Surco 1.1.1 y anteriores, para migrar colores y omisiones
+        pic = next((t for t in T if t["pic_len"] and t["pic_off"] is not None), None)
+        if pic:
+            covers[aid] = ("embedded", pic["path"], pic["pic_off"], pic["pic_len"], pic["pic_mime"])
+        else:
+            for d in list(dict.fromkeys(t["realdir"] for t in T)) + [T[0]["albumdir"], os.path.dirname(T[0]["albumdir"])]:
+                if d in imgs:
+                    covers[aid] = ("file", imgs[d]); break
+        out = []
+        for t in T:
+            pk = (artist + "|" + title + "|" + t["title"]).lower()
+            t.update(pk=pk, altitle=title, alartist=artist, aid=aid)
+            tracks[t["id"]] = t
+            kbps = 0
+            if t["duration"] and t["codec"] not in LOSSLESS:
+                kbps = round((t["size"] - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
+            out.append({"id": t["id"], "title": t["title"], "artist": t["artist"] or "", "track": t["track"] or 0,
+                        "disc": t["disc"] or 0, "duration": round(t["duration"] or 0, 2), "codec": t["codec"] or "",
+                        "sr": t["sr"] or 0, "bits": t["bits"] or 0, "kbps": kbps, "pk": pk, "plays": plays.get(pk, 0)})
+        albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
+                       "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
+    return albums, covers, tracks, legacy
+
+
 def build_library():
     with LIBLOCK:
         if LIB["version"] == STATE["version"] and LIB["json"]:
             return LIB
-        with DBLOCK:
-            rows = [dict(r) for r in CON.execute("SELECT * FROM tracks")]
-            imgs = {r["dir"]: r["path"] for r in CON.execute("SELECT * FROM images")}
-            plays = {r["key"]: r["n"] for r in CON.execute("SELECT key,n FROM plays")}
-            colors = {r["album"]: r["color"] for r in CON.execute("SELECT * FROM colors")}
-        groups = {}
-        for t in rows:
-            t["raw"] = {k: t[k] for k in TAG_FIELDS}  # lo que dicen las etiquetas, antes de deducir nada
-            parent = os.path.dirname(t["path"])
-            t["realdir"] = parent
-            ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
-            m = re.match(r"^(?:cd|disc|disk|disco)\s*0*(\d+)$", ad, re.I)
-            if m:
-                t["disc"] = t["disc"] or int(m.group(1))
-                parent = os.path.dirname(parent)
-                ad, up = os.path.basename(parent), os.path.basename(os.path.dirname(parent))
-            base = os.path.splitext(os.path.basename(t["path"]))[0]
-            num = re.match(r"^(\d{1,3})[\s.\-_]+", base)
-            if not t["track"] and num:
-                t["track"] = int(num.group(1))
-            if not t["title"]:
-                ti = base[num.end():] if num else base
-                if " - " in ti and not t["artist"]:
-                    ti = ti.split(" - ")[-1]
-                t["title"] = ti.strip() or base
-            album = t["album"]
-            if not album:
-                mm = re.match(r"^(.+?)\s+-\s+(.+?)(?:\s*[\(\[](\d{4})[\)\]])?$", ad)
-                if mm:
-                    album, t["artistguess"] = mm.group(2), mm.group(1)
-                    t["year"] = t["year"] or mm.group(3)
-                else:
-                    album = re.sub(r"\s*[\(\[]\d{4}[\)\]]$", "", ad) or "Sin título"
-            if not t["artist"] and not t.get("artistguess"):
-                t["artistguess"] = up
-            t["albumdir"] = parent
-            groups.setdefault((parent + "|" + album).lower(), (album, []))[1].append(t)
-        albums, covers, tracks = [], {}, {}
-        for key, (title, T) in groups.items():
-            T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
-            aa = most(t["albumartist"] for t in T)
-            arts = {t["artist"] for t in T if t["artist"]}
-            artist = aa or ("Varios artistas" if len(arts) > 2 and len(T) > 3 else
-                            most(t["artist"] for t in T) or most(t.get("artistguess") for t in T) or "Artista desconocido")
-            aid = hashlib.sha1(key.encode("utf-8", "surrogatepass")).hexdigest()[:12]
-            pic = next((t for t in T if t["pic_len"] and t["pic_off"] is not None), None)
-            if pic:
-                covers[aid] = ("embedded", pic["path"], pic["pic_off"], pic["pic_len"], pic["pic_mime"])
-            else:
-                for d in list(dict.fromkeys(t["realdir"] for t in T)) + [T[0]["albumdir"], os.path.dirname(T[0]["albumdir"])]:
-                    if d in imgs:
-                        covers[aid] = ("file", imgs[d]); break
-            out = []
-            for t in T:
-                pk = (artist + "|" + title + "|" + t["title"]).lower()
-                t.update(pk=pk, altitle=title, alartist=artist, aid=aid)
-                tracks[t["id"]] = t
-                kbps = 0
-                if t["duration"] and t["codec"] not in LOSSLESS:
-                    kbps = round((t["size"] - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
-                out.append({"id": t["id"], "title": t["title"], "artist": t["artist"] or "", "track": t["track"] or 0,
-                            "disc": t["disc"] or 0, "duration": round(t["duration"] or 0, 2), "codec": t["codec"] or "",
-                            "sr": t["sr"] or 0, "bits": t["bits"] or 0, "kbps": kbps, "pk": pk, "plays": plays.get(pk, 0)})
-            albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
-                           "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
+        albums, covers, tracks, _ = assemble()
         payload = {"version": STATE["version"], "albums": albums}
         bypk = {}
         for t in tracks.values():
@@ -774,6 +853,68 @@ def build_library():
         LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
+
+
+def backup_db(con, dest):
+    """Copia completa y coherente de la base (aunque esté en modo WAL), sin pisar un respaldo anterior."""
+    if dest.exists():
+        return
+    tmp = dest.with_name(dest.name + ".tmp")
+    out = sqlite3.connect(tmp)
+    try:
+        con.backup(out)
+    finally:
+        out.close()
+    os.replace(tmp, dest)
+
+
+def migrate(con=None, path=None, dirs=None):
+    """Lleva la base a DB_VERSION. Es segura e idempotente:
+      · si ya está al día, no hace nada;
+      · antes de cambiar una base con datos, guarda una copia junto a ella (library-respaldo-v<N>.db);
+      · todo el cambio va en una sola transacción: si algo falla, la base queda como estaba y se reintenta al
+        volver a abrir Surco.
+    Las listas y los conteos no se tocan: ya se guardan por «artista|disco|título», no por identificador."""
+    con = con or CON
+    path = Path(path or DATA / "library.db")
+    v = con.execute("PRAGMA user_version").fetchone()[0]
+    if v >= DB_VERSION:
+        con.executescript(SCHEMA)  # tablas nuevas de versiones futuras que aún no tengan migración propia
+        return v
+    fresh = not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone()
+    if not fresh:
+        backup_db(con, path.with_name(f"library-respaldo-v{v}.db"))
+    con.executescript(SCHEMA)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        if v < 1 and not fresh:
+            # v0 → v1: los colores de las portadas y los discos omitidos en «Revisar metadatos» se guardaban con el
+            # identificador de disco de antes (salía de la carpeta). Se pasan al identificador estable.
+            rf, con.row_factory = con.row_factory, sqlite3.Row
+            try:
+                legacy = assemble(con, dirs)[3]
+            finally:
+                con.row_factory = rf
+            for table, col in (("colors", "album"), ("meta_ignore", "album_key")):
+                rows = con.execute(f"SELECT * FROM {table}").fetchall()
+                moved = [(legacy[r[0]],) + tuple(r)[1:] for r in rows if r[0] in legacy]
+                con.executemany(f"DELETE FROM {table} WHERE {col}=?", [(r[0],) for r in rows if r[0] in legacy])
+                if moved:
+                    con.executemany(f"INSERT OR REPLACE INTO {table} VALUES({','.join('?' * len(moved[0]))})", moved)
+        con.execute(f"PRAGMA user_version={DB_VERSION}")
+        con.commit()
+    except Exception as e:
+        con.rollback()
+        print(f"Surco: no pude actualizar la base de datos (se reintentará): {e}", file=sys.stderr)
+        return v
+    if not fresh and v < 1:  # conversiones de ALAC guardadas con el identificador de antes: ya no se usarán
+        for f in CACHE.glob("*.flac"):
+            if re.fullmatch(r"[0-9a-f]{16}(\.tmp)?\.flac", f.name):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+    return DB_VERSION
 
 
 # ---------------------------------------------------------------- letras
@@ -3385,6 +3526,8 @@ def restart_after_update():
     subprocess.Popen(cmd, **kw)
     os._exit(0)
 
+
+migrate()  # al final del módulo: la migración usa funciones definidas más arriba
 
 if __name__ == "__main__":
     main()
