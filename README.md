@@ -299,7 +299,9 @@ Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu m
 
 **Paso 1.** Enciende **Servidor para otras apps** en Complementos. Aparecen la dirección, el usuario y la contraseña.
 
-**Paso 2.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y escribe esos tres datos.
+**Paso 2.** Escanea el **código QR** con la cámara del celular. Se abre una página con esos tres datos y un botón para copiar cada uno.
+
+**Paso 3.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y pégalos.
 
 - Funciona **mientras Surco esté abierto**. Para dejarlo siempre disponible, corre `surco --no-window`.
 - Se envía el archivo original, sin bajar la calidad. Para gastar menos datos, pon un límite de calidad en tu app (por ejemplo, Opus o MP3 a 128 kbps): Surco convierte la canción y guarda la versión ligera, hasta 2 GB. Esto necesita ffmpeg.

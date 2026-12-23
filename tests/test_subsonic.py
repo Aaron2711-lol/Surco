@@ -1,5 +1,5 @@
 """Servidor para otras apps (plan servidor-y-clientes, §3, fases S1 a S3)."""
-import hashlib, json, os, socket, stat, tempfile, unittest
+import hashlib, json, os, shutil, socket, stat, subprocess, tempfile, unittest
 from unittest import mock
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -88,7 +88,7 @@ class Auth(Base):
         self.assertEqual(e.exception.code, 429)
 
     def test_only_rest_is_served(self):
-        for p in ("/", "/index.html", "/api/ping", "/api/subsonic", "/api/library", "/rest/", "/rest/../api/ping", "/audio/x", "/cover/x"):
+        for p in ("/?x=1", "/index.html", "/api/ping", "/api/subsonic", "/api/library", "/rest/", "/rest/../api/ping", "/audio/x", "/cover/x"):
             with self.assertRaises(HTTPError) as e:
                 urlopen(self.base + p, timeout=5)
             self.assertEqual(e.exception.code, 404, p)
@@ -338,6 +338,46 @@ class Light(Base):
         with mock.patch.object(surco, "SUB_CACHE_MAX", new.stat().st_size):
             surco.sub_prune()
         self.assertFalse(old.exists())
+
+
+def decode(text):
+    """Lee nuestro código con un lector ajeno (zbar)."""
+    g = surco.qr_matrix(text)
+    n, k = len(g) + 8, 6
+    rows = [bytes(0 if 4 <= r < n - 4 and 4 <= c < n - 4 and g[r - 4][c - 4] else 255 for c in range(n) for _ in range(k)) for r in range(n)]
+    with tempfile.NamedTemporaryFile(suffix=".pgm") as f:
+        f.write(b"P5 %d %d 255\n" % (n * k, n * k) + b"".join(r * k for r in rows))
+        f.flush()
+        return subprocess.run(["zbarimg", "-q", "--raw", "--nodbus", f.name], capture_output=True).stdout.decode().rstrip("\n")
+
+
+class Qr(Base):
+    def test_correction_bytes(self):  # el ejemplo «HELLO WORLD» 1-M de la norma
+        data = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17]
+        self.assertEqual(surco.qr_ecc(data, 10), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23])
+
+    @unittest.skipUnless(shutil.which("zbarimg"), "necesita zbarimg")
+    def test_a_real_reader_understands_every_size(self):
+        for n in (1, 14, 15, 26, 27, 42, 43, 62, 63, 84, 85, 106):
+            text = ("http://192.168.1.20:4533/#aZ9_-" * 4)[:n]
+            self.assertEqual(decode(text), text, n)
+
+    def test_too_long(self):
+        with self.assertRaises(ValueError):
+            surco.qr_matrix("x" * 107)
+
+    def test_page_has_no_secrets(self):
+        r = urlopen(self.base + "/", timeout=5)
+        body = r.read().decode()
+        self.assertNotIn(self.st["password"], body)
+        self.assertNotIn(self.d, body)
+        self.assertIn("default-src 'none'", r.headers["Content-Security-Policy"])
+        self.assertEqual(self.st["qr"], surco.qr_path(f"{self.st['url']}/#{self.st['password']}"))
+        surco.sub_post("config", {"enabled": False})
+        try:
+            self.assertNotIn("qr", surco.sub_state())
+        finally:
+            type(self).st = surco.sub_post("config", {"enabled": True})
 
 
 class Lifecycle(unittest.TestCase):

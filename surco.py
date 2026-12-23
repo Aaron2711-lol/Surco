@@ -10,7 +10,7 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
+import argparse, base64, csv, functools, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3378,6 +3378,122 @@ def lan_ip():
         return "127.0.0.1"
 
 
+# Código QR (ISO 18004): solo bytes, corrección M y versiones 1 a 6; sobra para una dirección con su contraseña.
+QR_M = {1: (1, 16, 10), 2: (1, 28, 16), 3: (1, 44, 26), 4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16)}  # bloques, datos, corrección
+QR_MASK = (lambda r, c: (r + c) % 2, lambda r, c: r % 2, lambda r, c: c % 3, lambda r, c: (r + c) % 3,
+           lambda r, c: (r // 2 + c // 3) % 2, lambda r, c: r * c % 2 + r * c % 3,
+           lambda r, c: (r * c % 2 + r * c % 3) % 2, lambda r, c: ((r + c) % 2 + r * c % 3) % 2)
+
+
+def qr_ecc(data, n):
+    """Los n bytes de corrección Reed-Solomon de un bloque."""
+    def mul(a, b):
+        r = 0
+        while b:
+            r ^= a if b & 1 else 0
+            a, b = (a << 1) ^ (0x11D if a & 0x80 else 0), b >> 1
+        return r
+    gen, x = [1], 1
+    for _ in range(n):
+        gen = [a ^ mul(b, x) for a, b in zip(gen + [0], [0] + gen)]
+        x = mul(x, 2)
+    rem = list(data) + [0] * n
+    for i in range(len(data)):
+        k = rem[i]
+        for j, g in enumerate(gen):
+            rem[i + j] ^= mul(g, k)
+    return rem[-n:]
+
+
+@functools.lru_cache(maxsize=4)
+def qr_matrix(text):
+    """El código como filas de 0 y 1 (1 = oscuro), sin el margen."""
+    raw = text.encode()
+    v = next((v for v, (b, d, _) in QR_M.items() if len(raw) + 2 <= b * d), None)
+    if v is None:
+        raise ValueError("Texto demasiado largo para el código QR.")
+    blocks, size, ecc = QR_M[v]
+    bits = f"0100{len(raw):08b}" + "".join(f"{b:08b}" for b in raw) + "0000"
+    data = [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
+    data += [(0xEC, 0x11)[i % 2] for i in range(blocks * size - len(data))]
+    parts = [data[i * size:(i + 1) * size] for i in range(blocks)]
+    words = [b for col in zip(*parts) for b in col] + [b for col in zip(*(qr_ecc(p, ecc) for p in parts)) for b in col]
+    stream = "".join(f"{b:08b}" for b in words)
+    n = 17 + 4 * v
+    fixed = {}
+    for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):  # esquinas, con su borde blanco
+        for r in range(-1, 8):
+            for c in range(-1, 8):
+                if 0 <= r0 + r < n and 0 <= c0 + c < n:
+                    fixed[r0 + r, c0 + c] = int(max(abs(r - 3), abs(c - 3)) not in (2, 4))
+    for i in range(8, n - 8):
+        fixed[6, i] = fixed[i, 6] = 1 - i % 2
+    if v > 1:
+        for r in range(-2, 3):
+            for c in range(-2, 3):
+                fixed[n - 7 + r, n - 7 + c] = int(max(abs(r), abs(c)) != 1)
+    spots = [(8, i) for i in (0, 1, 2, 3, 4, 5, 7, 8)] + [(i, 8) for i in (7, 5, 4, 3, 2, 1, 0)]
+    twins = [(n - 1 - i, 8) for i in range(7)] + [(8, n - 8 + i) for i in range(8)]
+    for p in spots + twins:
+        fixed[p] = 0
+    fixed[n - 8, 8] = 1
+    order = [(r, c - k) for i, c in enumerate([*range(n - 1, 6, -2), 5, 3, 1])
+             for r in (range(n) if i % 2 else range(n - 1, -1, -1)) for k in (0, 1) if (r, c - k) not in fixed]
+
+    def build(m):
+        g = dict(fixed)
+        for i, (r, c) in enumerate(order):
+            g[r, c] = int(i < len(stream) and stream[i] == "1") ^ (not QR_MASK[m](r, c))
+        rem = m << 10  # nivel M = 00
+        for i in range(4, -1, -1):
+            rem ^= (0x537 << i) if rem >> (i + 10) & 1 else 0
+        fmt = f"{(m << 10 | rem) ^ 0x5412:015b}"
+        for b, p, q in zip(fmt, spots, twins):
+            g[p] = g[q] = int(b)
+        return tuple(tuple(g[r, c] for c in range(n)) for r in range(n))
+
+    def ugly(g):
+        """Los castigos de la norma: rachas, cuadros de 2×2, falsas esquinas y desequilibrio."""
+        s = 0
+        for line in (*g, *zip(*g)):
+            t = "".join(map(str, line))
+            s += sum(len(x) - 2 for x in re.findall(r"0{5,}|1{5,}", t))
+            s += 40 * (t.count("10111010000") + t.count("00001011101"))
+        s += 3 * sum(g[r][c] == g[r][c + 1] == g[r + 1][c] == g[r + 1][c + 1] for r in range(n - 1) for c in range(n - 1))
+        return s + 10 * int(abs(sum(map(sum, g)) * 100 / n / n - 50) / 5)
+    return min(map(build, range(8)), key=ugly)
+
+
+def qr_path(text):
+    """(lado, trazo SVG) del código, con el margen blanco de 4 módulos que pide la norma."""
+    g = qr_matrix(text)
+    return len(g) + 8, "".join(f"M{c + 4} {r + 4}h1v1h-1z" for r, row in enumerate(g) for c, x in enumerate(row) if x)
+
+
+# La página que abre el QR. No lleva ningún dato: la contraseña viaja después del «#», que el navegador nunca envía.
+SUB_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Conectar con Surco</title><style>
+:root{color-scheme:light dark;--bg:#f2efe8;--ink:#171612;--mute:#5f5b52;--card:#fbfaf6;--line:#d6d0c3}
+@media(prefers-color-scheme:dark){:root{--bg:#171612;--ink:#f2efe8;--mute:#a8a398;--card:#22201b;--line:#3b382f}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:480px;padding:28px 20px;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}p{color:var(--mute);margin:0 0 20px}div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px}
+label{display:block;color:var(--mute);font-size:14px}input{width:100%;border:0;background:none;color:inherit;font:600 17px ui-monospace,monospace;padding:4px 0 10px;outline-offset:4px}
+button{width:100%;min-height:48px;border:0;border-radius:24px;background:var(--ink);color:var(--bg);font:600 16px system-ui,sans-serif}</style>
+<h1>Conectar con Surco</h1><p id="t">En tu app, agrega un servidor <b>Subsonic</b> o <b>Navidrome</b> y pega estos tres datos.</p>
+<main id="m" hidden><div><label for="a">Dirección</label><input id="a" readonly><button data-c="a">Copiar dirección</button></div>
+<div><label for="u">Usuario</label><input id="u" readonly value="surco"><button data-c="u">Copiar usuario</button></div>
+<div><label for="k">Contraseña</label><input id="k" readonly><button data-c="k">Copiar contraseña</button></div></main>
+<p role="status" id="s"></p><script>
+const $=i=>document.getElementById(i);let k=decodeURIComponent(location.hash.slice(1));
+try{if(k)sessionStorage.k=k;else k=sessionStorage.k||''}catch(e){}
+history.replaceState(null,'',location.pathname);
+if(k){$('a').value=location.origin;$('k').value=k;$('m').hidden=false}else $('t').textContent='Escanea otra vez el código QR de Surco: está en Complementos, en «Servidor para otras apps».';
+document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const i=$(b.dataset.c);i.focus();i.setSelectionRange(0,i.value.length);
+let ok=false;try{ok=document.execCommand('copy')}catch(e){}
+const t=b.textContent;b.textContent=ok?'Copiado':'Mantén presionado el texto para copiarlo';$('s').textContent=b.textContent;setTimeout(()=>{b.textContent=t},1800)});
+</script></html>"""
+
+
 def sub_state():
     c = sub_cfg()
     st = {"enabled": c["enabled"], "running": SUB["srv"] is not None, "error": SUB["error"], "port": c["port"]}
@@ -3385,6 +3501,7 @@ def sub_state():
         with SUB_LOCK:
             seen = sorted(SUB["clients"].items(), key=lambda x: -x[1])[:8]
         st.update(url=f"http://{lan_ip()}:{c['port']}", user=SUB_USER, password=c["key"],
+                  qr=qr_path(f"http://{lan_ip()}:{c['port']}/#{quote(c['key'], safe='')}"),
                   clients=[{"app": a, "ip": ip, "last": t} for (a, ip), t in seen])
     return st
 
@@ -4249,10 +4366,19 @@ class SubServer(ThreadingHTTPServer):
 
 
 class Rest(H):
-    """El puerto para otras apps. Solo /rest/: nada de la página ni de /api/."""
+    """El puerto para otras apps. Solo /rest/ y la página del QR, que no lleva datos: nada de la app ni de /api/."""
     timeout = 300  # una conexión muda no se queda ocupando un hilo
 
     def do_GET(self):
+        if self.path == "/":
+            b = SUB_PAGE.encode()
+            self.send_response(200)
+            for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"),
+                         ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+                         ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'")):
+                self.send_header(k, v)
+            self.end_headers()
+            return self.wfile.write(b)
         self.rest(urlparse(self.path).query)
 
     def do_POST(self):

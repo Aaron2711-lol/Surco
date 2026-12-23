@@ -269,6 +269,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .mtab .src{color:var(--mute);font-size:12px}
 .mwarn{margin:14px 0 0;padding:0 0 0 18px;color:var(--mute);font-size:14px}
 .mdone{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sbq{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:4px 0 16px}.sbq svg{width:172px;height:172px;border-radius:8px;flex:none}.sbq p{flex:1 1 200px;margin:0}
 .sbd{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0}.sbd dt{color:var(--mute)}.sbd dd{margin:0;overflow-wrap:anywhere;user-select:all;font-weight:700}
 .mhist{list-style:none;margin:8px 0 0;padding:0;max-width:860px}
 .mhist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -1005,7 +1006,8 @@ $('#rMeta').addEventListener('click',async()=>{const id=openAl.id;closeAlbum();m
 let sub={enabled:false},subT;
 async function subLoad(){clearTimeout(subT);try{sub=await fetch('/api/subsonic').then(r=>r.json())}catch(e){return}subDraw();if(sub.enabled&&!$('#addons').hidden)subT=setTimeout(subLoad,5000)}
 function subDraw(){const b=$('#sbBody');$('#sbOn').checked=sub.enabled;b.hidden=!sub.enabled;if(!sub.enabled){b.innerHTML='';b.dataset.h='';return}
- const h=sub.error?`<p class="note" role="alert">${esc(sub.error)}</p>`:`<p>En la app, elige servidor <b>Subsonic</b> o <b>Navidrome</b> y escribe:</p>
+ const h=sub.error?`<p class="note" role="alert">${esc(sub.error)}</p>`:`<div class="sbq">${sub.qr?`<svg viewBox="0 0 ${sub.qr[0]} ${sub.qr[0]}" role="img" aria-label="Código QR para conectar el celular" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${sub.qr[0]}v${sub.qr[0]}H0z"/><path fill="#000" d="${sub.qr[1]}"/></svg>`:''}<p><b>Conecta tu celular</b><br>Escanea el código con la cámara. Se abre una página con estos datos, lista para copiarlos. El celular debe estar en la misma red.</p></div>
+  <p>En la app, elige servidor <b>Subsonic</b> o <b>Navidrome</b> y escribe:</p>
   <dl class="sbd"><dt>Dirección</dt><dd>${esc(sub.url)}</dd><dt>Usuario</dt><dd>${esc(sub.user)}</dd><dt>Contraseña</dt><dd>${esc(sub.password)}</dd></dl>
   <div class="btns"><button class="btn ghost" id="sbNew">Cambiar contraseña</button></div>
   <p class="stats">${sub.clients.length?'Se han conectado: '+sub.clients.map(c=>`${esc(c.app)} (${esc(c.ip)}, ${new Date(c.last*1000).toLocaleTimeString('es-MX',{timeStyle:'short'})})`).join(', ')+'.':'Todavía no se conecta ninguna app.'}</p>`;
