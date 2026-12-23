@@ -10,7 +10,7 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, sqlite3
+import argparse, base64, csv, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3358,11 +3358,10 @@ def sub_apply():
     if not c["key"]:
         sub_set(key=secrets.token_urlsafe(12))
     try:
-        srv = ThreadingHTTPServer(("0.0.0.0", c["port"]), Rest)
+        srv = SubServer(("0.0.0.0", c["port"]), Rest)
     except OSError:
         SUB["error"] = f"El puerto {c['port']} está ocupado por otro programa (¿Navidrome?)."
         return
-    srv.daemon_threads = True
     SUB["srv"] = srv
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -4001,6 +4000,15 @@ class H(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 left -= len(chunk)
+
+
+class SubServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        """Como HTTPServer, pero sin buscar el nombre de la computadora por DNS: podía tardar varios segundos."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "surco", self.server_address[1]
 
 
 class Rest(H):

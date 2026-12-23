@@ -220,6 +220,12 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaises(OSError):
             socket.create_connection(("127.0.0.1", p), 2)
 
+    def test_starts_without_dns(self):
+        surco.sub_set(port=free_port())
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("no debe consultar DNS")):
+            self.assertTrue(surco.sub_post("config", {"enabled": True})["running"])
+        surco.sub_post("config", {"enabled": False})
+
     def test_busy_port_is_explained(self):
         with socket.socket() as s:
             s.bind(("0.0.0.0", 0)); s.listen()
