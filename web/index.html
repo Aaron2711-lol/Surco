@@ -942,11 +942,15 @@ let metaFirst=true;const VIEW0=(()=>{try{return localStorage.getItem('surco.view
 async function metaLoad(){try{meta=await fetch('/api/meta').then(r=>r.json())}catch(e){return}$('#metaBtn').hidden=!meta.enabled;if(!meta.enabled&&view==='meta')setView('shelf');
  if(metaFirst){metaFirst=false;try{if(meta.enabled&&VIEW0==='meta')setView('meta')}catch(e){}}
  if(openAl)$('#rMeta').hidden=!meta.enabled;clearTimeout(metaT);
- if(meta.job){metaT=setTimeout(metaLoad,800)}else if(metaWas){const w=metaWas;metaWas=null;metaFinished(w)}
+ if(meta.job){metaT=setTimeout(metaLoad,800)}else if(metaWas){const w=metaWas;metaWas=null;w==='dups'?dupsFinished():metaFinished(w)}
  if(view==='meta')drawMeta()}
 function metaFinished(w){if(w==='undo'){const u=meta.undo||{};toast(u.skipped?`Deshice ${pistas(u.restored)}; ${num(u.skipped)} ya habían cambiado y no las toqué.`:`Listo: deshice los cambios de ${pistas(u.restored)}.`)}
  else{metaNote={batch:meta.last_batch,n:meta.total,error:meta.error}}if(metaOpen)metaDetail(metaOpen);poll()}
 let metaNote=null;
+function dupsFinished(){const n=(meta.dups||[]).length;toast(meta.error||(n?`Encontré ${num(n)} ${n===1?'grupo':'grupos'} de archivos idénticos.`:'No hay archivos duplicados.'))}
+function dupsHtml(){const D=meta.dups,busy=meta.job&&metaWas==='dups';
+ return`<h3 class="hint">Herramientas</h3><div class="btns" style="margin:8px 0 0"><button class="btn ghost" data-mdups${meta.job?' disabled':''}>${busy?(meta.total?`Comparando ${num(meta.done)} de ${num(meta.total)}…`:'Buscando…'):'Buscar duplicados'}</button>${(meta.albums||[]).length?'<a class="btn ghost" href="/api/meta/csv" download>Exportar revisión a CSV</a>':''}</div>
+  ${D&&!busy?(D.length?`<p class="note">Estos archivos son idénticos entre sí. Surco no borra nada: decide tú cuál conservar.</p>${D.map(g=>`<ul class="mhist">${g.files.map(f=>`<li><b>${esc(f.title)}</b><span>${esc(f.artist)}</span><span style="flex-basis:100%;overflow-wrap:anywhere">${esc(f.path)}</span></li>`).join('')}</ul>`).join('')}`:`<p class="note">${meta.error?esc(meta.error):'No hay archivos duplicados.'}</p>`):''}`}
 async function metaDetail(id){metaOpen=id;const r=await fetch('/api/meta/album/'+encodeURIComponent(id)).then(r=>r.json());if(r.error){toast(r.error);metaOpen=null;drawMeta();return}metaDet=r;drawMeta()}
 function drawMeta(){const el=$('#meta');if(!meta.enabled){el.innerHTML='';return}
  if(metaOpen&&metaDet&&metaDet.id===metaOpen){drawMetaAlbum(el);return}
@@ -956,7 +960,8 @@ function drawMeta(){const el=$('#meta');if(!meta.enabled){el.innerHTML='';return
   <div class="seg" role="group" aria-label="Filtrar" id="mFilter">${[['all','Todos'],['fix','Con correcciones'],['warn','Solo avisos']].map(([k,t])=>`<button data-mf="${k}" aria-pressed="${metaFilter===k}">${t}</button>`).join('')}</div></div>
   ${L.length?`<ul class="mlist">${L.map(a=>`<li><button data-ma="${esc(a.id)}"><i style="${a.cover?`background-image:url('/cover/${esc(a.id)}')`:''}"></i><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.fixes?` · ${num(a.fixes)} ${a.fixes===1?'corrección':'correcciones'}`:''}</small><span class="mchips">${a.issues.map(i=>`<span>${i.n>1?num(i.n)+' · ':''}${esc(i.text)}</span>`).join('')}</span></button></li>`).join('')}</ul>`
    :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${n?'Nada con ese filtro':'Todo en orden'}</h3><p>${n?'Prueba con otro filtro o búsqueda.':'No encontré etiquetas incompletas ni inconsistentes.'}</p></div></div>`}
-  ${meta.history&&meta.history.length?`<h3 class="hint">Cambios recientes</h3><ul class="mhist">${meta.history.map(h=>`<li><b>${new Date(h.time*1000).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}</b><span>${pistas(h.files)} · ${esc(h.summary)}</span><button class="pill" data-undo="${esc(h.batch)}"${meta.job?' disabled':''}>Deshacer</button></li>`).join('')}</ul>`:''}`}
+  ${meta.history&&meta.history.length?`<h3 class="hint">Cambios recientes</h3><ul class="mhist">${meta.history.map(h=>`<li><b>${new Date(h.time*1000).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}</b><span>${pistas(h.files)} · ${esc(h.summary)}</span><button class="pill" data-undo="${esc(h.batch)}"${meta.job?' disabled':''}>Deshacer</button></li>`).join('')}</ul>`:''}
+  ${dupsHtml()}`}
 function drawMetaAlbum(el){const d=metaDet,al=byId.get(d.id),m=d.mb;
  const rows=d.tracks.map(t=>{const mbF=new Set(t.proposals.filter(p=>p.source==='mb').map(p=>p.field));return{...t,proposals:t.proposals.filter(p=>p.source==='mb'||!mbF.has(p.field))}});
  const any=rows.some(t=>t.proposals.length),warns=[...new Set(rows.flatMap(t=>t.warnings))];
@@ -964,13 +969,14 @@ function drawMetaAlbum(el){const d=metaDet,al=byId.get(d.id),m=d.mb;
   <div class="lhead" style="margin-top:12px"><div><h2>${esc(al?al.title:'Disco')}</h2><p>${esc(al?al.artist:'')}</p></div>
   <div class="btns" style="margin:0"><button class="btn" data-mapply${any&&!meta.job?'':' disabled'}>Aplicar seleccionados</button>${meta.mb_on?`<button class="btn ghost" data-mmb>Comparar con MusicBrainz</button>${m?'<button class="btn ghost" data-mnext>Otro resultado</button>':''}`:''}<button class="btn ghost" data-mign>Ignorar este disco</button></div></div>
   ${m?`<p class="note">MusicBrainz: <b>${esc(m.title)}</b> de ${esc(m.artist)}${m.date?' · '+esc(m.date):''} · coincidencia ${esc(m.score)} · <a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">ver en MusicBrainz ↗</a></p>`:''}
-  ${meta.job?`<p class="note" role="status">Guardando ${num(meta.done)} de ${num(meta.total)}…</p>`:metaNote?`<div class="note mdone" role="status">${metaNote.error?esc(metaNote.error):`Listo: ${pistas(metaNote.n)} ${metaNote.n===1?'corregida':'corregidas'}.`}${metaNote.batch?`<button class="pill" data-undo="${esc(metaNote.batch)}">Deshacer</button>`:''}</div>`:''}
+  ${meta.job&&metaWas!=='dups'?`<p class="note" role="status">Guardando ${num(meta.done)} de ${num(meta.total)}…</p>`:metaNote?`<div class="note mdone" role="status">${metaNote.error?esc(metaNote.error):`Listo: ${pistas(metaNote.n)} ${metaNote.n===1?'corregida':'corregidas'}.`}${metaNote.batch?`<button class="pill" data-undo="${esc(metaNote.batch)}">Deshacer</button>`:''}</div>`:''}
   ${warns.length?`<ul class="mwarn">${warns.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
   ${any?`<table class="mtab"><thead><tr><th scope="col"><span class="sr">Aplicar</span></th><th scope="col">Campo</th><th scope="col">Ahora</th><th scope="col">Propuesto</th></tr></thead>
   ${rows.filter(t=>t.proposals.length).map(t=>`<tbody><tr><th scope="rowgroup" colspan="4">${t.track?esc((t.disc>1?t.disc+'·':'')+t.track)+'. ':''}${esc(t.title)}</th></tr>${t.proposals.map(p=>{const id=`mp-${esc(t.track_id)}-${p.field}`;return`<tr><td><input type="checkbox" id="${id}" data-tid="${esc(t.track_id)}" data-f="${p.field}" data-v="${esc(p.new)}"${p.source==='local'?' checked':''}></td><td><label for="${id}">${FIELD[p.field]||p.field}</label><div class="src">${esc(p.why)}</div></td><td class="now">${p.now?esc(p.now):'<i>vacío</i>'}</td><td>${esc(p.new)}</td></tr>`}).join('')}</tbody>`).join('')}</table>`
    :`<p class="stats" style="margin-top:18px">${m?'MusicBrainz coincide con tus etiquetas.':'No hay correcciones que proponer para este disco.'}${meta.mb_on&&!m?' Puedes compararlo con MusicBrainz.':''}</p>`}`}
 $('#meta').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.mf){metaFilter=b.dataset.mf;drawMeta();return}
+ if(b.matches('[data-mdups]')){const r=await api('/api/meta/dups',{});if(r.error||r.busy){toast(r.error||'Espera a que termine la tarea actual.');return}meta.job=true;meta.done=meta.total=0;metaWas='dups';drawMeta();metaLoad();return}
  if(b.dataset.ma){metaNote=null;await metaDetail(b.dataset.ma);$('#meta').scrollTop=0;const f=$('#meta .back');if(f)f.focus();return}
  if(b.matches('[data-mback]')){metaOpen=null;metaDet=null;metaNote=null;drawMeta();return}
  if(b.dataset.undo){b.disabled=true;const r=await api('/api/meta/undo',{batch:b.dataset.undo});if(r.error){toast(r.error);b.disabled=false;return}metaNote=null;meta.job=true;metaWas='undo';metaLoad();return}

@@ -10,7 +10,7 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, hashlib, io, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
+import argparse, base64, csv, hashlib, io, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2116,7 +2116,7 @@ def write_tags(path, changes):
 # La revisión local no usa internet; comparar con MusicBrainz es aparte y a pedido. Nada se escribe sin que
 # el usuario marque el cambio, y cada lote se puede deshacer durante UNDO_DAYS días.
 META = {"job": False, "done": 0, "total": 0, "error": "", "last_batch": "", "results": {}, "albums": [], "ok": 0,
-        "version": -1}
+        "version": -1, "dups": None}
 META_LOCK = threading.Lock()
 UNDO_DAYS = 30
 
@@ -2252,6 +2252,52 @@ def meta_review():
         albums.sort(key=lambda a: (a["artist"].lower(), a["title"].lower()))
         META.update(albums=albums, results=results, ok=ok, version=lib["version"])
         return {"albums": albums, "ok": ok, "version": lib["version"]}
+
+
+def file_sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
+def meta_dups():
+    """Busca archivos idénticos (byte por byte). Solo lee los que comparten tamaño con otro; nunca borra nada."""
+    sizes = {}
+    for t in build_library()["tracks"].values():
+        sizes.setdefault(t["size"], []).append(t)
+    cand = [t for g in sizes.values() if len(g) > 1 for t in g]
+    META.update(done=0, total=len(cand), error="", dups=None)
+    groups, bad = {}, 0
+    for t in cand:
+        try:
+            groups.setdefault(file_sha(t["path"]), []).append(t)
+        except OSError:
+            bad += 1
+        META["done"] += 1
+    if bad:
+        META["error"] = f"No pude leer {bad} {'archivo' if bad == 1 else 'archivos'}."
+    dups = [{"size": g[0]["size"], "files": [{"title": t["title"], "artist": t["alartist"], "path": t["path"]}
+                                             for t in sorted(g, key=lambda t: t["path"])]}
+            for g in groups.values() if len(g) > 1]
+    dups.sort(key=lambda d: d["files"][0]["path"].lower())
+    META["dups"] = dups
+
+
+def meta_csv():
+    """La revisión como CSV: una fila por propuesta o aviso. Con BOM, para que Excel respete los acentos."""
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Artista", "Disco", "Pista", "Campo", "Ahora", "Propuesto", "Motivo", "Archivo"])
+    for a in meta_review()["albums"]:
+        for t in META["results"].get(a["id"], []):
+            base = [a["artist"], a["title"], t["title"]]
+            rows = [base + [p["field"], p["now"], p["new"], p["why"], t["path"]] for p in t["proposals"]]
+            rows += [base[:2] + ["", "", "", "", x, os.path.dirname(t["path"])] for x in t["warnings"]]
+            for row in rows:  # una etiqueta que empieza con «=» no debe correr como fórmula en la hoja de cálculo
+                w.writerow(["'" + v if v[:1] in ("=", "+", "-", "@") else v for v in map(str, row)])
+    return ("\ufeff" + out.getvalue()).encode("utf-8")
 
 
 def meta_cfg():
@@ -2734,7 +2780,7 @@ def upd_post(act, data):
 
 def meta_state():
     st = {**meta_cfg(), **{k: META[k] for k in ("job", "done", "total", "error", "last_batch")},
-          "undo": META.get("undo"), "history": meta_history(), "mb_on": meta_cfg()["mb"]}
+          "undo": META.get("undo"), "dups": META["dups"], "history": meta_history(), "mb_on": meta_cfg()["mb"]}
     if st["enabled"]:
         st.update(meta_review())
     return st
@@ -2783,6 +2829,8 @@ def meta_post(act, data):
             raise Bad("No hay cambios seleccionados.")
         META.update(done=0, total=len(items), error="", undo=None)
         return {"ok": True} if meta_job(meta_apply, items) else {"busy": True}
+    if act == "dups":
+        return {"ok": True} if meta_job(meta_dups) else {"busy": True}
     if act == "undo":
         def undo(b):
             META.update(done=0, total=0, error="")
@@ -3252,6 +3300,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(upd_state())
             if path == "/api/meta":
                 return self.send_json(meta_state())
+            if path == "/api/meta/csv" and meta_cfg()["enabled"]:
+                b = meta_csv()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="surco-metadatos.csv"')
+                self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return self.wfile.write(b)
             if path.startswith("/api/meta/album/"):
                 try:
                     return self.send_json(meta_detail(path[16:]))

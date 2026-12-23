@@ -53,6 +53,19 @@ class Api(unittest.TestCase):
         self.post("/api/meta/config", {"enabled": False})
 
 
+    def test_csv_only_when_enabled(self):
+        with self.assertRaises(HTTPError) as e:
+            urlopen(self.base + "/api/meta/csv", timeout=5)
+        self.assertEqual(e.exception.code, 404)
+        self.post("/api/meta/config", {"enabled": True})
+        try:
+            r = urlopen(self.base + "/api/meta/csv", timeout=5)
+            self.assertIn("attachment", r.headers["Content-Disposition"])
+            self.assertTrue(r.read().decode("utf-8-sig").startswith("Artista,Disco,Pista"))
+        finally:
+            self.post("/api/meta/config", {"enabled": False})
+
+
 class AfterUpdate(unittest.TestCase):
     def test_after_update_retries_port(self):
         port = free_port()

@@ -274,6 +274,11 @@ Los **metadatos** son los datos guardados dentro de cada archivo: título, artis
 - canciones del mismo disco con distinto artista del álbum o distinto año;
 - números repetidos y discos sin portada (de estos solo avisa).
 
+**Herramientas**, al final de la vista:
+
+- **Buscar duplicados** encuentra archivos idénticos. Solo te dice dónde están; Surco nunca borra tu música.
+- **Exportar revisión a CSV** guarda la lista de lo que falta corregir para abrirla en una hoja de cálculo.
+
 **Comparar con MusicBrainz** (opcional, usa internet): busca tu disco en [MusicBrainz](https://musicbrainz.org), una enciclopedia libre de música, y te propone sus datos. Esas propuestas vienen **desmarcadas**: tú decides. Solo envía el nombre del artista y del disco.
 
 <details>
