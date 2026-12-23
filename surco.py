@@ -551,6 +551,8 @@ CREATE TABLE IF NOT EXISTS rel_artists(name TEXT PRIMARY KEY, mb_id TEXT, mb_nam
  checked REAL, baseline INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meta_undo(batch TEXT, path TEXT, before TEXT, after TEXT, time REAL);
 CREATE TABLE IF NOT EXISTS meta_ignore(album_key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key));
+CREATE TABLE IF NOT EXISTS playqueue(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT);
 CREATE TABLE IF NOT EXISTS releases(key TEXT PRIMARY KEY, artist TEXT, title TEXT, kind TEXT, date TEXT, source TEXT,
  url TEXT, found REAL, recent INTEGER, seen INTEGER DEFAULT 0, notified INTEGER DEFAULT 0);
 """
@@ -1154,7 +1156,53 @@ def pl_save(pid, keys):
 
 def pl_all():
     with DBLOCK:
-        return [pl_get(r[0]) for r in CON.execute("SELECT id FROM playlists ORDER BY created, id").fetchall()]
+        fav = fav_id()
+        out = [pl_get(r[0]) for r in CON.execute("SELECT id FROM playlists ORDER BY created, id").fetchall()]
+    for p in out:
+        if p["id"] == fav:
+            p["fav"] = True
+    return out
+
+
+def fav_id():
+    """La lista de favoritos: una lista normal, marcada en «stars». None si aún no existe (o la borraron)."""
+    r = CON.execute("SELECT p.id FROM stars s JOIN playlists p ON p.id=CAST(s.key AS INTEGER) WHERE s.kind='list'").fetchone()
+    return r[0] if r else None
+
+
+def fav_set(keys, on):
+    """Agrega o quita canciones de favoritos (por su clave). La lista se crea con la primera."""
+    with DBLOCK:
+        pid = fav_id()
+        if pid is None:
+            if not on:
+                return None
+            pid = CON.execute("INSERT INTO playlists(name,created) VALUES('Favoritos',?)", (time.time(),)).lastrowid
+            CON.execute("DELETE FROM stars WHERE kind='list'")
+            CON.execute("INSERT INTO stars VALUES('list',?,?)", (str(pid), time.time()))
+        have = pl_get(pid)["items"]
+        pl_save(pid, list(dict.fromkeys(have + keys)) if on else [k for k in have if k not in set(keys)])
+        CON.commit()
+        pl = {**pl_get(pid), "fav": True}
+    m3u_bg(pid)
+    return pl
+
+
+def pl_do(pid, act, data):
+    """pl_action y, si toca, poner al día la copia .m3u8."""
+    old = None
+    if act in ("rename", "delete"):
+        with DBLOCK:
+            old = pl_get(pid)["name"]
+    r = pl_action(pid, act, data)
+    if act != "export":
+        m3u_bg(None if act == "delete" else pid, drop=old if old and (act == "delete" or
+               safe_name(old) != safe_name(r["playlist"]["name"])) else None)
+    if "playlist" in r:
+        with DBLOCK:
+            if fav_id() == pid:
+                r["playlist"]["fav"] = True
+    return r
 
 
 def pl_create(name, keys):
@@ -3472,9 +3520,30 @@ def sub_index():
     return ix
 
 
+class SubPlays(dict):
+    """Reproducciones por clave de canción, más los favoritos."""
+    songs, songs_at, stars = frozenset(), 0, {}
+
+
 def sub_plays():
     with DBLOCK:
-        return {r["key"]: (r["n"], r["last"]) for r in CON.execute("SELECT key,n,last FROM plays")}
+        p = SubPlays((r["key"], (r["n"], r["last"])) for r in CON.execute("SELECT key,n,last FROM plays"))
+        p.stars = {(r["kind"], r["key"]): r["time"] for r in CON.execute("SELECT * FROM stars")}
+        pid = fav_id()
+        if pid is not None:
+            fav = pl_get(pid)
+            p.songs, p.songs_at = set(fav["items"]), fav["created"]
+    return p
+
+
+class SubQuery(dict):
+    """Los parámetros de una petición. Como dict da el último valor; all() los da todos."""
+    def __init__(self, pairs=()):
+        super().__init__(pairs)
+        self.pairs = list(pairs)
+
+    def all(self, k):
+        return [v for n, v in self.pairs if n == k]
 
 
 def sub_song(ix, t, plays):
@@ -3489,6 +3558,8 @@ def sub_song(ix, t, plays):
          "path": "/".join(safe_name(x) for x in (a["artist"], a["name"], t["title"])) + ext}
     if t["duration"]:
         o["bitRate"] = round(((t["size"] or 0) - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
+    if t["pk"] in plays.songs:
+        o["starred"] = sub_iso(plays.songs_at)
     if t["codec"] == "ALAC" and has_ffmpeg():  # se entrega convertido a FLAC (sin pérdida), igual que en la ventana
         o.update(transcodedSuffix="flac", transcodedContentType="audio/flac")
     y = re.search(r"\d{4}", str(t["year"] or ""))
@@ -3506,16 +3577,20 @@ def sub_album(a, plays, legacy=False):
     for k, v in (("year", a["year"]), ("genre", a["genre"]), ("coverArt", a["id"] if a["cover"] else None)):
         if v:
             o[k] = v
+    if ("album", a["id"]) in plays.stars:
+        o["starred"] = sub_iso(plays.stars["album", a["id"]])
     if legacy:  # apps viejas, que navegan por «carpetas»
         o.update(parent=a["artistId"], isDir=True, title=a["name"], album=a["name"])
     return o
 
 
-def sub_artist(ar):
+def sub_artist(ar, plays=None):
     o = {"id": ar["id"], "name": ar["name"], "albumCount": len(ar["albums"])}
     cov = next((a["id"] for a in ar["albums"] if a["cover"]), None)
     if cov:
         o["coverArt"] = cov
+    if plays and ("artist", ar["id"]) in plays.stars:
+        o["starred"] = sub_iso(plays.stars["artist", ar["id"]])
     return o
 
 
@@ -3570,7 +3645,7 @@ def sub_album_list(ix, q, plays):
         g = sub_fold(sub_need(q, "genre"))
         A = [a for a in A if sub_fold(a["genre"]) == g]
     elif kind == "starred":
-        A = []  # Surco todavía no tiene favoritos (fase S2)
+        A = sorted((a for a in A if ("album", a["id"]) in plays.stars), key=lambda a: -plays.stars["album", a["id"]])
     elif kind != "alphabeticalByName":
         raise SubError(0, "Tipo de lista desconocido.")
     off = sub_int(q, "offset", 0)
@@ -3600,6 +3675,115 @@ def sub_playlist(ix, p, plays, full=False):
     return o
 
 
+def sub_edit_playlist(ix, m, q):
+    """Crear, cambiar y borrar listas. Las canciones de una lista que hoy no están en la biblioteca no se pierden."""
+    keys = lambda ids: [sub_get(ix["lib"]["tracks"], i, "esa canción")["pk"] for i in ids[:5000]]
+    raw = q.get("playlistId") if m == "createPlaylist" else q.get("id") if m == "deletePlaylist" else sub_need(q, "playlistId")
+    try:
+        if m == "createPlaylist" and not raw:
+            pid = pl_create(sub_need(q, "name"), keys(q.all("songId")))["id"]
+            m3u_bg(pid)
+        else:
+            pid = int(raw) if (raw or "").isdecimal() else -1
+            with DBLOCK:
+                items = pl_get(pid)["items"]
+            if m == "deletePlaylist":
+                pl_do(pid, "delete", {})
+                return {}
+            shown = [k for k in items if k in ix["bypk"]]  # lo que ve la app: los índices se refieren a esto
+            if m == "createPlaylist":  # con playlistId, reemplaza el contenido
+                new = keys(q.all("songId")) + [k for k in items if k not in ix["bypk"]]
+            else:
+                out = {shown[int(i)] for i in q.all("songIndexToRemove") if i.isdecimal() and int(i) < len(shown)}
+                new = [k for k in items if k not in out] + keys(q.all("songIdToAdd"))
+            with DBLOCK:
+                pl_save(pid, list(dict.fromkeys(new)))
+                CON.commit()
+            if q.get("name"):
+                pl_do(pid, "rename", {"name": q["name"]})
+            else:
+                m3u_bg(pid)
+            if m == "updatePlaylist":
+                return {}
+        with DBLOCK:
+            p = pl_get(pid)
+    except Bad as e:
+        raise SubError(70, str(e))
+    return {"playlist": sub_playlist(ix, p, sub_plays(), True)}
+
+
+# Versiones ligeras (fase S3): solo si la app las pide, para no gastar datos móviles con FLAC. Se hacen completas en la
+# caché y luego se envían: así se sabe el tamaño y se puede adelantar la canción.
+SUB_LIGHT = {"mp3": ("mp3", "audio/mpeg", ["-c:a", "libmp3lame"], (64, 96, 128, 160, 192, 256, 320)),
+             "opus": ("opus", "audio/ogg", ["-c:a", "libopus", "-f", "ogg"], (48, 64, 96, 128, 160, 192, 256))}
+SUB_CACHE_MAX = 2 * 1024 ** 3
+SUB_CONV = threading.Semaphore(2)
+SUB_CONV_LOCKS = {}
+
+
+def sub_light_plan(t, q):
+    """(formato, kbps) si hay que convertir la canción para esta petición; None si va el original."""
+    fmt, top = q.get("format", "").lower(), sub_int(q, "maxBitRate", 0)
+    if fmt == "raw" or not has_ffmpeg() or not t["duration"]:
+        return None
+    now = ((t["size"] or 0) - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000
+    ext = os.path.splitext(t["path"])[1].lower()[1:]
+    fmt = {"ogg": "opus", "oga": "opus"}.get(fmt, fmt)
+    other = fmt in SUB_LIGHT and fmt != {"ogg": "opus", "oga": "opus"}.get(ext, ext)
+    if not other and not (top and now > top * 1.1):
+        return None
+    fmt = fmt if fmt in SUB_LIGHT else "mp3"  # lo que cualquier aparato entiende
+    rates = SUB_LIGHT[fmt][3]
+    return fmt, max((r for r in rates if r <= (top or 192)), default=rates[0])
+
+
+def sub_prune():
+    """Mantiene la caché de versiones ligeras y portadas por debajo del límite: borra lo que lleva más sin usarse."""
+    files = []
+    for f in [*CACHE.glob("ligera-*"), *CACHE.glob("portada-*")]:
+        try:
+            st = f.stat()
+            files.append((st.st_mtime, st.st_size, f))
+        except OSError:
+            pass
+    total = sum(x[1] for x in files)
+    for _, size, f in sorted(files, key=lambda x: x[0]):
+        if total <= SUB_CACHE_MAX:
+            break
+        try:
+            f.unlink()
+            total -= size
+        except OSError:
+            pass
+
+
+def sub_light(t, fmt, kbps):
+    """(ruta, tipo MIME) de la versión ligera, o None si no se pudo convertir."""
+    ext, ctype, codec, _ = SUB_LIGHT[fmt]
+    out = CACHE / f"ligera-{hid(t['path'] + '|' + str(t['mtime']), 20)}-{kbps}.{ext}"
+    with SUB_LOCK:
+        lock = SUB_CONV_LOCKS.setdefault(out.name, threading.Lock())
+    with lock:  # dos peticiones de la misma canción no la convierten dos veces
+        if out.exists():
+            os.utime(out)
+        else:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_name(out.name + ".tmp")
+            with SUB_CONV:
+                try:
+                    ok = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", t["path"], "-map", "0:a:0", "-b:a", f"{kbps}k",
+                                         *codec, *([] if fmt == "opus" else ["-f", "mp3"]), str(tmp)],
+                                        capture_output=True, stdin=subprocess.DEVNULL, timeout=300).returncode == 0
+                except (OSError, subprocess.SubprocessError):
+                    ok = False
+            if ok:
+                tmp.replace(out)
+                sub_prune()
+            else:
+                tmp.unlink(missing_ok=True)
+    return (str(out), ctype) if out.exists() else None
+
+
 def sub_call(m, q):
     """Un método de Subsonic que responde datos (no archivos)."""
     if m == "ping":
@@ -3609,12 +3793,10 @@ def sub_call(m, q):
     if m == "getMusicFolders":
         return {"musicFolders": {"musicFolder": [{"id": 1, "name": "Surco"}]}}
     if m == "getUser":
-        no = {k + "Role": False for k in ("admin", "settings", "upload", "playlist", "coverArt", "comment", "podcast",
+        no = {k + "Role": False for k in ("admin", "settings", "upload", "coverArt", "comment", "podcast",
                                          "share", "jukebox", "videoConversion")}
-        return {"user": {"username": SUB_USER, "scrobblingEnabled": True, "streamRole": True, "downloadRole": True,
+        return {"user": {"username": SUB_USER, "scrobblingEnabled": True, "streamRole": True, "downloadRole": True, "playlistRole": True,
                          **no, "folder": [1]}}
-    if m in ("getStarred", "getStarred2"):
-        return {m[3].lower() + m[4:]: {}}  # sin favoritos todavía (fase S2)
     ix, plays = sub_index(), sub_plays()
     if m == "getArtists":
         return {"artists": {"ignoredArticles": "", "index": sub_artists(ix)}}
@@ -3623,7 +3805,7 @@ def sub_call(m, q):
                             "lastModified": round(1000 * max((a["created"] for a in ix["albums"].values()), default=0))}}
     if m == "getArtist":
         ar = sub_get(ix["artists"], sub_need(q, "id"), "ese artista")
-        return {"artist": {**sub_artist(ar), "album": [sub_album(a, plays) for a in ar["albums"]]}}
+        return {"artist": {**sub_artist(ar, plays), "album": [sub_album(a, plays) for a in ar["albums"]]}}
     if m == "getAlbum":
         a = sub_get(ix["albums"], sub_need(q, "id"), "ese disco")
         return {"album": {**sub_album(a, plays), "song": [sub_song(ix, t, plays) for t in a["tracks"]]}}
@@ -3669,10 +3851,72 @@ def sub_call(m, q):
         if not p:
             raise SubError(70, "No encontré esa lista.")
         return {"playlist": sub_playlist(ix, p, plays, True)}
-    if m == "scrobble":
+    if m in ("createPlaylist", "updatePlaylist", "deletePlaylist"):
+        return sub_edit_playlist(ix, m, q)
+    if m in ("getStarred", "getStarred2"):
+        old, stars = m == "getStarred", plays.stars
+        when = lambda kind, table: sorted((x for i, x in table.items() if (kind, i) in stars), key=lambda x: -stars[kind, x["id"]])
+        return {m[3].lower() + m[4:]: {"artist": [sub_artist(x, plays) for x in when("artist", ix["artists"])],
+                                       "album": [sub_album(x, plays, old) for x in when("album", ix["albums"])],
+                                       "song": [sub_song(ix, t, plays) for _, t in ix["songs"] if t["pk"] in plays.songs]}}
+    if m in ("star", "unstar"):
+        songs, marks = [], []
+        for i in q.all("id") + q.all("albumId") + q.all("artistId"):
+            if i in ix["lib"]["tracks"]:
+                songs.append(ix["lib"]["tracks"][i]["pk"])
+            else:
+                marks.append(("album" if i in ix["albums"] else "artist", i))
+                if i not in ix["albums"]:
+                    sub_get(ix["artists"], i, "eso que quieres marcar")
+        if not songs and not marks:
+            raise SubError(10, "Falta «id».")
+        with DBLOCK:
+            if m == "star":
+                CON.executemany("INSERT OR IGNORE INTO stars VALUES(?,?,?)", [(k, i, time.time()) for k, i in marks])
+            else:
+                CON.executemany("DELETE FROM stars WHERE kind=? AND key=?", marks)
+            CON.commit()
+        if songs:
+            fav_set(songs, m == "star")
+        return {}
+    if m == "getLyricsBySongId":
         t = sub_get(ix["lib"]["tracks"], sub_need(q, "id"), "esa canción")
+        ly = find_lyrics(t)
+        lines = [{"start": round(x["t"] * 1000), "value": x["line"]} for x in ly["synced"]] or \
+                [{"value": x} for x in ly["plain"].split("\n") if ly["plain"]]
+        return {"lyricsList": {"structuredLyrics": [{"displayArtist": t["artist"] or t["alartist"], "displayTitle": t["title"],
+                                                     "lang": "und", "synced": bool(ly["synced"]), "line": lines}] if lines else []}}
+    if m == "getLyrics":  # la forma vieja: por artista y título
+        ar, ti = sub_fold(q.get("artist")), sub_fold(q.get("title"))
+        t = next((t for _, t in ix["songs"] if ti and sub_fold(t["title"]) == ti and
+                  (not ar or ar in (sub_fold(t["artist"]), sub_fold(t["alartist"])))), None)
+        text = find_lyrics(t)["plain"] if t else ""
+        return {"lyrics": {"artist": t["artist"] or t["alartist"], "title": t["title"], "value": text} if text else {}}
+    if m == "savePlayQueue":
+        ids = [i for i in q.all("id") if i in ix["lib"]["tracks"]][:5000]
+        data = {"ids": ids, "current": q.get("current", ""), "position": sub_int(q, "position", 0), "time": time.time(),
+                "by": q.get("c", "")[:40]}
+        with DBLOCK:
+            CON.execute("INSERT OR REPLACE INTO playqueue VALUES(1,?)", (json.dumps(data),))
+            CON.commit()
+        return {}
+    if m == "getPlayQueue":
+        with DBLOCK:
+            row = CON.execute("SELECT data FROM playqueue WHERE id=1").fetchone()
+        d = json.loads(row[0]) if row else {"ids": []}
+        T = [ix["lib"]["tracks"][i] for i in d["ids"] if i in ix["lib"]["tracks"]]
+        if not T:
+            return {}
+        o = {"position": d["position"], "username": SUB_USER, "changed": sub_iso(d["time"]), "changedBy": d["by"],
+             "entry": [sub_song(ix, t, plays) for t in T]}
+        if d["current"] in d["ids"]:
+            o["current"] = d["current"]
+        return {"playQueue": o}
+    if m == "scrobble":
+        T = [sub_get(ix["lib"]["tracks"], i, "esa canción") for i in q.all("id") or [sub_need(q, "id")]]
         if q.get("submission", "true").lower() != "false":  # «false» solo avisa que empezó a sonar
-            count_play(t["pk"])
+            for t in T:
+                count_play(t["pk"])
         return {}
     raise SubError(0, "Surco todavía no ofrece esa función.")
 
@@ -3882,16 +4126,9 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True, "dir": d})
                 m = re.fullmatch(r"/api/playlists/(\d+)/(rename|delete|add|remove|move|export)", path)
                 if m:
-                    pid, act = int(m.group(1)), m.group(2)
-                    old = None
-                    if act in ("rename", "delete"):
-                        with DBLOCK:
-                            old = pl_get(pid)["name"]
-                    r = pl_action(pid, act, data)
-                    if act != "export":
-                        m3u_bg(None if act == "delete" else pid, drop=old if old and (act == "delete" or
-                               safe_name(old) != safe_name(r["playlist"]["name"])) else None)
-                    return self.send_json(r)
+                    return self.send_json(pl_do(int(m.group(1)), m.group(2), data))
+                if path == "/api/playlists/star":
+                    return self.send_json({"playlist": fav_set(pl_keys(data.get("keys")), bool(data.get("on", True)))})
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
             except OSError as e:
@@ -4023,7 +4260,7 @@ class Rest(H):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self.send_error(400)
-        if not 0 <= n <= 65536:
+        if not 0 <= n <= 1 << 20:
             return self.send_error(413)
         self.rest(urlparse(self.path).query + "&" + self.rfile.read(n).decode("utf-8", "replace"))
 
@@ -4047,15 +4284,16 @@ class Rest(H):
         m = re.fullmatch(r"/rest/([A-Za-z0-9]+)(?:\.view)?", urlparse(self.path).path)
         if not m:
             return self.send_error(404)
-        q, m = dict(parse_qsl(query, keep_blank_values=True)), m[1]
+        q, m = SubQuery(parse_qsl(query, keep_blank_values=True)), m[1]
         try:
             try:
                 if m == "getOpenSubsonicExtensions":  # la especificación pide que sea pública
                     return self.reply(q, {"openSubsonicExtensions": [{"name": "apiKeyAuthentication", "versions": [1]},
-                                                                     {"name": "formPost", "versions": [1]}]})
+                                                                     {"name": "formPost", "versions": [1]},
+                                                                     {"name": "songLyrics", "versions": [1]}]})
                 sub_auth(q, self.client_address[0])
                 if m in ("stream", "download"):
-                    return self.song(m, sub_need(q, "id"))
+                    return self.song(m, sub_need(q, "id"), q)
                 if m == "getCoverArt":
                     return self.art(sub_need(q, "id"), sub_int(q, "size", 0))
                 self.reply(q, sub_call(m, q))
@@ -4064,12 +4302,16 @@ class Rest(H):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
 
-    def song(self, m, i):
+    def song(self, m, i, q):
         t = sub_get(build_library()["tracks"], i, "esa canción")
         if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
             if not os.path.isfile(t["path"]):
                 raise SubError(70, "Ese archivo no está disponible.")
             return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
+        plan = sub_light_plan(t, q) if t["src"] == "local" and os.path.isfile(t["path"]) else None
+        light = sub_light(t, *plan) if plan else None
+        if light:
+            return self.send_audio(*light)
         self.audio(i)
 
     def art(self, i, size):

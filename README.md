@@ -302,8 +302,10 @@ Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu m
 **Paso 2.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y escribe esos tres datos.
 
 - Funciona **mientras Surco esté abierto**. Para dejarlo siempre disponible, corre `surco --no-window`.
-- Se envía el archivo original, sin bajar la calidad. Lo que escuchas en el celular cuenta en tus reproducciones, y puedes ver tus listas (por ahora no editarlas desde ahí).
-- Las apps solo pueden **leer**: no cambian ni borran tu música. **Cambiar contraseña** desconecta todas las apps.
+- Se envía el archivo original, sin bajar la calidad. Para gastar menos datos, pon un límite de calidad en tu app (por ejemplo, Opus o MP3 a 128 kbps): Surco convierte la canción y guarda la versión ligera, hasta 2 GB. Esto necesita ffmpeg.
+- Lo que escuchas en el celular cuenta en tus reproducciones. También puedes ver las letras y **crear, editar y borrar tus listas**.
+- Las canciones que marcas con estrella o corazón se guardan en la lista **Favoritos**, que también ves en Surco. En la computadora, usa el menú **⋯** de una pista.
+- Las apps no pueden cambiar ni borrar tus **archivos de música**. **Cambiar contraseña** desconecta todas las apps.
 - Si no conecta, revisa que los dos aparatos estén en la misma red y que el firewall de la computadora permita el puerto 4533.
 
 > **Solo para tu casa.** La conexión no va cifrada: no abras ese puerto en tu módem. Para escuchar fuera de casa usa una red privada como Tailscale.

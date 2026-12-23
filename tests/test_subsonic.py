@@ -1,4 +1,4 @@
-"""Servidor para otras apps (plan servidor-y-clientes, §3, fase S1)."""
+"""Servidor para otras apps (plan servidor-y-clientes, §3, fases S1 a S3)."""
 import hashlib, json, os, socket, stat, tempfile, unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -41,7 +41,11 @@ class Base(unittest.TestCase):
 
     def raw(self, m, auth=None, **q):
         auth = {"u": "surco", "p": self.st["password"]} if auth is None else auth
-        return urlopen(f"{self.base}/rest/{m}?" + urlencode({**auth, "c": "prueba", "v": "1.16.1", "f": "json", **q}), timeout=10)
+        return urlopen(f"{self.base}/rest/{m}?" + urlencode({**auth, "c": "prueba", "v": "1.16.1", "f": "json", **q}, doseq=True),
+                       timeout=20)
+
+    def songs(self, name="Ñandú"):
+        return self.call("getAlbum", id=self.album(name)["id"])["album"]["song"]
 
     def call(self, m, auth=None, **q):
         return json.loads(self.raw(m, auth, **q).read())["subsonic-response"]
@@ -206,6 +210,134 @@ class Files(Base):
         with mock.patch.object(surco, "has_ffmpeg", lambda: False):
             self.assertEqual(self.raw("getCoverArt", id=al["coverArt"], size=300).status, 200)
         self.assertEqual(self.call("getCoverArt", id=self.album("Zeta")["id"])["error"]["code"], 70)
+
+
+class Write(Base):
+    def titles(self, pid):
+        return [x["title"] for x in self.call("getPlaylist", id=pid)["playlist"].get("entry", [])]
+
+    def test_playlist_create_edit_delete(self):
+        a, b = (s["id"] for s in self.songs())
+        c = self.songs("Zeta")[0]["id"]
+        pid = self.call("createPlaylist", name="Del cel", songId=[a, b])["playlist"]["id"]
+        self.assertEqual(self.titles(pid), ["Canción Uno", "Dos & <tres>"])
+        self.call("updatePlaylist", playlistId=pid, name="Otra", songIdToAdd=c, songIndexToRemove=0)
+        self.assertEqual(self.titles(pid), ["Dos & <tres>", "Solo"])
+        self.assertEqual(self.call("getPlaylist", id=pid)["playlist"]["name"], "Otra")
+        self.call("createPlaylist", playlistId=pid, songId=[c, a])
+        self.assertEqual(self.titles(pid), ["Solo", "Canción Uno"])
+        self.call("deletePlaylist", id=pid)
+        self.assertEqual(self.call("getPlaylist", id=pid)["error"]["code"], 70)
+
+    def test_missing_songs_survive_an_edit(self):
+        a, b = (s["id"] for s in self.songs())
+        pk = {i: surco.build_library()["tracks"][i]["pk"] for i in (a, b)}
+        pid = surco.pl_create("Con huecos", ["no|esta|hoy", pk[a], pk[b]])["id"]
+        self.call("updatePlaylist", playlistId=pid, songIndexToRemove=0)  # el 0 que ve la app es «Canción Uno»
+        self.assertEqual(surco.pl_get(pid)["items"], ["no|esta|hoy", pk[b]])
+        self.call("createPlaylist", playlistId=pid, songId=a)
+        self.assertEqual(surco.pl_get(pid)["items"], [pk[a], "no|esta|hoy"])
+
+    def test_playlist_errors(self):
+        self.assertEqual(self.call("createPlaylist")["error"]["code"], 10)
+        self.assertEqual(self.call("createPlaylist", name="x", songId="nada")["error"]["code"], 70)
+        self.assertNotIn("x", [p["name"] for p in surco.pl_all()])
+        for m, k in (("updatePlaylist", "playlistId"), ("deletePlaylist", "id")):
+            for v in ("99999", "abc", "-1"):
+                self.assertEqual(self.call(m, **{k: v})["error"]["code"], 70)
+
+    def test_favorites(self):
+        s, al = self.songs()[0], self.album()
+        self.call("star", id=s["id"], albumId=al["id"], artistId=al["artistId"])
+        r = self.call("getStarred2")["starred2"]
+        self.assertEqual([[x.get("title", x["name"] if "name" in x else "") for x in r[k]] for k in ("song", "album", "artist")],
+                         [["Canción Uno"], ["Ñandú"], ["Björk"]])
+        self.assertIn("starred", self.call("getSong", id=s["id"])["song"])
+        fav = [p for p in surco.pl_all() if p.get("fav")]
+        self.assertEqual([(p["name"], len(p["items"])) for p in fav], [("Favoritos", 1)])
+        self.assertEqual([a["name"] for a in self.call("getAlbumList2", type="starred")["albumList2"]["album"]], ["Ñandú"])
+        self.call("star", id=s["id"])  # dos veces no la duplica
+        self.assertEqual(len(surco.pl_get(fav[0]["id"])["items"]), 1)
+        self.call("unstar", id=s["id"], albumId=al["id"], artistId=al["artistId"])
+        self.assertFalse(any(self.call("getStarred2")["starred2"].values()))
+        self.assertNotIn("starred", self.call("getSong", id=s["id"])["song"])
+        self.assertEqual(self.call("star", id="nada")["error"]["code"], 70)
+        self.assertEqual(self.call("star")["error"]["code"], 10)
+        surco.pl_do(fav[0]["id"], "delete", {})  # si borras la lista, la siguiente estrella la vuelve a crear
+        self.call("star", id=s["id"])
+        self.assertEqual(len(self.call("getStarred")["starred"]["song"]), 1)
+        self.call("unstar", id=s["id"])
+
+    def test_lyrics(self):
+        s = self.songs()[0]
+        lrc = os.path.splitext(self.a)[0] + ".lrc"
+        self.assertEqual(self.call("getLyricsBySongId", id=s["id"])["lyricsList"]["structuredLyrics"], [])
+        with open(lrc, "w", encoding="utf-8") as f:
+            f.write("[00:01.50]hola\n[00:03.00]adiós\n")
+        try:
+            ly = self.call("getLyricsBySongId", id=s["id"])["lyricsList"]["structuredLyrics"][0]
+            self.assertEqual((ly["synced"], ly["line"]), (True, [{"start": 1500, "value": "hola"}, {"start": 3000, "value": "adiós"}]))
+            self.assertEqual(self.call("getLyrics", artist="bjork", title="cancion uno")["lyrics"]["value"], "hola\nadiós")
+            root = ElementTree.fromstring(self.raw("getLyricsBySongId", id=s["id"], f="xml").read())
+            self.assertEqual([x.text for x in root.iter(NS + "line")], ["hola", "adiós"])
+        finally:
+            os.remove(lrc)
+
+    def test_play_queue(self):
+        a, b = (s["id"] for s in self.songs())
+        self.call("savePlayQueue", id=[b, a], current=a, position=4200)
+        r = self.call("getPlayQueue")["playQueue"]
+        self.assertEqual(([x["id"] for x in r["entry"]], r["current"], r["position"], r["changedBy"]), ([b, a], a, 4200, "prueba"))
+
+    def test_app_page_can_star(self):
+        pk = surco.build_library()["tracks"][self.songs()[1]["id"]]["pk"]
+        self.assertTrue(surco.fav_set([pk], True)["fav"])
+        self.assertIn("starred", self.songs()[1])
+        self.assertEqual(surco.fav_set([pk], False)["items"], [])
+
+
+class Light(Base):
+    def get(self, i, **q):
+        r = self.raw("stream", id=i, **q)
+        return r.headers["Content-Type"], r.read()
+
+    def test_only_when_asked(self):
+        i, data = self.songs()[0]["id"], open(self.a, "rb").read()
+        self.assertEqual(self.get(i)[1], data)
+        self.assertEqual(self.get(i, format="raw", maxBitRate=64)[1], data)
+        self.assertEqual(self.get(i, maxBitRate=9999)[1], data)
+
+    def test_converts_and_reuses(self):
+        i = self.songs()[0]["id"]
+        kind, first = self.get(i, format="opus", maxBitRate=96)
+        self.assertEqual((kind, first[:4]), ("audio/ogg", b"OggS"))
+        with mock.patch.object(surco.subprocess, "run", side_effect=AssertionError("ya estaba en la caché")):
+            self.assertEqual(self.get(i, format="opus", maxBitRate=96)[1], first)
+        self.assertEqual(self.get(i, maxBitRate=64)[0], "audio/mpeg")
+        self.assertFalse(list(surco.CACHE.glob("ligera-*.tmp")))
+        url = f"{self.base}/rest/stream?" + urlencode({"apiKey": self.st["password"], "id": i, "format": "opus", "maxBitRate": 96})
+        r = urlopen(Request(url, headers={"Range": "bytes=5-9"}), timeout=5)
+        self.assertEqual((r.status, r.read()), (206, first[5:10]))
+
+    def test_original_if_it_cannot_convert(self):
+        i, data = self.songs()[0]["id"], open(self.a, "rb").read()
+        with mock.patch.object(surco, "has_ffmpeg", lambda: False):
+            self.assertEqual(self.get(i, format="mp3", maxBitRate=96)[1], data)
+        with mock.patch.object(surco.subprocess, "run", side_effect=OSError):
+            self.assertEqual(self.get(i, format="mp3", maxBitRate=160)[1], data)
+
+    def test_download_is_always_the_original(self):
+        i = self.songs()[0]["id"]
+        self.assertEqual(self.raw("download", id=i, format="mp3", maxBitRate=64).read(), open(self.a, "rb").read())
+
+    def test_cache_limit_drops_the_oldest(self):
+        surco.CACHE.mkdir(parents=True, exist_ok=True)
+        old, new = surco.CACHE / "ligera-vieja.mp3", surco.CACHE / "ligera-nueva.mp3"
+        old.write_bytes(b"x" * 100), new.write_bytes(b"x" * 100)
+        os.utime(old, (1, 1))
+        with mock.patch.object(surco, "SUB_CACHE_MAX", new.stat().st_size):
+            surco.sub_prune()
+        self.assertFalse(old.exists())
 
 
 class Lifecycle(unittest.TestCase):
