@@ -1,0 +1,239 @@
+"""Servidor para otras apps (plan servidor-y-clientes, §3, fase S1)."""
+import hashlib, json, os, socket, stat, tempfile, unittest
+from unittest import mock
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree
+from tests.base import surco, sample
+from tests.test_meta import library
+
+NS = "{http://subsonic.org/restapi}"
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        cls.a = sample("flac", cls.d, name="01 a", title="Canción Uno", album="Ñandú", artist="Björk", track="1",
+                       date="1999", genre="Pop", cover=True)
+        sample("mp3", cls.d, name="02 b", title="Dos & <tres>", album="Ñandú", artist="Björk", track="2", date="1999", genre="Pop")
+        os.mkdir(os.path.join(cls.d, "z"))
+        sample("opus", os.path.join(cls.d, "z"), name="x", title="Solo", album="Zeta", artist="Ana", track="1", date="2020", genre="Rock")
+        os.remove(os.path.join(cls.d, "_cover.png"))  # si no, Zeta la tomaría como portada de carpeta
+        library(cls.d)
+        surco.sub_set(port=free_port())
+        cls.st = surco.sub_post("config", {"enabled": True})
+        cls.base = f"http://127.0.0.1:{cls.st['port']}"
+
+    @classmethod
+    def tearDownClass(cls):
+        surco.sub_post("config", {"enabled": False})
+
+    def setUp(self):
+        surco.SUB["fails"].clear()
+
+    def raw(self, m, auth=None, **q):
+        auth = {"u": "surco", "p": self.st["password"]} if auth is None else auth
+        return urlopen(f"{self.base}/rest/{m}?" + urlencode({**auth, "c": "prueba", "v": "1.16.1", "f": "json", **q}), timeout=10)
+
+    def call(self, m, auth=None, **q):
+        return json.loads(self.raw(m, auth, **q).read())["subsonic-response"]
+
+    def album(self, name="Ñandú"):
+        return next(a for a in self.call("getAlbumList2", type="alphabeticalByName")["albumList2"]["album"] if a["name"] == name)
+
+
+class Auth(Base):
+    def code(self, auth):
+        r = self.call("ping", auth)
+        return r["status"] if r["status"] == "ok" else r["error"]["code"]
+
+    def test_all_ways_to_sign_in(self):
+        k = self.st["password"]
+        tok = hashlib.md5((k + "sal").encode()).hexdigest()
+        self.assertEqual(self.code({"u": "surco", "p": k}), "ok")
+        self.assertEqual(self.code({"u": "surco", "p": "enc:" + k.encode().hex()}), "ok")
+        self.assertEqual(self.code({"u": "surco", "t": tok, "s": "sal"}), "ok")
+        self.assertEqual(self.code({"apiKey": k}), "ok")
+
+    def test_wrong_credentials(self):
+        k = self.st["password"]
+        for auth, code in (({"u": "surco", "p": "no"}, 40), ({"u": "otro", "p": k}, 40), ({"u": "surco", "p": "enc:zz"}, 40),
+                           ({"u": "surco", "t": "0" * 32, "s": "x"}, 40), ({"apiKey": "ñ"}, 44), ({"apiKey": k, "u": "surco"}, 43),
+                           ({"u": "surco"}, 10), ({"x": "1"}, 10)):
+            self.assertEqual(self.code(auth), code, auth)
+
+    def test_files_need_auth_too(self):
+        i = next(iter(surco.build_library()["tracks"]))
+        for m in ("stream", "download", "getCoverArt"):
+            body = self.raw(m, {"u": "surco", "p": "no"}, id=i).read()
+            self.assertEqual(json.loads(body)["subsonic-response"]["error"]["code"], 40)
+
+    def test_too_many_failures_block(self):
+        for _ in range(surco.SUB_FAILS):
+            self.code({"u": "surco", "p": "no"})
+        with self.assertRaises(HTTPError) as e:
+            self.raw("ping")
+        self.assertEqual(e.exception.code, 429)
+
+    def test_only_rest_is_served(self):
+        for p in ("/", "/index.html", "/api/ping", "/api/subsonic", "/api/library", "/rest/", "/rest/../api/ping", "/audio/x", "/cover/x"):
+            with self.assertRaises(HTTPError) as e:
+                urlopen(self.base + p, timeout=5)
+            self.assertEqual(e.exception.code, 404, p)
+        with self.assertRaises(HTTPError) as e:
+            urlopen(Request(self.base + "/api/dirs", b"{}", {"X-Surco": "1"}), timeout=5)
+        self.assertEqual(e.exception.code, 404)
+
+    def test_new_password_replaces_old(self):
+        old = self.st["password"]
+        type(self).st = surco.sub_post("newkey", {})
+        self.assertNotEqual(self.st["password"], old)
+        self.assertEqual(self.code({"apiKey": old}), 44)
+        self.assertEqual(self.code({"apiKey": self.st["password"]}), "ok")
+
+    @unittest.skipIf(os.name == "nt", "permisos de Unix")
+    def test_config_is_private(self):
+        self.assertEqual(stat.S_IMODE(os.stat(surco.CONFIG).st_mode), 0o600)
+
+
+class Browse(Base):
+    def test_extensions_are_public(self):
+        names = [x["name"] for x in self.call("getOpenSubsonicExtensions", {})["openSubsonicExtensions"]]
+        self.assertIn("apiKeyAuthentication", names)
+
+    def test_artist_album_song(self):
+        ix = self.call("getArtists")["artists"]["index"]
+        self.assertEqual([(i["name"], [a["name"] for a in i["artist"]]) for i in ix], [("A", ["Ana"]), ("B", ["Björk"])])
+        ar = self.call("getArtist", id=ix[1]["artist"][0]["id"])["artist"]
+        al = self.call("getAlbum", id=ar["album"][0]["id"])["album"]
+        self.assertEqual((al["name"], al["year"], al["songCount"], al["genre"]), ("Ñandú", 1999, 2, "Pop"))
+        s = al["song"][0]
+        self.assertEqual((s["title"], s["track"], s["suffix"], s["contentType"], s["samplingRate"]),
+                         ("Canción Uno", 1, "flac", "audio/flac", 44100))
+        self.assertEqual(self.call("getSong", id=s["id"])["song"], s)
+        self.assertNotIn(self.d, json.dumps(al))  # la ruta verdadera no sale
+
+    def test_folder_browsing_for_old_apps(self):
+        ar = self.call("getIndexes")["indexes"]["index"][1]["artist"][0]
+        al = self.call("getMusicDirectory", id=ar["id"])["directory"]["child"][0]
+        self.assertTrue(al["isDir"])
+        self.assertEqual([s["title"] for s in self.call("getMusicDirectory", id=al["id"])["directory"]["child"]],
+                         ["Canción Uno", "Dos & <tres>"])
+
+    def test_album_lists(self):
+        names = lambda **q: [a["name"] for a in self.call("getAlbumList2", **q)["albumList2"]["album"]]
+        self.assertEqual(names(type="alphabeticalByName"), ["Ñandú", "Zeta"])
+        self.assertEqual(names(type="alphabeticalByArtist"), ["Zeta", "Ñandú"])
+        self.assertEqual(names(type="alphabeticalByName", size=1, offset=1), ["Zeta"])
+        self.assertEqual(names(type="byYear", fromYear=2021, toYear=1990), ["Zeta", "Ñandú"])
+        self.assertEqual(names(type="byGenre", genre="rock"), ["Zeta"])
+        self.assertEqual(sorted(names(type="random")), ["Zeta", "Ñandú"])
+        self.assertEqual(self.call("getAlbumList2", type="nada")["error"]["code"], 0)
+        self.assertEqual(self.call("getAlbumList2")["error"]["code"], 10)
+
+    def test_search(self):
+        r = self.call("search3", query="cancion bjork")["searchResult3"]
+        self.assertEqual([s["title"] for s in r["song"]], ["Canción Uno"])
+        r = self.call("search3", query='""', songCount=2, songOffset=1)["searchResult3"]
+        self.assertEqual((len(r["song"]), len(r["album"]), len(r["artist"])), (2, 2, 2))
+
+    def test_genres_random_and_by_genre(self):
+        g = {x["value"]: x["songCount"] for x in self.call("getGenres")["genres"]["genre"]}
+        self.assertEqual(g, {"Pop": 2, "Rock": 1})
+        self.assertEqual(len(self.call("getRandomSongs", size=2)["randomSongs"]["song"]), 2)
+        self.assertEqual(self.call("getSongsByGenre", genre="Rock")["songsByGenre"]["song"][0]["title"], "Solo")
+
+    def test_playlists_and_scrobble(self):
+        s = self.call("getAlbum", id=self.album()["id"])["album"]["song"][1]
+        pk = surco.build_library()["tracks"][s["id"]]["pk"]
+        pid = surco.pl_create("Mi lista", [pk, "ya|no|existe"])["id"]
+        self.assertIn("Mi lista", [p["name"] for p in self.call("getPlaylists")["playlists"]["playlist"]])
+        self.assertEqual([x["id"] for x in self.call("getPlaylist", id=pid)["playlist"]["entry"]], [s["id"]])
+        self.call("scrobble", id=s["id"], submission="false")
+        self.assertEqual(self.call("getSong", id=s["id"])["song"]["playCount"], 0)
+        self.call("scrobble", id=s["id"])
+        self.assertEqual(self.call("getSong", id=s["id"])["song"]["playCount"], 1)
+        self.assertEqual([a["name"] for a in self.call("getAlbumList2", type="recent")["albumList2"]["album"]], ["Ñandú"])
+
+    def test_errors(self):
+        self.assertEqual(self.call("getAlbum", id="nada")["error"]["code"], 70)
+        self.assertEqual(self.call("getAlbum")["error"]["code"], 10)
+        self.assertEqual(self.call("createShare")["error"]["code"], 0)
+
+    def test_xml_is_the_default(self):
+        root = ElementTree.fromstring(self.raw("getAlbum.view", id=self.album()["id"], f="xml").read())
+        self.assertEqual((root.tag, root.get("status"), root.get("openSubsonic")), (NS + "subsonic-response", "ok", "true"))
+        self.assertEqual([s.get("title") for s in root.iter(NS + "song")], ["Canción Uno", "Dos & <tres>"])
+        g = ElementTree.fromstring(self.raw("getGenres", f="xml").read())
+        self.assertEqual([x.text for x in g.iter(NS + "genre")], ["Pop", "Rock"])
+
+    def test_post_form(self):
+        body = urlencode({"apiKey": self.st["password"], "f": "json"}).encode()
+        r = json.loads(urlopen(self.base + "/rest/ping", body, timeout=5).read())["subsonic-response"]
+        self.assertEqual(r["status"], "ok")
+
+
+class Files(Base):
+    def test_stream_original_and_range(self):
+        s = self.call("getAlbum", id=self.album()["id"])["album"]["song"][0]
+        data = open(self.a, "rb").read()
+        for m in ("stream", "download"):
+            r = self.raw(m, id=s["id"])
+            self.assertEqual((r.headers["Content-Type"], r.read()), ("audio/flac", data))
+        url = f"{self.base}/rest/stream?" + urlencode({"apiKey": self.st["password"], "id": s["id"]})
+        r = urlopen(Request(url, headers={"Range": "bytes=10-19"}), timeout=5)
+        self.assertEqual((r.status, r.read()), (206, data[10:20]))
+
+    def test_path_as_id_is_refused(self):
+        for i in (self.a, "../../etc/passwd", "/etc/passwd"):
+            for m in ("stream", "download", "getCoverArt"):
+                self.assertEqual(self.call(m, id=i)["error"]["code"], 70)
+
+    def test_cover_and_thumbnail(self):
+        al = self.album()
+        r = self.raw("getCoverArt", id=al["coverArt"])
+        self.assertTrue(r.headers["Content-Type"].startswith("image/"))
+        r = self.raw("getCoverArt", id=al["coverArt"], size=300)
+        self.assertEqual((r.headers["Content-Type"], r.read(2)), ("image/jpeg", b"\xff\xd8"))
+        with mock.patch.object(surco, "has_ffmpeg", lambda: False):
+            self.assertEqual(self.raw("getCoverArt", id=al["coverArt"], size=300).status, 200)
+        self.assertEqual(self.call("getCoverArt", id=self.album("Zeta")["id"])["error"]["code"], 70)
+
+
+class Lifecycle(unittest.TestCase):
+    def test_off_by_default_and_really_stops(self):
+        self.assertFalse(surco.sub_state()["enabled"])
+        self.assertNotIn("password", surco.sub_state())
+        p = free_port()
+        surco.sub_set(port=p)
+        surco.sub_post("config", {"enabled": True})
+        socket.create_connection(("127.0.0.1", p), 2).close()
+        surco.sub_post("config", {"enabled": False})
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", p), 2)
+
+    def test_busy_port_is_explained(self):
+        with socket.socket() as s:
+            s.bind(("0.0.0.0", 0)); s.listen()
+            surco.sub_set(port=s.getsockname()[1])
+            st = surco.sub_post("config", {"enabled": True})
+            self.assertFalse(st["running"])
+            self.assertIn("ocupado", st["error"])
+        surco.sub_post("config", {"enabled": False})
+
+    def test_bad_port(self):
+        for p in (80, 70000, "4533"):
+            with self.assertRaises(surco.Bad):
+                surco.sub_post("config", {"port": p})
+
+
+if __name__ == "__main__":
+    unittest.main()

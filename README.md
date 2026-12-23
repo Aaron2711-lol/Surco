@@ -18,7 +18,7 @@ Surco es un reproductor para **la música que ya tienes en tu computadora**: arc
 6. [La pila](#parte-6--la-pila)
 7. [Listas de reproducción](#parte-7--listas-de-reproducción)
 8. [Cambiar tus carpetas de música](#parte-8--cambiar-tus-carpetas-de-música)
-9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, lanzamientos nuevos y letras de internet
+9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, lanzamientos nuevos y letras de internet
 10. [Teclas](#parte-10--teclas)
 11. [Si algo sale mal](#si-algo-sale-mal)
 12. [Para curiosos](#para-curiosos): cómo funciona por dentro, el código, opciones
@@ -292,6 +292,21 @@ Los **metadatos** son los datos guardados dentro de cada archivo: título, artis
 - Deshacer no pisa una canción que hayas cambiado después con otro programa.
 
 </details>
+
+### Servidor para otras apps
+
+Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu misma red**, con cualquier app compatible con **Subsonic** (por ejemplo Tempo o Symfonium en Android, Amperfy en iPhone o Feishin en la computadora).
+
+**Paso 1.** Enciende **Servidor para otras apps** en Complementos. Aparecen la dirección, el usuario y la contraseña.
+
+**Paso 2.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y escribe esos tres datos.
+
+- Funciona **mientras Surco esté abierto**. Para dejarlo siempre disponible, corre `surco --no-window`.
+- Se envía el archivo original, sin bajar la calidad. Lo que escuchas en el celular cuenta en tus reproducciones, y puedes ver tus listas (por ahora no editarlas desde ahí).
+- Las apps solo pueden **leer**: no cambian ni borran tu música. **Cambiar contraseña** desconecta todas las apps.
+- Si no conecta, revisa que los dos aparatos estén en la misma red y que el firewall de la computadora permita el puerto 4533.
+
+> **Solo para tu casa.** La conexión no va cifrada: no abras ese puerto en tu módem. Para escuchar fuera de casa usa una red privada como Tailscale.
 
 ### Lanzamientos nuevos
 

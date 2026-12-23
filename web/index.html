@@ -269,6 +269,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .mtab .src{color:var(--mute);font-size:12px}
 .mwarn{margin:14px 0 0;padding:0 0 0 18px;color:var(--mute);font-size:14px}
 .mdone{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sbd{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0}.sbd dt{color:var(--mute)}.sbd dd{margin:0;overflow-wrap:anywhere;user-select:all;font-weight:700}
 .mhist{list-style:none;margin:8px 0 0;padding:0;max-width:860px}
 .mhist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .mhist li span{color:var(--mute)}.mhist li .pill{margin-left:auto}
@@ -489,6 +490,11 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
     <label class="chk"><input type="checkbox" id="mtMb"><span>Comparar con MusicBrainz (usa internet). Solo envía el artista y el nombre del disco que compares.</span></label>
     <div class="btns"><button class="btn ghost" id="mtGo">Abrir la revisión</button></div>
    </div>
+  </section>
+  <section class="addon">
+   <label class="sw"><input type="checkbox" id="sbOn"><span aria-hidden="true"></span>Servidor para otras apps</label>
+   <p>Escucha tu biblioteca desde el celular u otra computadora de tu red, con una app compatible con Subsonic. Funciona mientras Surco esté abierto. Pide contraseña y no deja cambiar tu música.</p>
+   <div id="sbBody" hidden></div>
   </section>
  </div>
 </div>
@@ -993,6 +999,18 @@ $('#mtOn').addEventListener('change',async e=>{meta=await api('/api/meta/config'
 $('#mtMb').addEventListener('change',async e=>{meta=await api('/api/meta/config',{mb:e.target.checked});metaLoad();toast(e.target.checked?'Comparar con MusicBrainz activado.':'Comparar con MusicBrainz apagado: la revisión no usa internet.')});
 $('#mtGo').addEventListener('click',()=>{$('#addons').hidden=true;metaOpen=null;metaDet=null;setView('meta')});
 $('#rMeta').addEventListener('click',async()=>{const id=openAl.id;closeAlbum();metaNote=null;setView('meta');await metaDetail(id);const f=$('#meta .back');if(f)f.focus()});
+/* ---------- complemento: servidor para otras apps ---------- */
+let sub={enabled:false},subT;
+async function subLoad(){clearTimeout(subT);try{sub=await fetch('/api/subsonic').then(r=>r.json())}catch(e){return}subDraw();if(sub.enabled&&!$('#addons').hidden)subT=setTimeout(subLoad,5000)}
+function subDraw(){const b=$('#sbBody');$('#sbOn').checked=sub.enabled;b.hidden=!sub.enabled;if(!sub.enabled){b.innerHTML='';b.dataset.h='';return}
+ const h=sub.error?`<p class="note" role="alert">${esc(sub.error)}</p>`:`<p>En la app, elige servidor <b>Subsonic</b> o <b>Navidrome</b> y escribe:</p>
+  <dl class="sbd"><dt>Dirección</dt><dd>${esc(sub.url)}</dd><dt>Usuario</dt><dd>${esc(sub.user)}</dd><dt>Contraseña</dt><dd>${esc(sub.password)}</dd></dl>
+  <div class="btns"><button class="btn ghost" id="sbNew">Cambiar contraseña</button></div>
+  <p class="stats">${sub.clients.length?'Se han conectado: '+sub.clients.map(c=>`${esc(c.app)} (${esc(c.ip)}, ${new Date(c.last*1000).toLocaleTimeString('es-MX',{timeStyle:'short'})})`).join(', ')+'.':'Todavía no se conecta ninguna app.'}</p>`;
+ if(b.dataset.h!==h){b.innerHTML=h;b.dataset.h=h}}
+$('#openAddons').addEventListener('click',subLoad);
+$('#sbOn').addEventListener('change',async e=>{const r=await api('/api/subsonic/config',{enabled:e.target.checked});if(r.error&&r.enabled===undefined){toast(r.error);return}sub=r;subDraw();subLoad();toast(sub.enabled?(sub.error||'Servidor encendido. Los datos para conectar tu app están abajo.'):'Servidor apagado: ninguna app puede conectarse.')});
+$('#sbBody').addEventListener('click',async e=>{if(e.target.id!=='sbNew')return;sub=await api('/api/subsonic/newkey',{});subDraw();toast('Contraseña nueva. Escríbela otra vez en tus apps.')});
 /* ---------- controles ---------- */
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.s===m));try{localStorage.setItem('surco.sort',m)}catch(e){}}
 function setView(v){if(!['shelf','pile','lists','news','meta'].includes(v)||v==='news'&&!rel.enabled||v==='meta'&&!meta.enabled)v='shelf';view=v;$$('#view button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));

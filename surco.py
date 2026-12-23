@@ -10,12 +10,13 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, hashlib, io, json, mimetypes, os, platform, re, shutil, signal, socket, sqlite3
+import argparse, base64, csv, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qsl, quote, unquote, urlparse
+from xml.etree import ElementTree
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -577,6 +578,11 @@ def load_config():
 
 
 def save_config(cfg):
+    CONFIG.touch(mode=0o600)
+    try:
+        os.chmod(CONFIG, 0o600)  # puede guardar la contraseña del complemento de servidor
+    except OSError:
+        pass
     CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
 
 
@@ -957,6 +963,15 @@ def build_library():
         LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk, sources=srcs,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
+
+
+def count_play(pk):
+    with DBLOCK:
+        CON.execute("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last",
+                    (pk, time.time()))
+        CON.commit()
+    with LIBLOCK:
+        LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
 
 
 def backup_db(con, dest):
@@ -3253,6 +3268,18 @@ def pick_folder(title="Elige tu carpeta de música"):
     return None
 
 
+def cover_bytes(c):
+    """(imagen, tipo MIME) de una entrada de LIB["covers"]."""
+    if c[0] == "file":
+        return Path(c[1]).read_bytes(), mimetypes.guess_type(c[1])[0] or "image/jpeg"
+    _, path, off, ln, mime = c
+    if off == -1:  # portada en base64 dentro de Ogg/Opus
+        return read_tags(path, os.path.getsize(path), want_pic=True).get("_picbytes", b""), mime or "image/jpeg"
+    with open(path, "rb") as f:
+        f.seek(off)
+        return f.read(ln), mime or "image/jpeg"
+
+
 def alac_to_flac(t):
     CACHE.mkdir(parents=True, exist_ok=True)
     out = CACHE / (t["id"] + ".flac")
@@ -3265,6 +3292,429 @@ def alac_to_flac(t):
         return None
     tmp.replace(out)
     return out
+
+
+# ---------------------------------------------------------------- complemento: servidor para otras apps (Subsonic)
+# Plan servidor-y-clientes, §3 (fase S1). Apagado por defecto. Al encenderlo, Surco escucha en la red de casa en un
+# puerto APARTE que solo responde /rest/: la página y /api/ siguen únicamente en 127.0.0.1. Todo pide contraseña, la
+# música es de solo lectura y los archivos se buscan por identificador, nunca por una ruta que mande el cliente.
+SUB = {"srv": None, "error": "", "clients": {}, "fails": {}}
+SUB_LOCK = threading.Lock()
+SUB_USER = "surco"
+SUB_PORT = 4533
+SUB_FAILS, SUB_WINDOW = 20, 300  # intentos fallidos por aparato, y segundos en que se cuentan
+SUB_THUMBS = threading.Semaphore(2)
+SUB_COVER_SIZES = (128, 256, 512, 1024)
+
+
+def sub_cfg():
+    c = load_config().get("subsonic") or {}
+    port = c.get("port")
+    return {"enabled": bool(c.get("enabled")), "key": str(c.get("key") or ""),
+            "port": port if isinstance(port, int) and 1024 <= port <= 65535 else SUB_PORT}
+
+
+def sub_set(**kw):
+    cfg = load_config()
+    cfg["subsonic"] = {**sub_cfg(), **kw}
+    save_config(cfg)
+
+
+def lan_ip():
+    """La dirección de esta computadora en la red de casa. No envía nada: solo pregunta qué interfaz se usaría."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def sub_state():
+    c = sub_cfg()
+    st = {"enabled": c["enabled"], "running": SUB["srv"] is not None, "error": SUB["error"], "port": c["port"]}
+    if c["enabled"]:
+        with SUB_LOCK:
+            seen = sorted(SUB["clients"].items(), key=lambda x: -x[1])[:8]
+        st.update(url=f"http://{lan_ip()}:{c['port']}", user=SUB_USER, password=c["key"],
+                  clients=[{"app": a, "ip": ip, "last": t} for (a, ip), t in seen])
+    return st
+
+
+def sub_stop():
+    srv, SUB["srv"] = SUB["srv"], None
+    if srv:
+        srv.shutdown()
+        srv.server_close()
+
+
+def sub_apply():
+    """Enciende o apaga el servidor según la configuración."""
+    sub_stop()
+    SUB["error"] = ""
+    c = sub_cfg()
+    if not c["enabled"]:
+        return
+    if not c["key"]:
+        sub_set(key=secrets.token_urlsafe(12))
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", c["port"]), Rest)
+    except OSError:
+        SUB["error"] = f"El puerto {c['port']} está ocupado por otro programa (¿Navidrome?)."
+        return
+    srv.daemon_threads = True
+    SUB["srv"] = srv
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def sub_post(act, data):
+    if act == "config":
+        kw = {}
+        if "enabled" in data:
+            kw["enabled"] = bool(data["enabled"])
+        if "port" in data:
+            if not isinstance(data["port"], int) or not 1024 <= data["port"] <= 65535:
+                raise Bad("El puerto debe ser un número entre 1024 y 65535.")
+            kw["port"] = data["port"]
+        sub_set(**kw)
+    elif act == "newkey":
+        sub_set(key=secrets.token_urlsafe(12))
+        with SUB_LOCK:
+            SUB["clients"].clear()
+    else:
+        raise Bad("Acción desconocida.")
+    sub_apply()
+    return sub_state()
+
+
+class SubError(Exception):
+    def __init__(self, code, msg, http=200):
+        super().__init__(msg)
+        self.code, self.http = code, http
+
+
+def sub_auth(q, ip):
+    """Comprueba quién llama. Acepta clave de API (OpenSubsonic), token con sal o contraseña."""
+    now, key = time.time(), sub_cfg()["key"]
+    with SUB_LOCK:
+        fails = [t for t in SUB["fails"].get(ip, []) if now - t < SUB_WINDOW]
+        if len(fails) >= SUB_FAILS:
+            raise SubError(40, "Demasiados intentos fallidos. Espera unos minutos.", 429)
+    same = lambda a, b: hmac.compare_digest(a.encode("utf-8", "replace"), b.encode("utf-8", "replace"))
+    code = 40
+    if "apiKey" in q:
+        if "u" in q:
+            raise SubError(43, "Manda la clave de API o el usuario, no los dos.")
+        ok, code = same(q["apiKey"], key), 44
+    elif "u" in q and "t" in q and "s" in q:
+        ok = same(q["t"].lower(), hashlib.md5((key + q["s"]).encode("utf-8", "replace")).hexdigest())
+    elif "u" in q and "p" in q:
+        p = q["p"]
+        if p.startswith("enc:"):
+            try:
+                p = bytes.fromhex(p[4:]).decode("utf-8", "replace")
+            except ValueError:
+                p = ""
+        ok = same(p, key)
+    else:
+        raise SubError(10, "Faltan el usuario o la contraseña.")
+    if "apiKey" not in q:
+        ok = same(q["u"].lower(), SUB_USER) and ok
+    if not (ok and key):
+        with SUB_LOCK:
+            if len(SUB["fails"]) > 1000:
+                SUB["fails"].clear()
+            SUB["fails"][ip] = fails + [now]
+        raise SubError(code, "Usuario o contraseña incorrectos.")
+    with SUB_LOCK:
+        SUB["fails"].pop(ip, None)
+        if len(SUB["clients"]) < 200:
+            SUB["clients"][(q.get("c", "")[:40] or "App", ip)] = now
+
+
+def sub_iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t or 0))
+
+
+def sub_fold(s):
+    s = unicodedata.normalize("NFKD", str(s or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+SUB_IX = {"tracks": None}
+
+
+def sub_index():
+    """La biblioteca ordenada como la pide Subsonic: artistas, discos y canciones."""
+    lib = build_library()
+    if SUB_IX["tracks"] is lib["tracks"]:
+        return SUB_IX["ix"]
+    groups = {}
+    for t in lib["tracks"].values():
+        groups.setdefault(t["aid"], []).append(t)
+    albums, artists = {}, {}
+    for aid, T in groups.items():
+        T.sort(key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
+        name = T[0]["alartist"]
+        arid = "ar-" + hid(id_key(name), 12)
+        y = re.search(r"\d{4}", str(most(t["year"] for t in T) or ""))
+        a = {"id": aid, "name": T[0]["altitle"], "artist": name, "artistId": arid, "tracks": T,
+             "year": int(y[0]) if y else 0, "genre": most(t["genre"] for t in T), "cover": aid in lib["covers"],
+             "created": max(t["mtime"] or 0 for t in T), "duration": round(sum(t["duration"] or 0 for t in T))}
+        a["find"] = sub_fold(a["name"] + " " + name)
+        albums[aid] = a
+        artists.setdefault(arid, {"id": arid, "name": name, "find": sub_fold(name), "albums": []})["albums"].append(a)
+    for ar in artists.values():
+        ar["albums"].sort(key=lambda a: (a["year"], a["name"].lower()))
+    ix = {"lib": lib, "albums": albums, "artists": artists, "covers": lib["covers"], "bypk": lib["bypk"],
+          "songs": [(sub_fold(f"{t['title']} {t['artist'] or ''} {t['altitle']}"), t)
+                    for a in sorted(albums.values(), key=lambda a: a["find"]) for t in a["tracks"]]}
+    SUB_IX.update(tracks=lib["tracks"], ix=ix)
+    return ix
+
+
+def sub_plays():
+    with DBLOCK:
+        return {r["key"]: (r["n"], r["last"]) for r in CON.execute("SELECT key,n,last FROM plays")}
+
+
+def sub_song(ix, t, plays):
+    a = ix["albums"][t["aid"]]
+    ext = os.path.splitext(t["path"])[1].lower()
+    o = {"id": t["id"], "parent": t["aid"], "isDir": False, "title": t["title"], "album": a["name"],
+         "artist": t["artist"] or a["artist"], "albumId": t["aid"], "artistId": a["artistId"], "type": "music",
+         "mediaType": "song", "isVideo": False, "size": t["size"] or 0, "suffix": ext[1:],
+         "contentType": CTYPE.get(ext, "application/octet-stream"), "duration": round(t["duration"] or 0),
+         "discNumber": t["disc"] or 1, "created": sub_iso(t["mtime"]), "playCount": plays.get(t["pk"], (0,))[0],
+         # una ruta inventada con los datos de la canción: la verdadera no sale de la computadora
+         "path": "/".join(safe_name(x) for x in (a["artist"], a["name"], t["title"])) + ext}
+    if t["duration"]:
+        o["bitRate"] = round(((t["size"] or 0) - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
+    if t["codec"] == "ALAC" and has_ffmpeg():  # se entrega convertido a FLAC (sin pérdida), igual que en la ventana
+        o.update(transcodedSuffix="flac", transcodedContentType="audio/flac")
+    y = re.search(r"\d{4}", str(t["year"] or ""))
+    for k, v in (("track", t["track"]), ("year", int(y[0]) if y else 0), ("genre", t["genre"]), ("samplingRate", t["sr"]),
+                 ("bitDepth", t["bits"]), ("channelCount", t["ch"]), ("coverArt", t["aid"] if a["cover"] else None)):
+        if v:
+            o[k] = v
+    return o
+
+
+def sub_album(a, plays, legacy=False):
+    o = {"id": a["id"], "name": a["name"], "artist": a["artist"], "artistId": a["artistId"], "songCount": len(a["tracks"]),
+         "duration": a["duration"], "created": sub_iso(a["created"]),
+         "playCount": sum(plays.get(t["pk"], (0,))[0] for t in a["tracks"])}
+    for k, v in (("year", a["year"]), ("genre", a["genre"]), ("coverArt", a["id"] if a["cover"] else None)):
+        if v:
+            o[k] = v
+    if legacy:  # apps viejas, que navegan por «carpetas»
+        o.update(parent=a["artistId"], isDir=True, title=a["name"], album=a["name"])
+    return o
+
+
+def sub_artist(ar):
+    o = {"id": ar["id"], "name": ar["name"], "albumCount": len(ar["albums"])}
+    cov = next((a["id"] for a in ar["albums"] if a["cover"]), None)
+    if cov:
+        o["coverArt"] = cov
+    return o
+
+
+def sub_artists(ix):
+    by = {}
+    for ar in sorted(ix["artists"].values(), key=lambda x: x["find"]):
+        c = ar["find"][:1].upper()
+        by.setdefault(c if c.isalpha() else "#", []).append(sub_artist(ar))
+    return [{"name": k, "artist": v} for k, v in sorted(by.items())]
+
+
+def sub_int(q, k, default, top=None):
+    try:
+        v = max(0, int(q.get(k, default)))
+    except ValueError:
+        raise SubError(0, f"«{k}» debe ser un número.")
+    return min(v, top) if top else v
+
+
+def sub_need(q, k):
+    if not q.get(k):
+        raise SubError(10, f"Falta «{k}».")
+    return q[k]
+
+
+def sub_get(table, i, what):
+    v = table.get(i)
+    if v is None:
+        raise SubError(70, f"No encontré {what}.")
+    return v
+
+
+def sub_album_list(ix, q, plays):
+    A, kind = list(ix["albums"].values()), sub_need(q, "type")
+    A.sort(key=lambda a: (sub_fold(a["name"]), a["id"]))
+    last = lambda a: max(plays.get(t["pk"], (0, 0))[1] or 0 for t in a["tracks"])
+    total = lambda a: sum(plays.get(t["pk"], (0,))[0] for t in a["tracks"])
+    if kind == "random":
+        random.shuffle(A)
+    elif kind == "newest":
+        A.sort(key=lambda a: -a["created"])
+    elif kind in ("frequent", "highest"):
+        A = sorted((a for a in A if total(a)), key=lambda a: -total(a))
+    elif kind == "recent":
+        A = sorted((a for a in A if last(a)), key=lambda a: -last(a))
+    elif kind == "alphabeticalByArtist":
+        A.sort(key=lambda a: (sub_fold(a["artist"]), a["year"], sub_fold(a["name"])))
+    elif kind == "byYear":
+        lo, hi = sub_int(q, "fromYear", 0), sub_int(q, "toYear", 9999)
+        A = sorted((a for a in A if min(lo, hi) <= a["year"] <= max(lo, hi) and a["year"]), key=lambda a: a["year"], reverse=lo > hi)
+    elif kind == "byGenre":
+        g = sub_fold(sub_need(q, "genre"))
+        A = [a for a in A if sub_fold(a["genre"]) == g]
+    elif kind == "starred":
+        A = []  # Surco todavía no tiene favoritos (fase S2)
+    elif kind != "alphabeticalByName":
+        raise SubError(0, "Tipo de lista desconocido.")
+    off = sub_int(q, "offset", 0)
+    return A[off:off + sub_int(q, "size", 10, 500)]
+
+
+def sub_search(ix, q, plays, legacy=False):
+    words = sub_fold(q.get("query", "").replace('"', " ").replace("*", " ")).split()
+    hit = lambda text: all(w in text for w in words)  # sin palabras devuelve todo: así sincronizan varias apps
+
+    def cut(items, k):
+        off = sub_int(q, k + "Offset", 0)
+        return items[off:off + sub_int(q, k + "Count", 20, 1000)]
+    artists = sorted((a for a in ix["artists"].values() if hit(a["find"])), key=lambda a: a["find"])
+    albums = sorted((a for a in ix["albums"].values() if hit(a["find"])), key=lambda a: (a["find"], a["id"]))
+    return {"artist": [sub_artist(a) for a in cut(artists, "artist")],
+            "album": [sub_album(a, plays, legacy) for a in cut(albums, "album")],
+            "song": [sub_song(ix, t, plays) for t in cut([t for f, t in ix["songs"] if hit(f)], "song")]}
+
+
+def sub_playlist(ix, p, plays, full=False):
+    T = [ix["lib"]["tracks"][ix["bypk"][k]] for k in p["items"] if k in ix["bypk"]]
+    o = {"id": str(p["id"]), "name": p["name"], "owner": SUB_USER, "public": False, "songCount": len(T),
+         "duration": round(sum(t["duration"] or 0 for t in T)), "created": sub_iso(p["created"]), "changed": sub_iso(p["created"])}
+    if full:
+        o["entry"] = [sub_song(ix, t, plays) for t in T]
+    return o
+
+
+def sub_call(m, q):
+    """Un método de Subsonic que responde datos (no archivos)."""
+    if m == "ping":
+        return {}
+    if m == "getLicense":
+        return {"license": {"valid": True}}
+    if m == "getMusicFolders":
+        return {"musicFolders": {"musicFolder": [{"id": 1, "name": "Surco"}]}}
+    if m == "getUser":
+        no = {k + "Role": False for k in ("admin", "settings", "upload", "playlist", "coverArt", "comment", "podcast",
+                                         "share", "jukebox", "videoConversion")}
+        return {"user": {"username": SUB_USER, "scrobblingEnabled": True, "streamRole": True, "downloadRole": True,
+                         **no, "folder": [1]}}
+    if m in ("getStarred", "getStarred2"):
+        return {m[3].lower() + m[4:]: {}}  # sin favoritos todavía (fase S2)
+    ix, plays = sub_index(), sub_plays()
+    if m == "getArtists":
+        return {"artists": {"ignoredArticles": "", "index": sub_artists(ix)}}
+    if m == "getIndexes":
+        return {"indexes": {"ignoredArticles": "", "index": sub_artists(ix),
+                            "lastModified": round(1000 * max((a["created"] for a in ix["albums"].values()), default=0))}}
+    if m == "getArtist":
+        ar = sub_get(ix["artists"], sub_need(q, "id"), "ese artista")
+        return {"artist": {**sub_artist(ar), "album": [sub_album(a, plays) for a in ar["albums"]]}}
+    if m == "getAlbum":
+        a = sub_get(ix["albums"], sub_need(q, "id"), "ese disco")
+        return {"album": {**sub_album(a, plays), "song": [sub_song(ix, t, plays) for t in a["tracks"]]}}
+    if m == "getMusicDirectory":
+        i = sub_need(q, "id")
+        if i in ix["artists"]:
+            ar = ix["artists"][i]
+            return {"directory": {"id": i, "name": ar["name"], "child": [sub_album(a, plays, True) for a in ar["albums"]]}}
+        a = sub_get(ix["albums"], i, "esa carpeta")
+        return {"directory": {"id": i, "parent": a["artistId"], "name": a["name"],
+                              "child": [sub_song(ix, t, plays) for t in a["tracks"]]}}
+    if m == "getSong":
+        return {"song": sub_song(ix, sub_get(ix["lib"]["tracks"], sub_need(q, "id"), "esa canción"), plays)}
+    if m in ("getAlbumList", "getAlbumList2"):
+        old = m == "getAlbumList"
+        return {m[3].lower() + m[4:]: {"album": [sub_album(a, plays, old) for a in sub_album_list(ix, q, plays)]}}
+    if m == "getGenres":
+        g = {}
+        for a in ix["albums"].values():
+            if a["genre"]:
+                x = g.setdefault(a["genre"], [0, 0])
+                x[0] += len(a["tracks"]); x[1] += 1
+        return {"genres": {"genre": [{"value": k, "songCount": n, "albumCount": d} for k, (n, d) in sorted(g.items())]}}
+    if m in ("getRandomSongs", "getSongsByGenre"):
+        T = [t for _, t in ix["songs"]]
+        if q.get("genre") or m == "getSongsByGenre":
+            g = sub_fold(sub_need(q, "genre"))
+            T = [t for t in T if sub_fold(t["genre"]) == g or sub_fold(ix["albums"][t["aid"]]["genre"]) == g]
+        if m == "getSongsByGenre":
+            off = sub_int(q, "offset", 0)
+            return {"songsByGenre": {"song": [sub_song(ix, t, plays) for t in T[off:off + sub_int(q, "count", 10, 500)]]}}
+        lo, hi = sub_int(q, "fromYear", 0), sub_int(q, "toYear", 9999)
+        if "fromYear" in q or "toYear" in q:
+            T = [t for t in T if lo <= ix["albums"][t["aid"]]["year"] <= hi]
+        T = random.sample(T, min(len(T), sub_int(q, "size", 10, 500)))
+        return {"randomSongs": {"song": [sub_song(ix, t, plays) for t in T]}}
+    if m in ("search2", "search3"):
+        return {"searchResult" + m[-1]: sub_search(ix, q, plays, m == "search2")}
+    if m == "getPlaylists":
+        return {"playlists": {"playlist": [sub_playlist(ix, p, plays) for p in pl_all()]}}
+    if m == "getPlaylist":
+        p = next((p for p in pl_all() if str(p["id"]) == sub_need(q, "id")), None)
+        if not p:
+            raise SubError(70, "No encontré esa lista.")
+        return {"playlist": sub_playlist(ix, p, plays, True)}
+    if m == "scrobble":
+        t = sub_get(ix["lib"]["tracks"], sub_need(q, "id"), "esa canción")
+        if q.get("submission", "true").lower() != "false":  # «false» solo avisa que empezó a sonar
+            count_play(t["pk"])
+        return {}
+    raise SubError(0, "Surco todavía no ofrece esa función.")
+
+
+def sub_xml(name, v):
+    """dict → XML de Subsonic: los valores simples son atributos; las listas y los dicts, elementos hijos."""
+    el = ElementTree.Element(name)
+    clean_ = lambda x: re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", str(x))
+    if not isinstance(v, dict):
+        el.text = clean_(v)
+        return el
+    for k, x in v.items():
+        if isinstance(x, dict):
+            el.append(sub_xml(k, x))
+        elif isinstance(x, list):
+            el.extend(sub_xml(k, i) for i in x)
+        elif k == "value":
+            el.text = clean_(x)
+        else:
+            el.set(k, str(x).lower() if isinstance(x, bool) else clean_(x))
+    return el
+
+
+def sub_thumb(data, size):
+    """La portada reducida (JPEG), guardada en la caché. None si no hay ffmpeg o no se pudo."""
+    size = next((s for s in SUB_COVER_SIZES if s >= size), None)
+    if not size or not has_ffmpeg():
+        return None
+    out = CACHE / f"portada-{hashlib.sha1(data).hexdigest()[:20]}-{size}.jpg"
+    if not out.exists():
+        with SUB_THUMBS:
+            r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-frames:v", "1", "-vf",
+                                f"scale='min({size},iw)':-2", "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1"],
+                               input=data, capture_output=True, timeout=30)
+        if r.returncode or not r.stdout:
+            return None
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(r.stdout)
+        tmp.replace(out)
+    return out.read_bytes()
 
 
 # ---------------------------------------------------------------- servidor HTTP
@@ -3317,6 +3767,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"app": "surco", "version": VERSION})
             if path == "/api/update":
                 return self.send_json(upd_state())
+            if path == "/api/subsonic":
+                return self.send_json(sub_state())
             if path == "/api/meta":
                 return self.send_json(meta_state())
             if path == "/api/meta/csv" and meta_cfg()["enabled"]:
@@ -3395,6 +3847,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(r, 409 if r.get("busy") else 200)
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
+        if path.startswith("/api/subsonic/"):
+            try:
+                return self.send_json(sub_post(path[14:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/releases/"):
             try:
                 return self.send_json(rel_post(path[14:], data if isinstance(data, dict) else {}))
@@ -3403,12 +3860,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/play":
             pk = str(data.get("pk", ""))[:600]
             if pk:
-                with DBLOCK:
-                    CON.execute("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last",
-                                (pk, time.time()))
-                    CON.commit()
-                with LIBLOCK:
-                    LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
+                count_play(pk)
             return self.send_json({"ok": True})
         if path.startswith("/api/playlists"):
             data = data if isinstance(data, dict) else {}
@@ -3501,14 +3953,9 @@ class H(BaseHTTPRequestHandler):
             return self.send_error(404)
         if c[0] == "file":
             return self.send_file(c[1], mimetypes.guess_type(c[1])[0] or "image/jpeg")
-        _, path, off, ln, mime = c
-        if off == -1:  # portada en base64 dentro de Ogg/Opus
-            data = read_tags(path, os.path.getsize(path), want_pic=True).get("_picbytes", b"")
-        else:
-            with open(path, "rb") as f:
-                f.seek(off); data = f.read(ln)
+        data, mime = cover_bytes(c)
         self.send_response(200)
-        self.send_header("Content-Type", mime or "image/jpeg")
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "max-age=86400")
         self.end_headers()
@@ -3521,7 +3968,9 @@ class H(BaseHTTPRequestHandler):
         got = src.audio(t) if src else None
         if not got:
             return self.send_error(404)
-        path, ctype = got
+        self.send_audio(*got)
+
+    def send_audio(self, path, ctype):
         size = os.path.getsize(path)
         start, end = 0, size - 1
         rng = self.headers.get("Range")
@@ -3552,6 +4001,89 @@ class H(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 left -= len(chunk)
+
+
+class Rest(H):
+    """El puerto para otras apps. Solo /rest/: nada de la página ni de /api/."""
+    timeout = 300  # una conexión muda no se queda ocupando un hilo
+
+    def do_GET(self):
+        self.rest(urlparse(self.path).query)
+
+    def do_POST(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self.send_error(400)
+        if not 0 <= n <= 65536:
+            return self.send_error(413)
+        self.rest(urlparse(self.path).query + "&" + self.rfile.read(n).decode("utf-8", "replace"))
+
+    def reply(self, q, body, http=200):
+        head = {"status": "failed" if "error" in body else "ok", "version": "1.16.1", "type": "surco",
+                "serverVersion": VERSION, "openSubsonic": True}
+        if q.get("f") in ("json", "jsonp"):  # jsonp se contesta como json: ninguna página ajena debe leer esto
+            b, ctype = json.dumps({"subsonic-response": {**head, **body}}, ensure_ascii=False).encode("utf-8", "replace"), "application/json"
+        else:
+            el = sub_xml("subsonic-response", {**head, **body})
+            el.set("xmlns", "http://subsonic.org/restapi")
+            b, ctype = ElementTree.tostring(el, "utf-8", xml_declaration=True), "text/xml"
+        self.send_response(http)
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def rest(self, query):
+        m = re.fullmatch(r"/rest/([A-Za-z0-9]+)(?:\.view)?", urlparse(self.path).path)
+        if not m:
+            return self.send_error(404)
+        q, m = dict(parse_qsl(query, keep_blank_values=True)), m[1]
+        try:
+            try:
+                if m == "getOpenSubsonicExtensions":  # la especificación pide que sea pública
+                    return self.reply(q, {"openSubsonicExtensions": [{"name": "apiKeyAuthentication", "versions": [1]},
+                                                                     {"name": "formPost", "versions": [1]}]})
+                sub_auth(q, self.client_address[0])
+                if m in ("stream", "download"):
+                    return self.song(m, sub_need(q, "id"))
+                if m == "getCoverArt":
+                    return self.art(sub_need(q, "id"), sub_int(q, "size", 0))
+                self.reply(q, sub_call(m, q))
+            except SubError as e:
+                self.reply(q, {"error": {"code": e.code, "message": str(e)}}, e.http)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+
+    def song(self, m, i):
+        t = sub_get(build_library()["tracks"], i, "esa canción")
+        if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
+            if not os.path.isfile(t["path"]):
+                raise SubError(70, "Ese archivo no está disponible.")
+            return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
+        self.audio(i)
+
+    def art(self, i, size):
+        ix = sub_index()
+        if i in ix["lib"]["tracks"]:
+            i = ix["lib"]["tracks"][i]["aid"]
+        elif i in ix["artists"]:
+            i = sub_artist(ix["artists"][i]).get("coverArt")
+        c = sub_get(ix["covers"], i, "esa portada")
+        try:
+            data, mime = cover_bytes(c)
+        except OSError:
+            raise SubError(70, "Esa portada no está disponible.")
+        small = sub_thumb(data, size) if size else None
+        if small:
+            data, mime = small, "image/jpeg"
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
 
 
 # ---------------------------------------------------------------- ventana de la app
@@ -3636,6 +4168,7 @@ def main(argv=None):
     threading.Thread(target=scan, daemon=True).start()
     threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
     threading.Thread(target=upd_worker, daemon=True).start()  # tampoco
+    sub_apply()  # el servidor para otras apps, solo si está encendido
     print(f"Surco en {url}  (Ctrl+C para cerrar)", flush=True)
     try:
         if a.no_window:
@@ -3669,6 +4202,7 @@ SERVER = {"srv": None}
 
 def restart_after_update():
     """Suelta el puerto, lanza la versión nueva con --after-update y termina este proceso."""
+    sub_stop()
     srv = SERVER["srv"]
     if srv:
         srv.shutdown()
