@@ -737,15 +737,29 @@ class LocalSource(Source):
 
     def scan(self):
         con = self.con
-        dirs = [d for d in self.dirs if os.path.isdir(d)]
-        files, images = [], {}
-        for root in dirs:
+        # Carpetas que no se pudieron leer (un disco o un montaje de red desconectado). Lo que ya se conocía de ellas
+        # se conserva: que no respondan no quiere decir que la música se haya borrado.
+        files, images, off, lost = [], {}, [], []
+        for root in self.dirs:
+            try:
+                if not os.path.isdir(root) or not any(os.scandir(root)):  # sin montar, el punto de montaje queda vacío
+                    off.append(root); lost.append(root)
+                    continue
+            except OSError:
+                off.append(root); lost.append(root)
+                continue
             stack = [root]
             while stack:
                 d = stack.pop()
                 try:
                     it = list(os.scandir(d))
+                except FileNotFoundError:
+                    if not os.path.isdir(root):  # se desconectó a media lectura
+                        off.append(root); lost.append(root)
+                        break
+                    continue
                 except OSError:
+                    off.append(d)
                     continue
                 for e in it:
                     try:
@@ -774,7 +788,8 @@ class LocalSource(Source):
             known = {r["path"]: (r["mtime"], r["size"]) for r in con.execute("SELECT path,mtime,size FROM tracks")}
         present = {p for p, _, _ in files}
         todo = [x for x in files if known.get(x[0]) != (x[1], x[2])]
-        gone = [p for p in known if p not in present]
+        keep = tuple(d.rstrip("/\\") + os.sep for d in off)
+        gone = [p for p in known if p not in present and not p.startswith(keep)]
         STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
 
         def work(x):
@@ -791,13 +806,17 @@ class LocalSource(Source):
         with DBLOCK:
             if gone:
                 con.executemany("DELETE FROM tracks WHERE path=?", [(p,) for p in gone])
-            con.execute("DELETE FROM images")
+            old = con.execute("SELECT dir FROM images").fetchall()
+            con.executemany("DELETE FROM images WHERE dir=?", [(r[0],) for r in old if not (r[0] + os.sep).startswith(keep)])
             rows = []
             for d, names in images.items():
                 names.sort(key=lambda n: next((i for i, r in enumerate(IMG_RANK) if re.match(r, n, re.I)), 9))
                 rows.append((d, os.path.join(d, names[0])))
-            con.executemany("INSERT INTO images VALUES(?,?)", rows)
+            con.executemany("INSERT OR REPLACE INTO images VALUES(?,?)", rows)
             con.commit()
+        lost = [d for d in lost if any(p.startswith(d.rstrip("/\\") + os.sep) for p in known)]
+        if lost:
+            STATE["error"] = "no pude leer " + ", ".join(lost) + ". Conservé sus discos; revisa que esté conectada."
         return bool(todo or gone)
 
     def tracks(self):
