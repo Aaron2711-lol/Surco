@@ -137,7 +137,7 @@ class App(PageBase):
         self.b.wait(thick + "==='22px'")  # los lomos engordan con las reproducciones
         self.b.tap("#rClose")
         self.disc("Marea alta")
-        self.b.wait("document.querySelector('#rChips').textContent.includes('1 reproducciones')")
+        self.b.wait("document.querySelector('#rChips').textContent.includes('1 reproducción')")
         self.assertNotIn("/api/play", [m["path"] for m in self.ops("post")])
 
     def test_failed_track(self):

@@ -13,7 +13,10 @@ class Browser:
         r2, w2 = os.pipe()
         cmd = [CHROME, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={self.dir}", "--no-first-run",
                "--no-default-browser-check", "--disable-extensions", "--mute-audio",
-               "--autoplay-policy=no-user-gesture-required", *(["--no-sandbox"] if os.environ.get("CI") else []), *args, "about:blank"]
+               "--autoplay-policy=no-user-gesture-required", *(["--no-sandbox"] if os.environ.get("CI") else []), *args,
+               # sin ventana, Chromium cree que no hay ratón: (hover:hover) y (pointer:fine)
+               *([] if touch else ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"]),
+               "about:blank"]
         # Chromium lee órdenes del descriptor 3 y contesta por el 4
         self.p = subprocess.Popen(["bash", "-c", f'exec "$@" 3<&{r1} 4>&{w2}', "bash", *cmd], pass_fds=(r1, w2),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -31,6 +34,7 @@ class Browser:
         if touch:
             self.cmd("Emulation.setTouchEmulationEnabled", enabled=True)
             self.cmd("Emulation.setEmitTouchEventsForMouse", enabled=False)
+            self.cmd("Emulation.setScrollbarsHidden", hidden=True)
         if init:
             self.cmd("Page.addScriptToEvaluateOnNewDocument", source=init)
 

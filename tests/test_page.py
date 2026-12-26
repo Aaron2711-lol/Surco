@@ -25,7 +25,7 @@ def demo(d):
 
 @unittest.skipUnless(CHROME, "hace falta Chromium o Chrome")
 class PageBase(unittest.TestCase):
-    init = ""
+    init, screen = "", {}
 
     @classmethod
     def setUpClass(cls):
@@ -36,7 +36,7 @@ class PageBase(unittest.TestCase):
         cls.srv.daemon_threads = True
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
-        cls.b = Browser(init=cls.init)
+        cls.b = Browser(init=cls.init, **cls.screen)
 
     @classmethod
     def tearDownClass(cls):
