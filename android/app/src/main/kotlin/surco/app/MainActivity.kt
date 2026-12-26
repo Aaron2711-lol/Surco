@@ -37,6 +37,7 @@ import java.io.IOException
 class MainActivity : Activity() {
     private lateinit var frame: FrameLayout
     private var web: WebView? = null
+    private var talk: ((String) -> Unit)? = null
     private var player: ListenableFuture<MediaController>? = null
     private var picked: ((Uri?) -> Unit)? = null
 
@@ -78,7 +79,7 @@ class MainActivity : Activity() {
     }
 
     private fun close() {
-        app.page = null
+        if (app.page === talk) app.page = null // otra ventana pudo abrirse antes de que esta se cerrara
         web?.let {
             frame.removeView(it)
             it.destroy()
@@ -98,11 +99,14 @@ class MainActivity : Activity() {
                 app.main { to.postMessage(JSONObject().put("n", m.optInt("n")).put("data", data).toString()) }
             }
             "permiso" -> ask()
+            "exacta" -> app.usb?.turn(m.optBoolean("on"))
             "salir" -> moveTaskToBack(true)
-            else -> {
-                if (m.optString("op") == "hola") app.page = to::postMessage
+            "hola" -> {
+                app.page = { s: String -> to.postMessage(s) }.also { talk = it }
                 app.remote.receive(m)
+                app.usb?.tell()
             }
+            else -> app.remote.receive(m)
         }
     }
 

@@ -107,6 +107,12 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         live?.seekTo((t * 1000).toLong())
     }
 
+    /** Cierra la salida de audio y la abre otra vez en el mismo punto. */
+    fun reopen(pause: Boolean) {
+        if (pause) pause()
+        live?.let { it.seekTo(it.currentPosition) }
+    }
+
     private fun item(id: String): MediaItem {
         val t = app.library.shelf().tracks[id]
         val info = MediaMetadata.Builder().setIsPlayable(true).setIsBrowsable(false).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -139,11 +145,22 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         if (playing) {
             failures = 0
             clock.postDelayed(tick, 1000)
-        } else app.remote.mark()
+        } else {
+            app.remote.mark()
+            // En pausa Android cierra la salida exacta, y al abrirla otra vez tira lo que ya tenía escrito: que lo decodifique de nuevo
+            val p = player ?: return
+            if (app.usb?.exact == true && p.playbackState == Player.STATE_READY) p.seekTo(maxOf(0, p.currentPosition - 150))
+        }
     }
 
     override fun onPlayerError(error: PlaybackException) {
         val p = player ?: return
+        if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
+            // El archivo no tiene la culpa: no hay que saltárselo
+            if (app.usb?.refuse() == true) return p.prepare()
+            p.pause()
+            return app.remote.say("muda")
+        }
         app.remote.failed(p.currentMediaItemIndex)
         if (++failures < 5 && p.hasNextMediaItem()) {
             p.seekToNextMediaItem()

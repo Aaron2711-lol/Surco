@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /> <!-- la salida USB exacta -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" /> <!-- lo pide Media3 para transmisiones por red -->
 
     <application

@@ -199,6 +199,33 @@ class App(PageBase):
         self.b.js("new Promise(r=>setTimeout(r,120))")
         self.now("Dos")
 
+    def test_exact_usb(self):
+        """Lo que le llega al DAC. La página no adivina: repite lo que le dice la app."""
+        def says(m, *texts):
+            self.send({"ev": "salida", "on": False, "dac": "KA3", **m})
+            for x in texts:
+                self.b.wait(f"document.querySelector('#usbSay').textContent.includes({json.dumps(x)})")
+        shown = "document.querySelector('#usb').checkVisibility()"
+        self.assertFalse(self.b.js(shown))  # en el escritorio y antes de Android 14 no existe
+        says({"estado": "sin", "dac": None}, "Conecta un DAC USB")
+        self.assertTrue(self.b.js(shown))
+        says({"estado": "no"}, "Este teléfono no lo permite con «KA3»")
+        says({"estado": "lista", "bits": 32, "hz": 384000}, "«KA3»", "32 bit · 384 kHz", "Baja antes el volumen")
+        self.b.tap("#usb label")
+        self.b.wait("app.ops('exacta').length===1")
+        self.assertIs(self.ops("exacta")[0]["on"], True)
+        says({"on": True, "estado": "lista", "bits": 32, "hz": 384000}, "Al reproducir")
+        self.assertNotIn("Baja antes", self.b.text("#usbSay"))
+        says({"on": True, "estado": "si", "bits": 16, "hz": 44100}, "16 bit · 44.1 kHz")
+        says({"on": True, "estado": "pista", "bits": 24, "hz": 192000}, "Esta pista no", "24 bit · 192 kHz")
+        says({"on": True, "estado": "fallo"}, "Android no lo permitió")
+        for ev, text in ("apagada", "Apagué «USB bit-perfect»"), ("muda", "vuelve a conectarlo"):
+            self.send({"ev": ev})
+            self.b.wait(f"document.querySelector('#toast').textContent.includes({json.dumps(text)})")
+        self.assertTrue(self.b.js("document.querySelector('#usbOn').checked"))
+        says({"estado": "lista", "bits": 24, "hz": 96000, "dac": "<b>x</b>"}, "«<b>x</b>»")
+        self.assertFalse(self.b.js("document.querySelector('#usbOn').checked"))
+
     def test_library_changed(self):
         self.play()
         self.now("Uno")
@@ -224,6 +251,11 @@ class NewPhone(PageBase):
     def test_asks_for_permission(self):
         self.assertIn("permiso", self.b.text("#drop p"))
         self.assertEqual(self.b.js("document.querySelectorAll('#drop button,#drop input').length"), 1)
+        # Si la página se pone al día con el dedo encima del botón, sigue siendo el mismo botón y el toque no se pierde
+        self.b.js("window.button=document.querySelector('#drop button')")
+        self.status(scanning=True, found=9)
+        self.b.wait("!document.querySelector('#prog').hidden")
+        self.assertTrue(self.b.js("button.isConnected"))
         self.b.tap("#drop button")
         self.b.wait("app.ops('permiso').length===1")
         self.status(permiso=True, scanning=True, phase="Leyendo etiquetas", done=3, total=9, found=9)

@@ -6,7 +6,7 @@ OJO: borra los datos de la app de prueba y deja música inventada en la carpeta 
 la tenga vacía, como uno virtual. SURCO_APK: la app a instalar. ANDROID_SERIAL: cuál celular, si hay varios.
 
 Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantalla apagada, «atrás», listas y volver a abrir."""
-import base64, json, os, re, shutil, socket, subprocess, tempfile, time, unittest, urllib.request
+import base64, glob, json, os, random, re, shutil, socket, subprocess, tempfile, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from tests.base import surco, sample
 from tests.browser import Tab
@@ -101,7 +101,11 @@ def windows():
 
 def press(*labels):
     """Toca el botón del sistema que diga alguna de estas cosas, en minúsculas."""
-    x, y = until(f"un botón {labels}", lambda: next((p for t, p in windows().items() if t.lower() in labels), None))
+    seen = []
+    try:
+        x, y = until(f"un botón {labels}", lambda: next((p for t, p in seen.append(windows()) or seen[-1].items() if t.lower() in labels), None))
+    except AssertionError as e:
+        raise AssertionError(f"{e}\nSe veía, en {len(seen)} intentos: {[list(w)[:30] for w in seen[-2:]]}") from None
     sh(f"input tap {x} {y}")
 
 
@@ -122,8 +126,8 @@ def key(name):
     sh(f"input keyevent KEYCODE_{name}")
 
 
-@unittest.skipUnless(shutil.which("adb") and adb("get-state").stdout.strip() == "device", "hace falta un celular conectado por adb")
-class Phone(unittest.TestCase):
+class Base(unittest.TestCase):
+    """La app recién instalada, con música inventada."""
     page = None
     maxDiff = None
 
@@ -135,11 +139,7 @@ class Phone(unittest.TestCase):
         cls.d = tempfile.mkdtemp()
         cls.music = os.path.join(cls.d, "Music")
         os.mkdir(cls.music)
-        music(cls.music)
-        long = os.path.join(cls.music, "Los Faros", "Faro largo")
-        os.mkdir(long)
-        for i, t in enumerate(("Norte", "Sur", "Este", "Oeste"), 1):
-            sample("flac", long, name=f"{i} {t}", seconds=40 if i < 3 else 4, cover=i == 1, title=t, artist="Los Faros", album="Faro largo", track=str(i))
+        cls.make_music()
         for f in ("_cover.png",):
             for d, _, names in os.walk(cls.music):
                 if f in names:
@@ -156,6 +156,14 @@ class Phone(unittest.TestCase):
             raise RuntimeError(r.stdout + r.stderr)
         sh(f"pm clear {APP}")
         sh(f"logcat -c")
+
+    @classmethod
+    def make_music(cls):
+        music(cls.music)
+        long = os.path.join(cls.music, "Los Faros", "Faro largo")
+        os.mkdir(long)
+        for i, t in enumerate(("Norte", "Sur", "Este", "Oeste"), 1):
+            sample("flac", long, name=f"{i} {t}", seconds=40 if i < 3 else 4, cover=i == 1, title=t, artist="Los Faros", album="Faro largo", track=str(i))
 
     @classmethod
     def tearDownClass(cls):
@@ -250,10 +258,27 @@ class Phone(unittest.TestCase):
         self.page.wait("!document.querySelector('#menu').hidden")
         self.page.js(f"[...document.querySelectorAll('#menu button')].find(b=>b.textContent==={json.dumps(label)}).click()")
 
+    def new_list(self, name):
+        """Una lista con todo «Faro largo», y deja el disco abierto."""
+        self.disc("Faro largo")
+        self.page.tap("#rAdd")
+        self.menu("Nueva lista…")
+        self.page.wait("!document.querySelector('#ask').hidden")
+        self.page.wait("innerHeight<700")  # sube el teclado y mueve los botones
+        time.sleep(0.3)
+        self.page.js(f"document.querySelector('#ask input').value={json.dumps(name)}")
+        self.page.tap("#askOk")
+        self.page.wait("document.querySelector('#toast').textContent.includes('creada con 4 pistas')")
+
     def has(self, title):
         return f"!!document.querySelector('.spine[aria-label^=\"{title}\"]')"
 
-    # ---------- pruebas
+
+CONNECTED = shutil.which("adb") and adb("get-state").stdout.strip() == "device"
+
+
+@unittest.skipUnless(CONNECTED, "hace falta un celular conectado por adb")
+class Phone(Base):
     def test_01_asks_for_permission(self):
         self.page.wait("!document.querySelector('#drop').hidden")
         self.assertIn("permiso", self.page.text("#drop p"))
@@ -352,14 +377,8 @@ class Phone(unittest.TestCase):
         self.sounds("Norte")
 
     def test_09_lists_and_counts_survive(self):
-        self.disc("Faro largo")
-        self.page.tap("#rAdd")
-        self.menu("Nueva lista…")
-        self.page.wait("!document.querySelector('#ask').hidden")
         name = "De prueba %d" % time.time()
-        self.page.js(f"document.querySelector('#ask input').value={json.dumps(name)}")
-        self.page.tap("#askOk")
-        self.page.wait("document.querySelector('#toast').textContent.includes('creada con 4 pistas')")
+        self.new_list(name)
         plays = self.tracks()["Oeste"]["plays"]
         self.track(3)  # dura 4 s: cuenta al terminar
         self.now("Oeste")
@@ -457,6 +476,243 @@ class Phone(unittest.TestCase):
             self.scan_media()
             self.page.wait("!" + self.has("Disco roto"), 20)
 
+    def test_16_headphones_wake_the_closed_app(self):
+        self.play()
+        self.now("Norte")
+        self.seek(375)
+        time.sleep(1)
+        self.page.tap("#bPlay")
+        self.now("Norte", playing=False)
+        key("HOME")
+        sh(f"am stop-app {APP}")
+        until("que Android cierre la app", lambda: not sh(f"pidof {APP}"))
+        time.sleep(1.5)  # Android tarda un momento en saber que ya no está
+        key("MEDIA_PLAY")
+        self.sounds("Norte")
+        self.assertLess(abs(session()[2] - 16), 4)
+        key("MEDIA_PAUSE")
+        self.sounds("Norte", playing=False)
+        self.launch()
+        self.now("Norte", playing=False)
 
+    def test_17_removed_from_recents(self):
+        """Quitarla de las apps recientes no corta la música, pero en pausa sí la cierra."""
+        def remove():
+            task = until("la tarea", lambda: re.search(r"taskId=(\d+): " + re.escape(APP), sh("am stack list")))[1]
+            sh(f"am stack remove {task}")
+            until("que se quite", lambda: f"{APP}/" not in sh("am stack list"))
+        self.play()
+        self.now("Norte")
+        remove()
+        time.sleep(1)
+        self.sounds("Norte")
+        self.launch()
+        self.now("Norte")
+        self.page.tap("#bPlay")
+        self.now("Norte", playing=False)
+        remove()
+        until("que se quite la notificación", lambda: f"pkg={APP}" not in sh("dumpsys notification --noredact | sed '/Archive/,$d'"))
+
+    def test_18_permission_taken_away(self):
+        """Android la retira sola si la app pasa meses sin abrirse."""
+        sh(f"pm revoke {APP} android.permission.READ_MEDIA_AUDIO")
+        self.launch()
+        self.page.wait("!document.querySelector('#drop').hidden")
+        self.assertIn("permiso", self.page.text("#drop p"))
+        self.page.tap("#drop button")
+        press("allow", "permitir")
+        self.page.wait("document.querySelector('#drop').hidden")
+        self.play()
+        self.now("Norte")
+
+    def test_19_lists_go_out_and_come_back(self):
+        """Exportar e importar un .m3u8 con el selector de Android."""
+        name = "Viaje %d" % time.time()
+        self.new_list(name)
+        self.page.js("document.querySelector('#rClose').click()")
+        self.page.tap('#view [data-v="lists"]')
+        self.page.js(f"[...document.querySelectorAll('#lists button')].find(b=>b.textContent.includes({json.dumps(name)})).click()")
+        self.page.tap('#lists [data-act="export"]')
+        press("save", "guardar")
+        self.page.wait("document.querySelector('#toast').textContent.includes('Lista exportada')")
+        f = until("el archivo", lambda: sh(f"find /sdcard/ -name '{name}*.m3u8'"))
+        try:
+            text = sh(f"cat '{f}'")
+            self.assertIn(f"#PLAYLIST:{name}", text)
+            self.assertIn("/storage/emulated/0/Music/Los Faros/Faro largo/1 Norte.flac", text)
+            self.page.tap("#lists [data-back]")
+            self.page.tap("#impF button")
+            press(os.path.basename(f).lower())
+            self.page.wait(f"fetch('/api/playlists').then(r=>r.json()).then(l=>l.filter(x=>x.name==={json.dumps(name)}&&x.items.length===4).length===2)")
+            self.page.wait("document.querySelector('#lists .note')?.textContent.includes('4 de 4 pistas')")
+            self.page.tap("#lists [data-back]")
+            self.page.tap("#impF button")  # y arrepentirse no deja nada colgado
+            until("el selector", lambda: "Files in Downloads" in windows())
+            key("BACK")
+            self.page.wait("document.querySelector('#impF button')?.disabled===false")
+        finally:
+            sh(f"rm -f '{f}'")
+
+
+DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"
+
+
+@unittest.skipUnless(CONNECTED and sh(f"ls {DAC}") == DAC, "hace falta un celular virtual con el DAC de mentiras")
+class Usb(Base):
+    """La salida USB exacta, contra un DAC de mentiras que guarda lo que Android le manda.
+
+    La música es ruido al azar: cada bit importa, y cualquier mezcla, volumen o conversión lo cambia. Los primeros 20 ms después de cada
+    play no cuentan: Media3 los sube de a poco para que no truene."""
+    FADE = 50  # partes de segundo
+    RATES = {"16-44": (16, 44100, 2), "24-44": (24, 44100, 2), "24-96": (24, 96000, 2), "24-48 wav": (24, 48000, 2), "16-48 mono": (16, 48000, 1), "24-192": (24, 192000, 2)}
+
+    @classmethod
+    def make_music(cls):
+        cls.pcm = {}
+        folder = os.path.join(cls.music, "Prueba", "Ruido")
+        os.makedirs(folder)
+        for i, (name, (bits, rate, channels)) in enumerate(cls.RATES.items(), 1):
+            pcm = cls.pcm[name] = random.Random(i).randbytes(rate * 3 * channels * bits // 8)
+            out = ["-c:a", "pcm_s24le", f"{folder}/{i}.wav"] if "wav" in name else ["-c:a", "flac", f"{folder}/{i}.flac"]
+            subprocess.run(["ffmpeg", "-v", "error", "-f", f"s{bits}le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0", "-metadata", f"title={name}", "-metadata",
+                            "artist=Prueba", "-metadata", "album=Ruido", "-metadata", f"track={i}", *out], input=pcm, check=True)
+
+    @staticmethod
+    def plug(on):
+        if on:
+            sh(f"rm -f {HEARD}/*.pcm")
+        sh(f"CLASSPATH={DAC} app_process /system/bin Conectar {on:d}")
+
+    def setUp(self):
+        self.plug(False)
+        super().setUp()
+        self.exact(False)
+        self.addCleanup(self.plug, False)
+
+    def exact(self, on):
+        if self.page.js("document.querySelector('#usbOn').checked") != on:
+            self.page.js("document.querySelector('#usbOn').click()")
+
+    def says(self, *texts, timeout=10):
+        for t in texts:
+            self.page.wait(f"document.querySelector('#usbSay').textContent.includes({json.dumps(t)})", timeout)
+
+    def heard(self):
+        """Lo que recibió el DAC: [(bits, hz, muestras)]."""
+        d = os.path.join(self.d, "oido")
+        shutil.rmtree(d, ignore_errors=True)
+        adb("pull", HEARD, d, check=True)
+        out = []
+        for f in sorted(glob.glob(d + "/*.pcm")):
+            _, rate, bits, _ = os.path.basename(f).split("-")
+            with open(f, "rb") as x:
+                out.append((int(bits), int(rate), x.read()))
+        return out
+
+    def test_01_every_bit_arrives(self):
+        self.says("Conecta un DAC USB")
+        self.plug(True)
+        self.says("«DAC de prueba»", "32 bit · 96 kHz", "Baja antes el volumen")
+        self.exact(True)
+        self.says("Al reproducir")
+        self.play("Ruido")
+        for name, (bits, rate, _) in self.RATES.items():
+            self.now(name, timeout=12)
+            self.says("Esta pista no" if rate > 96000 else "tal cual", f"{bits} bit · {rate / 1000:g} kHz")
+        self.sounds("24-192", playing=False, timeout=12)
+        time.sleep(1)
+        got = self.heard()
+        for name, (bits, rate, channels) in self.RATES.items():
+            want = self.pcm[name]
+            if channels == 1:
+                want = b"".join(want[i:i + 2] * 2 for i in range(0, len(want), 2))
+            want = want[rate // self.FADE * 2 * bits // 8:]
+            same = any(b == bits and r == rate and want in x for b, r, x in got)
+            self.assertEqual(same, rate <= 96000, f"{name}; el DAC recibió {[(b, r, len(x)) for b, r, x in got]}")
+
+    def test_02_without_it_android_changes_the_music(self):
+        """El control: si esto saliera igual, la prueba de arriba no probaría nada."""
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.play("Ruido")
+        self.now("24-44", timeout=12)
+        self.page.tap("#bPlay")
+        time.sleep(4)
+        got = self.heard()
+        self.assertTrue(any(len(x) > 100000 for _, _, x in got), "el DAC no recibió nada")
+        self.assertFalse(any(self.pcm["16-44"][200000:200400] in x for _, _, x in got))
+
+    def test_03_nothing_suddenly_at_full_volume(self):
+        """El volumen del teléfono no manda en lo exacto: la música se pausa al encenderlo y al conectar el DAC."""
+        self.play("Ruido")
+        self.now("16-44")
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.assertTrue(self.playing())
+        self.exact(True)
+        until("la pausa", lambda: not self.playing())
+        self.page.tap("#bPlay")
+        self.says("tal cual")
+        self.plug(False)  # al quitarlo, Android ya la pausa
+        self.says("Conecta un DAC USB")
+        until("la pausa", lambda: not self.playing())
+        self.page.tap("#bPlay")
+        self.assertTrue(until("que siga por la bocina", self.playing))
+        self.plug(True)
+        self.says("tal cual")
+        self.assertFalse(self.playing())
+
+    def test_04_a_pause_loses_nothing(self):
+        """Al pausar, Android cierra la salida exacta, y al abrirla otra vez tira lo que ya le habían escrito."""
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.exact(True)
+        self.disc("Ruido")
+        self.track(2)
+        for _ in range(2):
+            time.sleep(1)
+            self.page.tap("#bPlay")
+            until("la pausa", lambda: not self.playing())
+            time.sleep(1)
+            self.page.tap("#bPlay")
+        self.now("24-48 wav")
+        want, second = self.pcm["24-96"], 96000 * 6
+        fade, at = second // self.FADE, None
+        for bits, rate, x in self.heard():
+            x = x.lstrip(b"\0")
+            if (bits, rate) != (24, 96000) or len(x) < fade * 2:
+                continue
+            here = x.find(want[(at or 0) + fade:][:600]) if at is None else next((i for i in range(fade, len(x), 6) if x[i:i + 600] == want[at - 600:at]), -1)
+            self.assertGreaterEqual(here, 0, f"faltó un pedazo en el segundo {(at or 0) / second:.2f}")
+            start = fade if at is None else at - 600
+            n = next((i for i in range(0, len(want) - start, 6) if want[start + i:start + i + 6] != x[here + i:here + i + 6]), len(want) - start)
+            self.assertLess(here, second * 0.6, "repite demasiado")
+            at = start + n
+        self.assertEqual(at, len(want), "no llegó hasta el final")
+
+    def test_05_refused_it_turns_off(self):
+        """El DAC dice que sí, y a la hora de abrirlo no puede. Después de eso Android no saca nada por él hasta que lo reconectan."""
+        sh(f"touch {HEARD}/negarse")
+        self.addCleanup(sh, f"rm -f {HEARD}/negarse")
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.exact(True)
+        self.play("Ruido")
+        self.page.wait("!document.querySelector('#usbOn').checked", 15)
+        self.page.wait("document.querySelector('#toast').textContent.includes('vuelve a conectarlo')")
+        self.page.wait("document.querySelector('#bPlay').getAttribute('aria-label')==='Reproducir'")
+        self.assertEqual(self.page.text("#bTitle"), "16-44")  # no se la saltó
+        self.plug(False)
+        self.plug(True)
+        self.page.tap("#bPlay")
+        self.now("16-44", timeout=1)
+        self.now("24-44")
+
+    @staticmethod
+    def playing():
+        return session()[0] == "PLAYING"
+
+
+del Base
 if __name__ == "__main__":
     unittest.main()

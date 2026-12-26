@@ -290,6 +290,7 @@ body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en e
 .sw span{flex:none;width:46px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
 .sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--panel);transition:transform .2s}
 .sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(20px)}
+.usb{margin-top:24px}.usb p{margin-top:8px}
 .sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
 .relart{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .relart li label{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;font-size:14px}
@@ -419,6 +420,10 @@ body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en e
    <button class="btn ghost" id="openCfg">Carpetas</button>
    <button class="btn ghost" id="rescan">Volver a escanear</button>
    <button class="btn ghost" id="openAddons">Complementos</button>
+  </div>
+  <div class="usb" id="usb" hidden>
+   <label class="sw"><input type="checkbox" id="usbOn"><span aria-hidden="true"></span>USB bit-perfect</label>
+   <p class="stats" id="usbSay" role="status"></p>
   </div>
   <div class="prog" id="prog" hidden><svg class="spiral" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><path class="g1"/><circle class="nd" r="3.2" cx="-9" cy="-9"/></svg><span>Revisando los surcos…</span></div>
   <div class="how">
@@ -762,7 +767,7 @@ $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click
 $('#bCover').addEventListener('click',()=>cur&&openAlbum(cur.al,true));
 /* en el celular el panel de la izquierda es un menú, y el avance del escaneo se ve sobre el estante */
 const side=$('#side'),phone=matchMedia('(hover:none) and (max-width:860px),(hover:none) and (max-height:500px)');
-function openSide(on){side.classList.toggle('open',on);$('#scrim').hidden=!on;$('#sideBtn').setAttribute('aria-expanded',on);(on?$('#openCfg'):$('#sideBtn')).focus({preventScroll:true})}
+function openSide(on){side.classList.toggle('open',on);$('#scrim').hidden=!on;$('#sideBtn').setAttribute('aria-expanded',on);$(on?APP?'#rescan':'#openCfg':'#sideBtn').focus({preventScroll:true})}
 const dock=()=>{if(phone.matches)wall.append($('#prog'));else{$('.how').before($('#prog'));if(side.classList.contains('open'))openSide(false)}};
 dock();phone.addEventListener('change',dock);
 $('#sideBtn').addEventListener('click',()=>openSide(true));$('#scrim').addEventListener('click',()=>openSide(false));
@@ -777,7 +782,20 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
-  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll()}}
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='salida')usb(m);
+  else if(m.ev==='apagada')toast('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.');
+  else if(m.ev==='muda')toast('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.')}}
+/* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
+function usb(m){const d=`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
+ $('#usb').hidden=false;$('#usbOn').checked=!!m.on;
+ $('#usbSay').textContent={sin:'Conecta un DAC USB para usarlo.',
+  no:`Este teléfono no lo permite con ${d}: la música sale por ahí, pero Android la convierte.`,
+  lista:m.on?`Listo. Al reproducir, la música le llegará a ${d} sin que Android la toque. El volumen lo lleva el DAC.`
+   :`${d} recibe hasta ${f}. Baja antes el volumen del DAC o del amplificador: el del teléfono deja de mandar y puede sonar al máximo. Al encenderlo, la música se pausa.`,
+  si:`${d} está recibiendo la pista tal cual: ${f}. El volumen lo lleva el DAC.`,
+  pista:`Esta pista no: ${d} no recibe ${f}, así que Android la convierte.`,
+  fallo:'Android no lo permitió esta vez y la música suena de la forma normal. Pasa, por ejemplo, durante una llamada.'}[m.estado]||''}
+$('#usbOn').addEventListener('change',e=>appSend({op:'exacta',on:e.target.checked}));
 document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'&&closeTop())return;
  if(tag==='INPUT'&&e.target.type!=='range'||tag==='TEXTAREA')return;
  if(e.code==='Space'&&tag!=='BUTTON'&&cur){e.preventDefault();toggle()}
@@ -953,8 +971,9 @@ $('#rescan').addEventListener('click',async()=>{await api('/api/rescan',{});poll
 function emptyShelf(){$('#drop').hidden=false;if(!albums.length)$('#stats').textContent='Todavía no hay discos en el estante.'}
 /* en el celular no se eligen carpetas: puede faltar el permiso o no haber música */
 function appDrop(s){const el=$('#drop');if(s.permiso!==false&&(albums.length||s.scanning)){el.hidden=true;return}
- el.firstElementChild.innerHTML=s.permiso===false?'<h2>¿Dónde vive tu música?</h2><p>En este teléfono. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.</p><div class="btns"><button class="btn" data-allow>Dar permiso</button></div>'
-  :'<h2>No encontré música</h2><p>Copia tus discos a este teléfono, por ejemplo a la carpeta Music, y vuelve a escanear.</p><div class="btns"><button class="btn" data-scan>Volver a escanear</button></div>';emptyShelf()}
+ const html=s.permiso===false?'<h2>¿Dónde vive tu música?</h2><p>En este teléfono. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.</p><div class="btns"><button class="btn" data-allow>Dar permiso</button></div>'
+  :'<h2>No encontré música</h2><p>Copia tus discos a este teléfono, por ejemplo a la carpeta Music, y vuelve a escanear.</p><div class="btns"><button class="btn" data-scan>Volver a escanear</button></div>';
+ if(html!==el.html)el.firstElementChild.innerHTML=el.html=html;emptyShelf()}
 if(APP)$('#drop').addEventListener('click',e=>{if(e.target.closest('[data-allow]'))appSend({op:'permiso'});else if(e.target.closest('[data-scan]'))$('#rescan').click()});
 let polling=false;
 /* espiral de Arquímedes de afuera hacia adentro; la misma del título */

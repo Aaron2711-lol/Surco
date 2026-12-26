@@ -43,6 +43,7 @@ Todos los mensajes son JSON en texto.
 | `{op:"play", v}`, `{op:"pausa", v}`, `{op:"ir", v, t}` | Reproducir, pausar, ir al segundo `t` |
 | `{op:"post", n, path, body}` | Un `POST` de la API. La app contesta `{n, data}`, siempre: si algo falla, `data` es `{error}` |
 | `{op:"permiso"}` | Pedir permiso para leer la música. Cuando el usuario decide, la app manda `biblioteca` |
+| `{op:"exacta", on}` | Encender o apagar la salida USB exacta. La app contesta con `salida` |
 | `{op:"salir"}` | Se tocó «atrás» y no había nada que cerrar en la página |
 
 - `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app no lo interpreta.
@@ -59,6 +60,32 @@ Todos los mensajes son JSON en texto.
 | `{ev:"contada", id}` | La app contó una reproducción (a los 30 s o al final). La página solo actualiza lo que muestra |
 | `{ev:"falla", id}` | No se pudo reproducir esa pista |
 | `{ev:"atras"}` | Se tocó «atrás»: la página cierra lo que esté encima o contesta `salir` |
+| `{ev:"muda"}` | Android no pudo abrir la salida de audio. No es culpa de la pista: la música se pausa en vez de saltársela |
+| `{ev:"apagada"}` | Android no pudo abrir la salida USB exacta, y la app la apagó |
+| `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
+
+## Salida USB exacta («bit-perfect»)
+
+Android mezcla todo lo que suena y lo convierte a una sola frecuencia. Desde la versión 14 una app puede pedir que a un DAC USB le lleguen las muestras del archivo sin tocarlas, pero **cada fabricante decide si lo permite**. Por eso la app se lo pregunta al teléfono y la página dice lo que contestó, en `estado`:
+
+| `estado` | Qué pasa |
+| --- | --- |
+| `sin` | La música no está saliendo por un DAC USB. `dac` es `null` |
+| `no` | El teléfono no lo permite con ese DAC |
+| `lista` | Se puede. `bits` y `hz` son lo máximo que recibe el DAC |
+| `si` | Lo que suena llega sin conversiones, a `bits` y `hz` |
+| `pista` | El DAC no recibe una pista de `bits` y `hz`: Android la convierte |
+| `fallo` | Android no lo permitió esta vez, por ejemplo durante una llamada |
+
+Android tampoco puede bajar el volumen de lo que no toca: lo lleva el DAC, y si no tiene control propio suena al máximo. Por eso está apagada de fábrica, y la app pausa la música al encenderla y al conectar un DAC con ella encendida.
+
+Tres cosas de Android que no se ven en su documentación, y lo que hace la app (`Sound.kt`):
+
+- Abre la salida exacta cuando la pista empieza a sonar, no cuando se crea, y tira lo que ya le hubieran escrito. Lo que se decodifica antes se guarda hasta entonces.
+- Al pausar la cierra, y se pierde lo que faltaba por sonar. La app retrocede 150 ms y lo decodifica otra vez.
+- Si dijo que sí y a la hora de abrirla no puede, se queda sin salida hasta que reconectan el DAC. La app la apaga y lo avisa (`apagada`).
+
+Los primeros 20 ms después de cada play suben de a poco: lo hace Media3 para que no truene. De ahí en adelante llega cada bit; la clase `Usb` de `tests/celular.py` lo comprueba con ruido al azar contra un DAC simulado que guarda lo que recibe, y se omite si no lo hay.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.

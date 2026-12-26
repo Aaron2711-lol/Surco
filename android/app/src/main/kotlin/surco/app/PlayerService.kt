@@ -24,7 +24,7 @@ class PlayerService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val music = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, renderers(app))
             .setAudioAttributes(music, true) // se calla si entra una llamada
             .setHandleAudioBecomingNoisy(true) // y si desconectan los audífonos
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -36,6 +36,16 @@ class PlayerService : MediaSessionService() {
             .build()
         app.remote // que recuerde la cola antes de recibir el reproductor
         app.engine.attach(player)
+    }
+
+    /** La quitaron de las apps recientes: si suena, sigue; si no, Media3 la cierra. */
+    override fun onTaskRemoved(intent: Intent?) {
+        val s = session
+        if (s != null && !app.engine.playing) { // primero la notificación: Android mata la app en cuanto deja el primer plano
+            removeSession(s)
+            onUpdateNotification(s, false)
+        }
+        super.onTaskRemoved(intent)
     }
 
     override fun onGetSession(controller: MediaSession.ControllerInfo) = session

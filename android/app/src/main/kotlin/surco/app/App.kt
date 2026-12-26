@@ -2,6 +2,7 @@ package surco.app
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import surco.core.Api
@@ -26,6 +27,9 @@ class App : Application() {
     val remote: Remote by lazy {
         Remote(engine, store, { library.shelf().tracks[it]?.pk }) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
     }
+
+    /** La salida USB exacta; antes de Android 14 no existe. */
+    val usb by lazy { if (Build.VERSION.SDK_INT >= 34) Usb(this) else null }
 
     /** Le manda un mensaje a la página, si hay una abierta. */
     var page: ((String) -> Unit)? = null
