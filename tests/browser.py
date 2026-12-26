@@ -1,64 +1,31 @@
-"""Un navegador sin ventana para probar la página. Habla con Chromium por --remote-debugging-pipe: no necesita dependencias."""
+"""Un navegador sin ventana para probar la página. Habla con Chromium por --remote-debugging-pipe: no necesita dependencias.
+Tab sirve también para la página dentro de la app de Android (tests/celular.py): su WebView entiende las mismas órdenes."""
 import base64, json, os, shutil, subprocess, tempfile, threading, time
 
 CHROME = next((p for p in map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")) if p), None)
 
 
-class Browser:
-    """Una pestaña con perfil propio y temporal. init: código que corre antes que el de la página."""
+class Tab:
+    """Una página que se maneja por el protocolo de DevTools. Quien la hereda pone _send(bytes) y _recv(), que entrega mensajes completos."""
+    touch = False
 
-    def __init__(self, width=1280, height=820, touch=False, scale=1, init="", args=()):
-        self.dir = tempfile.mkdtemp(prefix="surco-chromium-")
-        r1, w1 = os.pipe()
-        r2, w2 = os.pipe()
-        cmd = [CHROME, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={self.dir}", "--no-first-run",
-               "--no-default-browser-check", "--disable-extensions", "--mute-audio",
-               "--autoplay-policy=no-user-gesture-required", *(["--no-sandbox"] if os.environ.get("CI") else []), *args,
-               # sin ventana, Chromium cree que no hay ratón: (hover:hover) y (pointer:fine)
-               *([] if touch else ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"]),
-               "about:blank"]
-        # Chromium lee órdenes del descriptor 3 y contesta por el 4
-        self.p = subprocess.Popen(["bash", "-c", f'exec "$@" 3<&{r1} 4>&{w2}', "bash", *cmd], pass_fds=(r1, w2),
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.close(r1); os.close(w2)
-        self.w, self.r = w1, r2
+    def start(self):
         self.n, self.got, self.cv, self.sid = 0, {}, threading.Condition(), None
         self.errors, self.urls = [], []
         threading.Thread(target=self._read, daemon=True).start()
-        page = next(t for t in self.cmd("Target.getTargets")["targetInfos"] if t["type"] == "page")
-        self.sid = self.cmd("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
-        for dom in ("Page", "Runtime", "Network"):
-            self.cmd(dom + ".enable")
-        self.touch = touch
-        self.cmd("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=scale, mobile=touch)
-        if touch:
-            self.cmd("Emulation.setTouchEmulationEnabled", enabled=True)
-            self.cmd("Emulation.setEmitTouchEventsForMouse", enabled=False)
-            self.cmd("Emulation.setScrollbarsHidden", hidden=True)
-        if init:
-            self.cmd("Page.addScriptToEvaluateOnNewDocument", source=init)
 
     def _read(self):
-        buf = b""
-        while True:
-            try:
-                b = os.read(self.r, 1 << 16)
-            except OSError:
-                b = b""
-            if not b:
-                break
-            *msgs, buf = (buf + b).split(b"\0")
-            for m in map(json.loads, msgs):
-                with self.cv:
-                    if "id" in m:
-                        self.got[m["id"]] = m
-                    elif m["method"] == "Runtime.exceptionThrown":
-                        d = m["params"]["exceptionDetails"]
-                        self.errors.append((d.get("exception") or {}).get("description") or d["text"])
-                    elif m["method"] == "Network.requestWillBeSent":
-                        q = m["params"]["request"]
-                        self.urls.append((q["method"], q["url"]))
-                    self.cv.notify_all()
+        for m in map(json.loads, self._recv()):
+            with self.cv:
+                if "id" in m:
+                    self.got[m["id"]] = m
+                elif m["method"] == "Runtime.exceptionThrown":
+                    d = m["params"]["exceptionDetails"]
+                    self.errors.append((d.get("exception") or {}).get("description") or d["text"])
+                elif m["method"] == "Network.requestWillBeSent":
+                    q = m["params"]["request"]
+                    self.urls.append((q["method"], q["url"]))
+                self.cv.notify_all()
         with self.cv:
             self.got[None] = True  # se cerró: nadie más va a contestar
             self.cv.notify_all()
@@ -70,12 +37,10 @@ class Browser:
         m = {"id": n, "method": method, "params": params}
         if self.sid:
             m["sessionId"] = self.sid
-        data = json.dumps(m).encode() + b"\0"
-        while data:
-            data = data[os.write(self.w, data):]
+        self._send(json.dumps(m).encode())
         with self.cv:
             if not self.cv.wait_for(lambda: n in self.got or None in self.got, 60) or n not in self.got:
-                raise TimeoutError(f"Chromium no contestó a {method}")
+                raise TimeoutError(f"La página no contestó a {method}")
             r = self.got.pop(n)
         if "error" in r:
             raise RuntimeError(f"{method}: {r['error']}")
@@ -130,6 +95,56 @@ class Browser:
     def shot(self, path):
         with open(path, "wb") as f:
             f.write(base64.b64decode(self.cmd("Page.captureScreenshot", format="png")["data"]))
+
+
+class Browser(Tab):
+    """Una pestaña con perfil propio y temporal. init: código que corre antes que el de la página."""
+
+    def __init__(self, width=1280, height=820, touch=False, scale=1, init="", args=()):
+        self.dir = tempfile.mkdtemp(prefix="surco-chromium-")
+        r1, w1 = os.pipe()
+        r2, w2 = os.pipe()
+        cmd = [CHROME, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={self.dir}", "--no-first-run",
+               "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+               "--autoplay-policy=no-user-gesture-required", *(["--no-sandbox"] if os.environ.get("CI") else []), *args,
+               # sin ventana, Chromium cree que no hay ratón: (hover:hover) y (pointer:fine)
+               *([] if touch else ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"]),
+               "about:blank"]
+        # Chromium lee órdenes del descriptor 3 y contesta por el 4
+        self.p = subprocess.Popen(["bash", "-c", f'exec "$@" 3<&{r1} 4>&{w2}', "bash", *cmd], pass_fds=(r1, w2),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(r1); os.close(w2)
+        self.w, self.r = w1, r2
+        self.start()
+        page = next(t for t in self.cmd("Target.getTargets")["targetInfos"] if t["type"] == "page")
+        self.sid = self.cmd("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
+        for dom in ("Page", "Runtime", "Network"):
+            self.cmd(dom + ".enable")
+        self.touch = touch
+        self.cmd("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=scale, mobile=touch)
+        if touch:
+            self.cmd("Emulation.setTouchEmulationEnabled", enabled=True)
+            self.cmd("Emulation.setEmitTouchEventsForMouse", enabled=False)
+            self.cmd("Emulation.setScrollbarsHidden", hidden=True)
+        if init:
+            self.cmd("Page.addScriptToEvaluateOnNewDocument", source=init)
+
+    def _recv(self):
+        buf = b""
+        while True:
+            try:
+                b = os.read(self.r, 1 << 16)
+            except OSError:
+                b = b""
+            if not b:
+                return
+            *msgs, buf = (buf + b).split(b"\0")
+            yield from msgs
+
+    def _send(self, data):
+        data += b"\0"
+        while data:
+            data = data[os.write(self.w, data):]
 
     def close(self):
         try:

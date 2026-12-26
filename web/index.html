@@ -158,7 +158,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .fmt{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .fmt.hi{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .vol{display:flex;align-items:center;gap:6px;width:130px;color:var(--mute)}
-body.inapp .vol{display:none}
+body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en el celular no aplican: el volumen es el del teléfono y las rutas no se escriben */
 .toast{position:fixed;z-index:50;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(90vw,520px);opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -875,7 +875,7 @@ function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();retu
  const L=lists.filter(p=>!query||p.name.toLowerCase().includes(query));
  listsEl.innerHTML=`<div class="lhead"><div><h2>Listas</h2><p>${lists.length?`${num(lists.length)} ${lists.length===1?'caja':'cajas'} de discos armadas a mano`:'Junta pistas de cualquier disco en una caja propia.'}</p></div>
   <div class="btns" style="margin:0"><button class="btn" data-new>+ Nueva lista</button></div>
-  <form class="pathf" id="impF"><input name="p" placeholder="Ruta de un .m3u8 para importar" aria-label="Ruta de una lista .m3u8 para importar"><button class="btn ghost">Importar</button></form></div>
+  <form class="pathf" id="impF"><input name="p" placeholder="Ruta de un .m3u8 para importar" aria-label="Ruta de una lista .m3u8 para importar"><button class="btn ghost">Importar${APP?' .m3u8':''}</button></form></div>
   <div class="m3u">${m3uDir?`<span>Cada lista se guarda también como .m3u8 en <code>${esc(m3uDir)}</code></span><button class="btn ghost" data-m3u="pick">Cambiar</button><button class="btn ghost" data-m3u="off">Dejar de copiar</button>`
    :`<span>Guarda una copia .m3u8 de cada lista, siempre al día, en una carpeta (por ejemplo, la de tu DAP).</span><button class="btn ghost" data-m3u="pick">Elegir carpeta</button>`}</div>
   <div class="crates"><button class="crate new" data-new><span class="recs"></span><span class="front"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8"/></svg><b>Nueva lista</b></span><span class="cmeta">&nbsp;</span></button>${L.map(crate).join('')}</div>
@@ -921,11 +921,11 @@ listsEl.addEventListener('click',async e=>{const b=e.target.closest('button');if
  if(act==='play'||act==='shuffle')playList(pl,0,act==='shuffle');
  else if(act==='rename'){const name=await ask({title:'Renombrar lista',value:pl.name,input:true});if(!name)return;
   try{const r=await plCall(`/api/playlists/${pl.id}/rename`,{name});plSet(r.playlist);drawListDetail();$('#plT').focus()}catch(err){toast(err.message)}}
- else if(act==='export'){try{const r=await plCall(`/api/playlists/${pl.id}/export`,{});listNote=`Exportada en <code>${esc(r.path)}</code>`;drawListDetail();toast('Lista exportada.')}catch(err){toast(err.message||'No pude exportar la lista.')}}
+ else if(act==='export'){try{const r=await plCall(`/api/playlists/${pl.id}/export`,{});if(r.cancelado)return;listNote=`Exportada en <code>${esc(r.path)}</code>`;drawListDetail();toast('Lista exportada.')}catch(err){toast(err.message||'No pude exportar la lista.')}}
  else if(act==='delete'){if(!await ask({title:`¿Borrar «${pl.name}»?`,text:'Solo se borra la lista; tus archivos de música no se tocan.',ok:'Borrar',danger:true}))return;
   try{await plCall(`/api/playlists/${pl.id}/delete`,{});lists=lists.filter(x=>x!==pl);openList=null;drawLists();toast(`Lista «${pl.name}» borrada.`);const c=listsEl.querySelector('[data-new]');if(c)c.focus()}catch(err){toast(err.message)}}});
-listsEl.addEventListener('submit',async e=>{if(e.target.id!=='impF')return;e.preventDefault();const f=e.target,p=f.p.value.trim();if(!p)return;const btn=f.querySelector('button');btn.disabled=true;
- try{const r=await plCall('/api/playlists/import',{path:p});plSet(r.playlist);openList=r.playlist.id;
+listsEl.addEventListener('submit',async e=>{if(e.target.id!=='impF')return;e.preventDefault();const f=e.target,p=f.p.value.trim();if(!p&&!APP)return;const btn=f.querySelector('button');btn.disabled=true;
+ try{const r=await plCall('/api/playlists/import',APP?{}:{path:p});if(r.cancelado)return;plSet(r.playlist);openList=r.playlist.id;
   listNote=`Importé ${num(r.matched)} de ${num(r.total)} pistas.`+(r.missing.length?` Sin encontrar: ${r.missing.slice(0,8).map(esc).join(' · ')}${r.missing.length>8?' …':''}`:'');drawLists();$('#plT').focus()}
  catch(err){toast(err.message||'No pude importar la lista.')}finally{btn.disabled=false}});
 listsEl.addEventListener('keydown',e=>{const g=e.target.closest('[data-grip]');if(!g||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const pl=plById(openList),from=+g.dataset.grip;if(pl)plMove(pl,from,from+(e.key==='ArrowUp'?-1:1),true)});
@@ -950,6 +950,12 @@ $('#openCfg').addEventListener('click',()=>{drawDirs();$('#cfg').hidden=false;$(
 $('#cfgClose').addEventListener('click',()=>$('#cfg').hidden=true);
 $('#cfg').addEventListener('click',e=>{if(e.target.id==='cfg')$('#cfg').hidden=true});
 $('#rescan').addEventListener('click',async()=>{await api('/api/rescan',{});poll()});
+function emptyShelf(){$('#drop').hidden=false;if(!albums.length)$('#stats').textContent='Todavía no hay discos en el estante.'}
+/* en el celular no se eligen carpetas: puede faltar el permiso o no haber música */
+function appDrop(s){const el=$('#drop');if(s.permiso!==false&&(albums.length||s.scanning)){el.hidden=true;return}
+ el.firstElementChild.innerHTML=s.permiso===false?'<h2>¿Dónde vive tu música?</h2><p>En este teléfono. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.</p><div class="btns"><button class="btn" data-allow>Dar permiso</button></div>'
+  :'<h2>No encontré música</h2><p>Copia tus discos a este teléfono, por ejemplo a la carpeta Music, y vuelve a escanear.</p><div class="btns"><button class="btn" data-scan>Volver a escanear</button></div>';emptyShelf()}
+if(APP)$('#drop').addEventListener('click',e=>{if(e.target.closest('[data-allow]'))appSend({op:'permiso'});else if(e.target.closest('[data-scan]'))$('#rescan').click()});
 let polling=false;
 /* espiral de Arquímedes de afuera hacia adentro; la misma del título */
 function spiralD(turns,rOut,rIn){let d='';const n=turns*90;for(let i=0;i<=n;i++){const a=i/90*2*Math.PI-Math.PI/2,r=rOut-(rOut-rIn)*i/n;d+=(i?'L':'M')+(60+r*Math.cos(a)).toFixed(2)+' '+(60+r*Math.sin(a)).toFixed(2)}return d}
@@ -958,7 +964,7 @@ const spP=$('#prog .g0'),spF=$('#prog .g1'),spN=$('#prog .nd');[spP,spF].forEach
 let spLen=0;function spiralAt(p){if(!spLen){spLen=spF.getTotalLength();spF.style.strokeDasharray=spLen;if(!spLen)return}const l=spLen*Math.max(0,Math.min(1,p));spF.style.strokeDashoffset=spLen-l;const pt=spF.getPointAtLength(l);spN.setAttribute('cx',pt.x);spN.setAttribute('cy',pt.y)}
 async function poll(){if(polling)return;polling=true;const pg=$('#prog'),lab=pg.querySelector('span');
  try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;if(m3uDir!==(s.m3u_dir||'')){m3uDir=s.m3u_dir||'';if(view==='lists'&&openList===null)drawLists()}$('#ffNote').hidden=ffmpeg;
-  if(!dirs.length&&!albums.length){$('#drop').hidden=false;$('#stats').textContent='Todavía no hay discos en el estante.'}
+  if(APP)appDrop(s);else if(!dirs.length&&!albums.length)emptyShelf();
   if(s.scanning){pg.hidden=false;pg.classList.toggle('busy',!s.total);if(s.total){spiralAt(s.done/s.total);lab.textContent=`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{spiralAt(0);lab.textContent=`Buscando archivos… ${num(s.found)}`}}
   else pg.hidden=true;
   if(s.version!==libVer&&(!s.scanning||!albums.length))await loadLibrary();

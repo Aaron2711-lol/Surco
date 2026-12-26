@@ -11,7 +11,8 @@ let hi=false;
 const send=m=>setTimeout(()=>native.onmessage&&native.onmessage({data:typeof m==='string'?m:JSON.stringify(m)}),LAT);
 const state=x=>{save();if(hi)send({ev:'estado',v:s.v,i:s.i,suena:s.suena,t:time(),d:s.cola?D:0,...x})};
 const native=window.SurcoNative={onmessage:null,postMessage(txt){const m=JSON.parse(txt);app.log.push(m);
- if(m.op==='post'){fetch(m.path,{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1','X-Puente':'1'},body:JSON.stringify(m.body)}).then(r=>r.json()).then(data=>send({n:m.n,data}));return}
+ if(m.op==='post'){const a=app.answer[m.path]||{};if(a.cancelado)return send({n:m.n,data:a});
+  fetch(m.path,{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1','X-Puente':'1'},body:JSON.stringify({...m.body,...a})}).then(r=>r.json()).then(data=>send({n:m.n,data}));return}
  if(m.v!==undefined)s.v=m.v;
  if(m.op==='hola'){hi=true;state(s.cola?{cola:s.cola}:{});return}
  if(m.op==='abrir'){s.cola=m;s.i=m.i;s.suena=true;go(0)}
@@ -24,5 +25,11 @@ const native=window.SurcoNative={onmessage:null,postMessage(txt){const m=JSON.pa
 const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  /* la app cambia de pista sola: terminó la anterior o la cambiaron desde la pantalla de bloqueo */
  move(i){s.i=i;go(0);state()},
- titles:()=>s.cola.ids};
+ titles:()=>s.cola.ids,
+ /* si se pone, contesta /api/status en lugar de surco.py: un teléfono sin permiso, sin música o a medio escaneo */
+ status:null,
+ /* lo que el usuario eligió en el selector de archivos de Android, por ruta de la API */
+ answer:{}};
+const real=window.fetch;
+window.fetch=(p,o)=>{const x=app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
 }

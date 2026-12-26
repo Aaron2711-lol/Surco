@@ -47,7 +47,31 @@ class App(PageBase):
     def test_desktop_only_controls_are_hidden(self):
         self.play()
         self.now("Uno")
-        self.assertEqual(self.b.js("getComputedStyle(document.querySelector('.vol')).display"), "none")
+        self.b.tap("#rClose")
+        self.b.tap('#view [data-v="lists"]')
+        shown = "[...document.querySelectorAll({})].some(e=>e.checkVisibility())"
+        for sel in (".vol", "#openCfg", "#openAddons", "#impF input", ".m3u"):
+            self.assertTrue(self.b.js(f"document.querySelectorAll({json.dumps(sel)}).length>0"), sel)
+            self.assertFalse(self.b.js(shown.format(json.dumps(sel))), sel)
+        self.assertTrue(self.b.js(shown.format("'#rescan'")))
+
+    def test_the_app_chooses_the_files(self):
+        """En el celular no se escriben rutas: importar y exportar abren el selector de Android."""
+        path = os.path.join(self.d, "del dap.m3u8")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("marea/01 Uno.flac\nno está.mp3\n")
+        self.b.js(f"app.answer={{'/api/playlists/import':{{path:{json.dumps(path)}}}}}")  # lo que eligió el usuario
+        self.b.tap('#view [data-v="lists"]')
+        self.b.tap("#impF button")
+        self.b.wait("document.querySelector('#plT')?.textContent==='del dap'")
+        self.assertIn("Importé 1 de 2 pistas", self.b.text(".note"))
+        self.assertEqual(self.ops("post")[-1]["body"], {})
+        self.b.js("app.answer={'/api/playlists/import':{cancelado:true}}")  # o cerró el selector sin elegir nada
+        self.b.tap("[data-back]")
+        self.b.tap("#impF button")
+        self.b.js("new Promise(r=>setTimeout(r,150))")
+        self.assertFalse(self.b.js("document.querySelector('#toast').classList.contains('show')"))
+        self.assertFalse(self.b.js("document.querySelector('#impF button').disabled"))
 
     def test_follows_the_app(self):
         self.play()
@@ -184,6 +208,45 @@ class App(PageBase):
         self.send({"ev": "biblioteca"})
         self.b.wait(f"{n}>{before}")
         self.now("Uno")
+
+
+class NewPhone(PageBase):
+    """El primer arranque: todavía no hay discos que mostrar."""
+    init = SIM + """app.status={scanning:false,phase:'',done:0,total:0,found:0,version:0,error:'',dirs:[],ffmpeg:true,m3u_dir:'',permiso:false};"""
+    ops, send = App.ops, App.send
+
+    def load(self):
+        self.b.open(self.base + "/", ready="!document.querySelector('#drop').hidden")
+
+    def status(self, **x):
+        self.b.js(f"app.status={{...app.status,...{json.dumps(x)}}};app.send({{ev:'biblioteca'}})")
+
+    def test_asks_for_permission(self):
+        self.assertIn("permiso", self.b.text("#drop p"))
+        self.assertEqual(self.b.js("document.querySelectorAll('#drop button,#drop input').length"), 1)
+        self.b.tap("#drop button")
+        self.b.wait("app.ops('permiso').length===1")
+        self.status(permiso=True, scanning=True, phase="Leyendo etiquetas", done=3, total=9, found=9)
+        self.b.wait("document.querySelector('#drop').hidden&&!document.querySelector('#prog').hidden")
+        self.b.js("app.status=null")
+        self.b.wait("document.querySelectorAll('.spine[data-id]').length===3")
+        self.assertTrue(self.b.js("document.querySelector('#drop').hidden&&document.querySelector('#prog').hidden"))
+
+    def test_there_is_no_music(self):
+        self.status(permiso=True)
+        self.b.wait("document.querySelector('#drop h2').textContent==='No encontré música'")
+        self.b.tap("#drop button")
+        self.b.wait("app.ops('post').length===1")
+        self.assertEqual(self.ops("post")[0]["path"], "/api/rescan")
+
+    def test_permission_taken_away_later(self):
+        """La biblioteca sigue ahí, pero nada puede sonar: hay que decirlo."""
+        self.b.js("app.status=null;app.send({ev:'biblioteca'})")
+        self.b.wait("document.querySelector('#drop').hidden")
+        self.b.js("{const f=window.fetch;window.fetch=async(p,o)=>{const r=await f(p,o);return p==='/api/status'?new Response(JSON.stringify({...await r.json(),permiso:false})):r}}")
+        self.send({"ev": "biblioteca"})
+        self.b.wait("!document.querySelector('#drop').hidden")
+        self.assertIn("permiso", self.b.text("#drop p"))
 
 
 del PageBase  # si no, unittest la correría también desde aquí
