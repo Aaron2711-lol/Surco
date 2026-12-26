@@ -1,0 +1,11 @@
+[versions]
+kotlin = "2.5.0"
+json = "20261213"
+sqlite = "3.55.0.0"
+
+[libraries]
+json = { module = "org.json:json", version.ref = "json" }
+sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

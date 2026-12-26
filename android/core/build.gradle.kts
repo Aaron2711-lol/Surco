@@ -1,0 +1,43 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// El núcleo de Surco: etiquetas, biblioteca, letras y listas. No usa nada de Android, así que se prueba sin emulador.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        allWarningsAsErrors = true
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    compileOnly(libs.json) // Android ya lo trae
+    testImplementation(libs.json)
+    testImplementation(libs.sqlite)
+    testImplementation(kotlin("test-junit"))
+}
+
+// Música inventada y lo que surco.py entiende de ella: la app debe entender exactamente lo mismo.
+val contract = tasks.register<Exec>("contrato") {
+    val repo = rootDir.parentFile
+    val out = layout.buildDirectory.dir("contrato")
+    inputs.files(repo.resolve("surco.py"), repo.resolve("tests/base.py"), repo.resolve("tests/contrato.py"))
+    outputs.dir(out)
+    workingDir = repo
+    commandLine("python3", "-m", "tests.contrato", out.get().asFile.path)
+}
+
+tasks.test {
+    dependsOn(contract)
+    systemProperty("surco.contrato", layout.buildDirectory.dir("contrato").get().asFile.path)
+    inputs.dir(layout.buildDirectory.dir("contrato"))
+    maxHeapSize = "256m" // como la memoria de una app en un celular
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
