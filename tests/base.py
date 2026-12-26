@@ -25,8 +25,8 @@ _ARGS = {
 }
 
 
-def sample(kind, dirpath, name=None, cover=False, **tags):
-    """Crea 1 s de tono del tipo pedido con las etiquetas dadas; devuelve la ruta. cover=True incrusta una portada."""
+def sample(kind, dirpath, name=None, cover=False, seconds=1, **tags):
+    """Crea un tono (de 1 s, si no se pide otra cosa) con las etiquetas dadas; devuelve la ruta. cover=True incrusta una portada."""
     ext, args = _ARGS[kind]
     path = os.path.join(dirpath, (name or kind) + ext)
     if kind == "wav_info" and not tags:
@@ -36,7 +36,7 @@ def sample(kind, dirpath, name=None, cover=False, **tags):
         meta += ["-map_metadata", "-1"]
     for k, v in tags.items():
         meta += ["-metadata", f"{k}={v}"]
-    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=44100",
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}:sample_rate=44100",
            "-ac", "2", *args, *meta, "-fflags", "+bitexact", path]
     if cover:
         img = os.path.join(dirpath, "_cover.png")
