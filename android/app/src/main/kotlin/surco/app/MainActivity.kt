@@ -132,7 +132,7 @@ class MainActivity : Activity() {
 
     // ---------- listas: el archivo se elige con el selector de Android
     private fun import(answer: (JSONObject) -> Unit) = pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), answer) { uri ->
-        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it.readBytes()) } ?: throw IOException("No pude abrir el archivo.")
+        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it) } ?: throw IOException("No pude abrir el archivo.")
     }
 
     private fun export(list: Long, answer: (JSONObject) -> Unit) = work(answer = { if (it.length() > 0) answer(it) }) {

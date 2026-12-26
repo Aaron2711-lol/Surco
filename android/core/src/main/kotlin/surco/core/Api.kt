@@ -2,10 +2,24 @@ package surco.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import kotlin.math.round
 
 private val LIST_ACTION = Regex("^/api/playlists/([0-9]{1,18})/(rename|delete|add|remove|move)$")
 private val COLOR = Regex("^#[0-9a-fA-F]{6}$")
+
+/** Todo lo que trae, o null si son más de max bytes. */
+private fun InputStream.atMost(max: Int): ByteArray? {
+    val all = ByteArrayOutputStream()
+    val some = ByteArray(1 shl 16)
+    while (all.size() <= max) {
+        val n = read(some)
+        if (n < 0) return all.toByteArray()
+        all.write(some, 0, n)
+    }
+    return null
+}
 
 /** Contesta a la página con las mismas rutas y el mismo JSON que surco.py. null: esa ruta no existe. */
 class Api(private val library: Library, private val store: Store, private val version: String) {
@@ -77,10 +91,10 @@ class Api(private val library: Library, private val store: Store, private val ve
     }
 
     /** Importa una lista .m3u8. base: la carpeta donde estaba, si se sabe. */
-    fun import(name: String, bytes: ByteArray, base: String = ""): JSONObject {
+    fun import(name: String, from: InputStream, base: String = ""): JSONObject {
         fun no(why: String) = JSONObject().put("error", why)
         if (name.substringAfterLast('.').lowercase() !in setOf("m3u", "m3u8")) return no("Solo puedo importar archivos .m3u o .m3u8.")
-        if (bytes.size > BIGGEST_LIST) return no("El archivo es demasiado grande para ser una lista.")
+        val bytes = from.atMost(BIGGEST_LIST) ?: return no("El archivo es demasiado grande para ser una lista.")
         val m = library.shelf().finder.match(decodeText(bytes), base)
         return listed(store.create(m.title.ifEmpty { stem(name) }, m.keys)).put("matched", m.keys.size)
             .put("total", m.keys.size + m.missing.size).put("missing", JSONArray(m.missing.take(100)))

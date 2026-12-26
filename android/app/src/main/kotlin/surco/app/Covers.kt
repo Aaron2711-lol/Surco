@@ -22,8 +22,9 @@ class Covers(private val app: App) {
             if (file.exists()) return file
             val small = shrink(picture(app.files, song) ?: return null) ?: return null
             val new = File.createTempFile("nueva", null, dir)
-            new.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-            return file.takeIf(new::renameTo)
+            if (new.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 88, it) } && new.renameTo(file)) return file
+            new.delete() // no hubo espacio: a medias se quedaría así para siempre
+            return null
         }
     }
 

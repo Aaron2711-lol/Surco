@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
+import java.io.InputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -31,15 +32,22 @@ class ApiTest {
     @Test fun importsListsMadeElsewhere() {
         val all = want.getJSONObject("import")
         check(all.keySet().map { name ->
-            val got = api.import(name, File(dir, "listas/$name").readBytes(), "$dir/listas")
+            val got = File(dir, "listas/$name").inputStream().use { api.import(name, it, "$dir/listas") }
             got.getJSONObject("playlist").remove("id")
             same(name, all.getJSONObject(name), got)
         })
     }
 
     @Test fun importsOnlyLists() {
-        assertEquals("Solo puedo importar archivos .m3u o .m3u8.", api.import("foto.jpg", ByteArray(9)).getString("error"))
-        assertEquals("El archivo es demasiado grande para ser una lista.", api.import("enorme.m3u", ByteArray((8 shl 20) + 1)).getString("error"))
+        var read = 0L
+        val endless = object : InputStream() { // en el selector es fácil tocar un video por error: no hay que leerlo entero para decir que no
+            override fun read() = 0.also { read++ }
+            override fun read(b: ByteArray, off: Int, len: Int) = len.also { read += it }
+        }
+        assertEquals("Solo puedo importar archivos .m3u o .m3u8.", api.import("video.mp4", endless).getString("error"))
+        assertEquals(0, read)
+        assertEquals("El archivo es demasiado grande para ser una lista.", api.import("enorme.m3u", endless).getString("error"))
+        assertTrue(read < 2L * BIGGEST_LIST, "leyó $read bytes")
         assertEquals(0, JSONArray(api.get("/api/playlists")).length())
     }
 

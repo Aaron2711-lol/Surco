@@ -637,6 +637,30 @@ class Phone(Base):
         self.page.tap('#view [data-v="lists"]')
         self.page.wait(f"{lists}.length===0")
 
+    def test_25_a_huge_file_that_is_not_a_list(self):
+        """En el selector es fácil tocar un video: se rechaza sin leerlo entero, que no cabe en la memoria."""
+        f = "/sdcard/Download/Video enorme.mp4"
+        sh(f"mkdir -p /sdcard/Download; truncate -s 3G '{f}'; content call --uri content://media --method scan_file --arg '{f}'")
+        try:
+            self.page.tap('#view [data-v="lists"]')
+            self.page.js("document.querySelector('#lists [data-back]')?.click()")
+            self.page.tap("#impF button")
+            press("video enorme.mp4")
+            self.page.wait("document.querySelector('#toast').textContent.includes('Solo puedo importar')")
+        finally:
+            sh(f"rm -f '{f}'")
+
+    def test_26_folding_the_phone(self):
+        """Al doblarlo cambian el tamaño y la densidad de la pantalla: la página se acomoda, sin volver a empezar."""
+        size = "[innerWidth,devicePixelRatio,window.same].join()"
+        before = self.page.js(f"window.same=1;{size}")
+        try:
+            sh("wm size 1048x948; wm density 340")
+            self.page.wait(f"{size}==='494,2.125,1'")
+        finally:
+            sh("wm size reset; wm density reset")
+        self.page.wait(f"{size}==={json.dumps(before)}")
+
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"
 

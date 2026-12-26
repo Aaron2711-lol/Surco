@@ -61,13 +61,21 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     // ---------- reproducciones, colores y otros recuerdos
     fun plays() = sql.query("SELECT key,n FROM plays") { it.text(0)!! to it.long(1).toInt() }.toMap()
 
-    fun played(key: String) = sql.run("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last", key, now())
+    /** Apunta algo mientras suena la música. Si el teléfono está lleno no se puede, y no por eso debe callarse. */
+    private fun note(sql: String, vararg args: Any?) {
+        try {
+            this.sql.run(sql, *args)
+        } catch (_: RuntimeException) { // en Android son así todas las fallas de SQLite
+        }
+    }
+
+    fun played(key: String) = note("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last", key, now())
 
     fun colors() = sql.query("SELECT album,color FROM colors") { it.text(0)!! to it.text(1)!! }.toMap()
 
     fun paint(colors: Map<String, String>) = sql.atomic { for ((disc, c) in colors) sql.run("INSERT OR REPLACE INTO colors VALUES(?,?)", disc, c) }
 
-    fun keep(key: String, value: String) = sql.run("INSERT OR REPLACE INTO saved VALUES(?,?)", key, value)
+    fun keep(key: String, value: String) = note("INSERT OR REPLACE INTO saved VALUES(?,?)", key, value)
 
     fun kept(key: String) = sql.query("SELECT value FROM saved WHERE key=?", key) { it.text(0) }.firstOrNull()
 

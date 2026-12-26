@@ -112,6 +112,24 @@ class RemoteTest {
         assertEquals("falla", sent.last().getString("ev"))
     }
 
+    @Test fun aFullPhoneDoesNotStopTheMusic() {
+        val sql = Full(JdbcSql())
+        val remote = Remote(tape, Store(sql), { "pk-$it" }) { sent += JSONObject(it) }
+        sql.full = true
+        remote.receive(JSONObject(open))
+        remote.moved()
+        remote.mark()
+        remote.heard(1, 31.0)
+        assertTrue(tape.playing)
+        assertEquals(listOf("abrir [a, b, c] 1"), tape.calls)
+    }
+
+    /** Un teléfono sin espacio: se puede leer, pero no escribir. */
+    private class Full(private val sql: Sql) : Sql by sql {
+        var full = false
+        override fun run(sql: String, vararg args: Any?) = if (full) throw IllegalStateException("database or disk is full") else this.sql.run(sql, *args)
+    }
+
     @Test fun nonsenseIsIgnored() {
         page("""{"op":"hola","v":1}""")
         page(open)
