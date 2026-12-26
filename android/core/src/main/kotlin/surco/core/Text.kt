@@ -32,6 +32,7 @@ internal fun clean(s: String) = s.substringBefore('\u0000').strip()
 /** casefold() de Python, letra por letra: «ß» y «ẞ» son «ss», y la sigma final es una sigma más. */
 private fun fold(s: String) = buildString {
     s.codePoints().forEach { c ->
+        if (c < 0x80) return@forEach Unit.also { append(c.toChar().lowercaseChar()) }
         val x = String(Character.toChars(c))
         append(when (c) {
             0x131 -> x
@@ -43,7 +44,7 @@ private fun fold(s: String) = buildString {
 
 /** Un texto listo para comparar: sin mayúsculas, espacios dobles ni «[Explicit]» al final. */
 fun nkey(s: String): String {
-    val words = fold(Normalizer.normalize(s, Normalizer.Form.NFKC)).strip().replace(EXPLICIT, "").strip()
+    val words = (if (s.all { it < '\u0080' }) s.lowercase(Locale.ROOT) else fold(Normalizer.normalize(s, Normalizer.Form.NFKC))).strip().replace(EXPLICIT, "").strip()
     return buildString {
         for (c in words) if (!blank(c)) append(c) else if (last() != ' ') append(' ')
     }

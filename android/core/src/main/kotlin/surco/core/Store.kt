@@ -1,0 +1,151 @@
+package surco.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Un renglón del resultado de una consulta. Las columnas se cuentan desde 0. */
+interface Row {
+    fun text(i: Int): String?
+    fun long(i: Int): Long
+    fun real(i: Int): Double
+}
+
+/** Lo que Surco necesita de SQLite. En la app es el de Android; en las pruebas, sqlite-jdbc. */
+interface Sql {
+    fun run(sql: String, vararg args: Any?)
+    fun insert(sql: String, vararg args: Any?): Long
+    fun <T> query(sql: String, vararg args: Any?, row: (Row) -> T): List<T>
+
+    /** Todo o nada. Se puede llamar dentro de otra: entonces cuenta la de afuera. */
+    fun <T> atomic(body: () -> T): T
+}
+
+/** Algo que se pidió mal. El mensaje es para el usuario. */
+class Refused(message: String) : Exception(message)
+
+/** Las pistas van por su clave (artista|disco|título): una lista sobrevive a mover o renombrar los archivos. */
+class Playlist(val id: Long, val name: String, val created: Double, val items: List<String>, val favorites: Boolean) {
+    fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("created", created).put("items", JSONArray(items))
+        .apply { if (favorites) put("fav", true) }
+}
+
+/** Lo que cambia cuando cambia un archivo. */
+data class Stamp(val mtime: Long, val size: Long, val media: Long)
+
+/** Todo lo que Surco recuerda: la biblioteca, las reproducciones, los colores y las listas. */
+class Store(private val sql: Sql, private val now: () -> Double = { System.currentTimeMillis() / 1000.0 }) {
+    init {
+        TABLES.forEach { sql.run(it) }
+    }
+
+    // ---------- pistas
+    fun isEmpty() = sql.query("SELECT 1 FROM tracks LIMIT 1") { it.long(0) }.isEmpty()
+
+    fun known() = sql.query("SELECT path,mtime,size,media FROM tracks") { it.text(0)!! to Stamp(it.long(1), it.long(2), it.long(3)) }.toMap()
+
+    fun songs() = sql.query("SELECT * FROM tracks ORDER BY path") { r ->
+        Song(r.text(0)!!, r.long(1), r.long(2), r.long(3), r.text(4), r.text(5), r.text(6), r.text(7), r.text(8), r.text(9), r.long(10).toInt(),
+            r.long(11).toInt(), r.real(12), r.text(13), r.long(14).toInt(), r.long(15).toInt(), r.long(16).toInt(), r.long(17), r.long(18).toInt(), r.text(19))
+    }
+
+    fun save(songs: List<Song>) = sql.atomic {
+        for (s in songs) sql.run("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.path, s.mtime, s.size, s.media, s.title,
+            s.artist, s.albumartist, s.album, s.genre, s.year, s.track, s.disc, s.duration, s.codec, s.sr, s.bits, s.ch, s.picOff, s.picLen, s.picMime)
+    }
+
+    fun forget(paths: List<String>) = sql.atomic { for (p in paths) sql.run("DELETE FROM tracks WHERE path=?", p) }
+
+    // ---------- reproducciones, colores y otros recuerdos
+    fun plays() = sql.query("SELECT key,n FROM plays") { it.text(0)!! to it.long(1).toInt() }.toMap()
+
+    fun played(key: String) = sql.run("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last", key, now())
+
+    fun colors() = sql.query("SELECT album,color FROM colors") { it.text(0)!! to it.text(1)!! }.toMap()
+
+    fun paint(colors: Map<String, String>) = sql.atomic { for ((disc, c) in colors) sql.run("INSERT OR REPLACE INTO colors VALUES(?,?)", disc, c) }
+
+    fun keep(key: String, value: String) = sql.run("INSERT OR REPLACE INTO saved VALUES(?,?)", key, value)
+
+    fun kept(key: String) = sql.query("SELECT value FROM saved WHERE key=?", key) { it.text(0) }.firstOrNull()
+
+    // ---------- listas
+    /** La lista de favoritos es una lista normal, señalada en «stars». */
+    private fun favorites() = sql.query("SELECT p.id FROM stars s JOIN playlists p ON p.id=CAST(s.key AS INTEGER) WHERE s.kind='list'") { it.long(0) }.firstOrNull()
+
+    fun playlist(id: Long): Playlist {
+        val (name, created) = sql.query("SELECT name,created FROM playlists WHERE id=?", id) { it.text(0)!! to it.real(1) }.firstOrNull()
+            ?: throw Refused("Esa lista ya no existe.")
+        val items = sql.query("SELECT track_key FROM playlist_items WHERE playlist_id=? ORDER BY pos", id) { it.text(0)!! }
+        return Playlist(id, name, created, items, id == favorites())
+    }
+
+    fun playlists() = sql.query("SELECT id FROM playlists ORDER BY created, id") { it.long(0) }.map(::playlist)
+
+    private fun fill(id: Long, keys: List<String>) {
+        sql.run("DELETE FROM playlist_items WHERE playlist_id=?", id)
+        keys.forEachIndexed { i, k -> sql.run("INSERT INTO playlist_items VALUES(?,?,?)", id, i, k) }
+    }
+
+    fun create(name: String, keys: List<String>) = sql.atomic {
+        val id = sql.insert("INSERT INTO playlists(name,created) VALUES(?,?)", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { NO_NAME }, now())
+        fill(id, keys.distinct())
+        playlist(id)
+    }
+
+    fun rename(id: Long, name: String) = change(id) {
+        sql.run("UPDATE playlists SET name=? WHERE id=?", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { NO_NAME }, id)
+    }
+
+    fun delete(id: Long) = change(id) {
+        sql.run("DELETE FROM playlist_items WHERE playlist_id=?", id)
+        sql.run("DELETE FROM playlists WHERE id=?", id)
+    }
+
+    /** Cuántas se agregaron: las que ya estaban no se repiten. */
+    fun add(id: Long, keys: List<String>) = change(id) { list ->
+        val new = keys.distinct() - list.items.toSet()
+        fill(id, list.items + new)
+        new.size
+    }
+
+    fun remove(id: Long, positions: List<Int>) = change(id) { list ->
+        if (positions.any { it !in list.items.indices }) throw Refused(BAD_POSITION)
+        fill(id, list.items.filterIndexed { i, _ -> i !in positions })
+    }
+
+    fun move(id: Long, from: Int, to: Int) = change(id) { list ->
+        if (from !in list.items.indices || to !in list.items.indices) throw Refused(BAD_POSITION)
+        fill(id, list.items.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    private fun <T> change(id: Long, body: (Playlist) -> T) = sql.atomic { body(playlist(id)) }
+
+    /** Agrega o quita de favoritos. La lista se crea con la primera canción. */
+    fun star(keys: List<String>, on: Boolean): Playlist? = sql.atomic {
+        val id = favorites() ?: if (!on) null else create("Favoritos", emptyList()).id.also {
+            sql.run("DELETE FROM stars WHERE kind='list'")
+            sql.run("INSERT INTO stars VALUES('list',?,?)", "$it", now())
+        }
+        id?.let {
+            val have = playlist(id).items
+            fill(id, if (on) (have + keys).distinct() else have - keys.toSet())
+            playlist(id)
+        }
+    }
+
+    internal companion object {
+        const val NO_NAME = "Lista sin nombre"
+        const val BAD_POSITION = "Posiciones no válidas."
+        val TABLES = listOf(
+            "CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, media INTEGER, title TEXT, artist TEXT, albumartist TEXT, " +
+                "album TEXT, genre TEXT, year TEXT, track INTEGER, disc INTEGER, duration REAL, codec TEXT, sr INTEGER, bits INTEGER, ch INTEGER, " +
+                "pic_off INTEGER, pic_len INTEGER, pic_mime TEXT)",
+            "CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL)",
+            "CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT)",
+            "CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL)",
+            "CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_key TEXT NOT NULL, PRIMARY KEY(playlist_id, pos))",
+            "CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key))",
+            "CREATE TABLE IF NOT EXISTS saved(key TEXT PRIMARY KEY, value TEXT)",
+        )
+    }
+}

@@ -120,6 +120,12 @@ def tags_of(p):
             "lyrics": o.get("_lyrics", []), "sylt": [[x["t"], x["line"]] for x in o.get("_sylt") or []]}
 
 
+def picture_of(p):
+    """La huella de la portada que trae el archivo, o None."""
+    pic = surco.read_tags(p, os.path.getsize(p)).get("pic")
+    return pic and surco.hid(surco.cover_bytes(("embedded", p, pic["off"], pic["len"], pic["mime"]))[0].decode("latin-1"), 40)
+
+
 # ---------------------------------------------------------------- una biblioteca completa
 def music(root):
     """Carpetas con los casos que cambian cómo se arman los discos."""
@@ -171,6 +177,60 @@ def library(root):
             "lyrics": {rel(t["path"]): surco.find_lyrics(t) for t in lib["tracks"].values()}}
 
 
+def lists(root, out):
+    """Listas .m3u8 hechas en otros lados, para importarlas."""
+    faros = "Los Faros/Marea alta/01 Uno.flac"
+    rows = {
+        "del DAP.m3u8": ["#EXTM3U", "#PLAYLIST: De viaje ", "#EXTINF:10,Los Faros - Uno", "../musica/" + faros,
+                         "D:\\Music\\Compilados\\Verano\\2.mp3", "/otra/copia/Los Faros/Doble (2003)/CD 1/2 - Parte 1.2.flac",
+                         "#EXTINF:3,Radio", "http://radio.example/en-vivo", "#EXTINF:-1,Caro - Tema 3", "no/existe.mp3",
+                         "carpeta/07 Dani - Tema 4.mp3", "#EXTINF:5,Nadie - Nada", "nada.mp3", "", "# un comentario", "sin rastro.flac"],
+        "vacía.m3u": [], "sin título.m3u8": ["file://" + __import__("urllib.parse").parse.quote(os.path.join(root, faros))]}
+    for name, r in rows.items():
+        write(os.path.join(out, "listas", name), "\r\n".join(r).encode())
+    return sorted(rows)
+
+
+def api(root, out):
+    """Órdenes a la API, una tras otra, y lo que contesta surco.py a cada una."""
+    import threading, urllib.error, urllib.request
+    srv = surco.ThreadingHTTPServer(("127.0.0.1", 0), surco.H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def still(x):  # la fecha de creación cambia cada vez
+        if isinstance(x, dict):
+            return {k: 0 if k == "created" else still(v) for k, v in x.items()}
+        return [still(v) for v in x] if isinstance(x, list) else x
+
+    def call(path, body=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}{path}", None if body is None else json.dumps(body).encode(), {"X-Surco": "1"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return still(json.load(r))
+        except urllib.error.HTTPError as e:
+            b = e.read()
+            return json.loads(b) if b[:1] == b"{" else None
+    P, k = "/api/playlists", ["los faros|marea alta|uno", "x|y|z", "ana|verano|tema 1"]
+    steps = [(P, {"name": "  Para   la carretera\n", "keys": [k[0], k[0], "", "  ", 5, k[1]]}), (P, {"name": None}), (P, {"keys": "no"}), (P, {"name": "n" * 130}),
+             (P + "/1/add", {"keys": [k[1], k[2], k[2]]}), (P + "/1/add", {}), (P + "/1/move", {"from": 0, "to": 2}), (P + "/1/move", {"from": 0, "to": 3}),
+             (P + "/1/move", {"from": "0", "to": 1}), (P + "/1/remove", {"positions": [1]}), (P + "/1/remove", {"positions": [0, 9]}), (P + "/1/remove", {}),
+             (P + "/1/rename", {"name": "Otra"}), (P + "/1/rename", {}), (P + "/77/rename", {"name": "x"}), (P + "/77/delete", {}), (P + "/2/delete", {}),
+             (P + "/star", {"keys": [k[0]], "on": False}), (P + "/star", {"keys": [k[0], k[2]]}), (P + "/star", {"keys": [k[0]], "on": False}), (P, None),
+             (P + "/4/add", {"keys": [k[1]]}), (P + "/4/delete", {}), (P, None), (P + "/star", {"keys": [k[1]]}), (P, None), (P + "/1/bailar", {}),
+             ("/api/play", {"pk": k[2]}), ("/api/play", {}), ("/api/colors", {"colors": {"aaaaaaaaaaaa": "#010203", "bbbbbbbbbbbb": "rojo"}}), ("/api/colors", {}),
+             ("/api/ping", None), ("/api/nada", None), ("/api/nada", {}), ("/api/lyrics/0", None)]
+    talk = [[p, b, call(p, b)] for p, b in steps]
+    imported = {n: call(P + "/import", {"path": os.path.join(out, "listas", n)}) for n in lists(root, out)}
+    for r in imported.values():
+        del r["playlist"]["id"]
+    pid = call(P, {"name": "Para exportar", "keys": ["los faros|marea alta|tres", "nadie|nada|nunca", k[2]]})["playlist"]["id"]
+    call(P + "/star", {"keys": []})
+    text = surco.read_text(call(f"{P}/{pid}/export", {})["path"])
+    off = {p: call(p) for p in ("/api/update", "/api/releases", "/api/lyricsnet", "/api/meta", "/api/subsonic", "/api/status")}
+    srv.shutdown()
+    return {"talk": talk, "import": imported, "export": text.replace(root, "RAIZ"), "off": off}
+
+
 def texts():
     """Claves y nombres: deben salir letra por letra iguales, porque de ellos salen los identificadores."""
     s = ["", " x ", "Canción  [Explicit]", "Song (Clean) ", "Obra (Explícita)", "Straße", "ΑΣ ΣΑΣ", "İstanbul ılık", "ﬁn Ⅳ ½ ２", "a\u00a0b\u3000c\u2003d",
@@ -190,9 +250,9 @@ def main(out):
     os.makedirs(out)
     tag_files(os.path.join(out, "etiquetas"))
     music(os.path.join(out, "musica"))
-    want = {"tags": {n: tags_of(os.path.join(out, "etiquetas", n)) for n in sorted(os.listdir(os.path.join(out, "etiquetas")))
-                     if os.path.splitext(n)[1] in surco.AUDIO_EXT},
-            "library": library(os.path.join(out, "musica")), "text": texts()}
+    files = {n: os.path.join(out, "etiquetas", n) for n in sorted(os.listdir(os.path.join(out, "etiquetas"))) if os.path.splitext(n)[1] in surco.AUDIO_EXT}
+    want = {"tags": {n: tags_of(p) for n, p in files.items()}, "pictures": {n: picture_of(p) for n, p in files.items()},
+            "library": library(os.path.join(out, "musica")), "api": api(os.path.join(out, "musica"), out), "text": texts()}
     with open(os.path.join(out, "esperado.json"), "w", encoding="utf-8") as f:
         json.dump(want, f, ensure_ascii=False, indent=1)
     print(f"{len(want['tags'])} archivos sueltos, {len(want['library']['files'])} pistas en {len(want['library']['json']['albums'])} discos")

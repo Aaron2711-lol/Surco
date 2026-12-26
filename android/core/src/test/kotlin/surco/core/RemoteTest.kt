@@ -1,0 +1,114 @@
+package surco.core
+
+import org.json.JSONObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** La conversación entre la página y el reproductor: el contrato de android/README.md. */
+class RemoteTest {
+    private class Tape : Engine {
+        val calls = ArrayList<String>()
+        override var index = 0
+        override var playing = false
+        override var position = 0.0
+        override val duration = 200.0
+        override fun open(ids: List<String>, i: Int) { calls += "abrir $ids $i"; index = i; playing = true; position = 0.0 }
+        override fun swap(ids: List<String>, i: Int) { calls += "cola $ids $i"; index = i }
+        override fun play() { playing = true }
+        override fun pause() { playing = false }
+        override fun seek(t: Double) { position = t }
+    }
+
+    private val tape = Tape()
+    private val sent = ArrayList<JSONObject>()
+    private val store = Store(JdbcSql())
+    private val remote = Remote(tape, store, { "pk-$it" }) { sent += JSONObject(it) }
+    private fun page(json: String) = remote.receive(JSONObject(json))
+    private val open = """{"op":"abrir","v":2,"ids":["a","b","c"],"i":1,"luego":0,"ctx":{"album":"x"}}"""
+
+    @Test fun nothingIsSentUntilThePageSaysHello() {
+        remote.moved()
+        assertTrue(sent.isEmpty())
+        page("""{"op":"hola","v":1}""")
+        assertEquals("estado", sent.single().getString("ev"))
+        assertFalse(sent.single().has("cola"))
+    }
+
+    @Test fun everyOrderIsAnsweredWithItsNumber() {
+        page("""{"op":"hola","v":1}""")
+        page(open)
+        page("""{"op":"pausa","v":3}""")
+        page("""{"op":"ir","v":4,"t":42.5}""")
+        page("""{"op":"play","v":5}""")
+        assertEquals(listOf(1, 2, 3, 4, 5), sent.map { it.getInt("v") })
+        assertEquals(listOf(false, true, false, false, true), sent.map { it.getBoolean("suena") })
+        assertEquals(listOf("abrir [a, b, c] 1"), tape.calls)
+        assertEquals(42.5, sent.last().getDouble("t"))
+        assertEquals(200.0, sent.last().getDouble("d"))
+        assertEquals(1, sent.last().getInt("i"))
+    }
+
+    @Test fun changingTheQueueDoesNotRestartTheSong() {
+        page(open)
+        page("""{"op":"cola","v":3,"ids":["b","z"],"i":0,"luego":1}""")
+        assertEquals(listOf("abrir [a, b, c] 1", "cola [b, z] 0"), tape.calls)
+    }
+
+    @Test fun aReloadedPageGetsItsQueueBack() {
+        page(open)
+        page("""{"op":"hola","v":1}""")
+        assertTrue(JSONObject(open).similar(sent.single().getJSONObject("cola")))
+    }
+
+    @Test fun theQueueSurvivesTheAppBeingKilled() {
+        page(open)
+        tape.index = 2
+        tape.position = 77.0
+        remote.mark()
+        val later = Remote(Tape(), store, { it }) {}
+        assertEquals(Saved(listOf("a", "b", "c"), 2, 77.0), later.saved())
+        assertNull(Remote(Tape(), Store(JdbcSql()), { it }) {}.saved())
+    }
+
+    @Test fun countsOnceAtThirtySecondsOrAtTheEnd() {
+        page("""{"op":"hola","v":1}""")
+        page(open)
+        sent.clear()
+        for (t in 1..60) remote.heard(1, t.toDouble())
+        remote.heard(1, 200.0, ended = true)
+        remote.moved()
+        remote.heard(2, 12.0, ended = true) // corta: cuenta al terminar
+        assertEquals(listOf("b", "c"), sent.filter { it.getString("ev") == "contada" }.map { it.getString("id") })
+        assertEquals(mapOf("pk-b" to 1, "pk-c" to 1), store.plays())
+    }
+
+    @Test fun skippingEarlyDoesNotCount() {
+        page(open)
+        remote.heard(1, 12.0)
+        remote.moved()
+        assertTrue(store.plays().isEmpty())
+    }
+
+    @Test fun saysWhichSongFailed() {
+        page("""{"op":"hola","v":1}""")
+        page(open)
+        remote.failed(1)
+        assertEquals("b", sent.last().getString("id"))
+        assertEquals("falla", sent.last().getString("ev"))
+    }
+
+    @Test fun nonsenseIsIgnored() {
+        page("""{"op":"hola","v":1}""")
+        page(open)
+        val before = tape.calls.size
+        for (bad in listOf("""{}""", """{"op":"volar","v":9}""", """{"op":"abrir","v":3}""", """{"op":"abrir","v":3,"ids":[],"i":0}""",
+            """{"op":"abrir","v":3,"ids":["a"],"i":4}""", """{"op":"ir","v":3,"t":"x"}""", """{"op":7}""")) page(bad)
+        assertEquals(before, tape.calls.size)
+        assertEquals(0.0, tape.position)
+        page("""{"op":"hola","v":1}""")
+        assertEquals(3, sent.last().getJSONObject("cola").getJSONArray("ids").length())
+    }
+}
