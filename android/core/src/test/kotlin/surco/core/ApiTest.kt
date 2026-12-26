@@ -15,7 +15,7 @@ class ApiTest {
     private val music = File(dir, "musica")
     private val want = JSONObject(File(dir, "esperado.json").readText()).getJSONObject("api")
     private val store = Store(JdbcSql()) { 0.0 }
-    private val library = Library(store, Folder(music), listOf(music.path)).also { it.scan() }
+    private val library = Library(store, Folder(music)).also { it.scan() }
     private val api = Api(library, store, want.getJSONObject("off").getJSONObject("/api/update").getString("version"))
 
     private fun get(path: String) = api.get(path)?.let { JSONTokener(it).nextValue() }
@@ -35,6 +35,12 @@ class ApiTest {
             got.getJSONObject("playlist").remove("id")
             same(name, all.getJSONObject(name), got)
         })
+    }
+
+    @Test fun importsOnlyLists() {
+        assertEquals("Solo puedo importar archivos .m3u o .m3u8.", api.import("foto.jpg", ByteArray(9)).getString("error"))
+        assertEquals("El archivo es demasiado grande para ser una lista.", api.import("enorme.m3u", ByteArray((8 shl 20) + 1)).getString("error"))
+        assertEquals(0, JSONArray(api.get("/api/playlists")).length())
     }
 
     @Test fun exportsLikeTheComputer() {

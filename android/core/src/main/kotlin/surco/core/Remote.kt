@@ -54,13 +54,26 @@ class Remote(private val engine: Engine, private val store: Store, private val k
         val new = idsOf(m)
         val i = m.optInt("i", -1)
         if (i !in new.indices) return
+        val now = ids.getOrNull(engine.index)
         queue = m
         ids = new
         store.keep(QUEUE, m.toString())
-        if (open) {
-            counted = false
-            engine.open(ids, i)
-        } else engine.swap(ids, i)
+        // Si la pista terminó mientras venía el mensaje, la página cree que suena i y ya va la siguiente: manda la cola nueva.
+        when {
+            open -> start(i)
+            now == new[i] -> engine.swap(ids, i)
+            i == new.lastIndex -> {
+                start(i)
+                engine.pause()
+            }
+            now == new[i + 1] -> engine.swap(ids, i + 1)
+            else -> start(i + 1)
+        }
+    }
+
+    private fun start(i: Int) {
+        counted = false
+        engine.open(ids, i)
     }
 
     /** Le cuenta a la página cómo está todo. */

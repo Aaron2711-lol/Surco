@@ -72,6 +72,9 @@ class Api(private val library: Library, private val store: Store, private val ve
 
     /** Importa una lista .m3u8. base: la carpeta donde estaba, si se sabe. */
     fun import(name: String, bytes: ByteArray, base: String = ""): JSONObject {
+        fun no(why: String) = JSONObject().put("error", why)
+        if (name.substringAfterLast('.').lowercase() !in setOf("m3u", "m3u8")) return no("Solo puedo importar archivos .m3u o .m3u8.")
+        if (bytes.size > 8 shl 20) return no("El archivo es demasiado grande para ser una lista.")
         val m = matchM3u(decodeText(bytes), base, library.shelf().discs)
         return listed(store.create(m.title.ifEmpty { stem(name) }, m.keys)).put("matched", m.keys.size)
             .put("total", m.keys.size + m.missing.size).put("missing", JSONArray(m.missing.take(100)))

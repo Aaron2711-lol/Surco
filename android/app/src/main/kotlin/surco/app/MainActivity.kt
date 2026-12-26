@@ -1,0 +1,261 @@
+package surco.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+import android.webkit.WebView
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.common.util.concurrent.ListenableFuture
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+
+/** La ventana: la página de siempre en un WebView. El contrato con ella está en android/README.md. */
+class MainActivity : Activity() {
+    private lateinit var frame: FrameLayout
+    private var web: WebView? = null
+    private var player: ListenableFuture<MediaController>? = null
+    private var picked: ((Uri?) -> Unit)? = null
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        frame = FrameLayout(this)
+        setContentView(frame)
+        @Suppress("DEPRECATION") // desde Android 15 siempre es así; antes hay que pedirlo
+        window.setDecorFitsSystemWindows(false)
+        frame.setOnApplyWindowInsetsListener { v, insets -> // la página no debe quedar debajo de la hora, los botones, la cámara ni el teclado
+            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsets.CONSUMED
+        }
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
+        paint()
+        val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        if (version < OLDEST || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) outdated() else open()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled") // es la página de Surco, y no puede cargar otra
+    private fun open() {
+        val w = WebView(this)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true // recuerda la vista y el orden
+        w.settings.allowContentAccess = false
+        w.setBackgroundColor(getColor(R.color.fondo))
+        w.isVerticalScrollBarEnabled = false
+        w.isHorizontalScrollBarEnabled = false
+        w.webViewClient = Site(app) {
+            close()
+            open()
+        }
+        WebViewCompat.addWebMessageListener(w, "SurcoNative", setOf(Site.ORIGIN)) { _, message, _, _, reply -> hear(message.data ?: "", reply) }
+        frame.addView(w)
+        w.loadUrl(Site.ORIGIN + "/")
+        web = w
+    }
+
+    private fun close() {
+        app.page = null
+        web?.let {
+            frame.removeView(it)
+            it.destroy()
+        }
+        web = null
+    }
+
+    // ---------- los mensajes de la página
+    private fun hear(text: String, to: JavaScriptReplyProxy) {
+        val m = try {
+            JSONObject(text)
+        } catch (_: JSONException) {
+            return
+        }
+        when (m.optString("op")) {
+            "post" -> post(m.optString("path"), m.optJSONObject("body") ?: JSONObject()) { data ->
+                app.main { to.postMessage(JSONObject().put("n", m.optInt("n")).put("data", data).toString()) }
+            }
+            "permiso" -> ask()
+            "salir" -> moveTaskToBack(true)
+            else -> {
+                if (m.optString("op") == "hola") app.page = to::postMessage
+                app.remote.receive(m)
+            }
+        }
+    }
+
+    private fun post(path: String, body: JSONObject, answer: (JSONObject) -> Unit) {
+        val list = EXPORT.find(path)?.groupValues?.get(1)?.toLongOrNull()
+        when {
+            path == "/api/playlists/import" -> import(answer)
+            list != null -> export(list, answer)
+            else -> work(answer) { app.api.post(path, body) ?: error("Esta parte todavía no está en el celular.") }
+        }
+    }
+
+    private fun error(why: String) = JSONObject().put("error", why)
+
+    /** La página siempre recibe respuesta, aunque algo falle. */
+    private fun work(answer: (JSONObject) -> Unit, what: () -> JSONObject) = app.work {
+        answer(try {
+            what()
+        } catch (e: Exception) {
+            error(e.message ?: e.toString())
+        })
+    }
+
+    // ---------- listas: el archivo se elige con el selector de Android
+    private fun import(answer: (JSONObject) -> Unit) = pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), answer) { uri ->
+        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it.readBytes()) } ?: throw IOException("No pude abrir el archivo.")
+    }
+
+    private fun export(list: Long, answer: (JSONObject) -> Unit) = work(answer = { if (it.length() > 0) answer(it) }) {
+        val (name, text) = app.api.export(list)
+        app.main {
+            pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/x-mpegurl").putExtra(Intent.EXTRA_TITLE, name), answer) { uri ->
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: throw IOException("No pude guardar el archivo.")
+                JSONObject().put("path", nameOf(uri))
+            }
+        }
+        JSONObject()
+    }
+
+    private fun pick(intent: Intent, answer: (JSONObject) -> Unit, use: (Uri) -> JSONObject) {
+        picked?.invoke(null)
+        picked = { uri -> if (uri == null) answer(JSONObject().put("cancelado", true)) else work(answer) { use(uri) } }
+        try {
+            @Suppress("DEPRECATION") // lo nuevo obligaría a traer otra biblioteca
+            startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), 1)
+        } catch (_: ActivityNotFoundException) {
+            picked = null
+            answer(error("Este teléfono no tiene con qué elegir archivos."))
+        }
+    }
+
+    @Deprecated("Lo nuevo obligaría a traer otra biblioteca")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        picked?.invoke(data?.data.takeIf { result == RESULT_OK })
+        picked = null
+    }
+
+    private fun nameOf(uri: Uri) = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    } ?: uri.lastPathSegment ?: ""
+
+    // ---------- el permiso para leer la música
+    private var refused = false
+
+    private fun ask() {
+        if (refused && !shouldShowRequestPermissionRationale(PhoneFiles.PERMISSION)) // Android ya no vuelve a preguntar: queda la pantalla de ajustes
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        else requestPermissions(arrayOf(PhoneFiles.PERMISSION), 1)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        refused = !app.files.allowed
+        refresh()
+    }
+
+    /** Pone al día la biblioteca y le avisa a la página. */
+    private fun refresh() {
+        app.library.rescan()
+        app.remote.say("biblioteca")
+    }
+
+    /** Los botones de unos audífonos con cable: si pasan por el WebView, él también los reparte y «siguiente» salta dos. */
+    override fun dispatchKeyEvent(e: KeyEvent) = e.keyCode !in MEDIA_KEYS && super.dispatchKeyEvent(e)
+
+    // ---------- «atrás», ir y venir, girar y cambiar de tema
+    private fun back() {
+        if (app.page == null) moveTaskToBack(true) else app.remote.say("atras")
+    }
+
+    @Deprecated("En Android 12 y anteriores sigue siendo así")
+    override fun onBackPressed() = back()
+
+    override fun onStart() {
+        super.onStart()
+        // Mientras la ventana esté a la vista, el reproductor existe. Al sonar, se queda solo.
+        player = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
+        app.remote.tell()
+        refresh()
+    }
+
+    override fun onStop() {
+        player?.let(MediaController::releaseFuture)
+        player = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        close()
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(new: Configuration) {
+        super.onConfigurationChanged(new)
+        paint()
+    }
+
+    private fun paint() {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val light = APPEARANCE_LIGHT_STATUS_BARS or APPEARANCE_LIGHT_NAVIGATION_BARS
+        frame.setBackgroundColor(getColor(R.color.fondo))
+        web?.setBackgroundColor(getColor(R.color.fondo))
+        window.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
+    }
+
+    /** El WebView del teléfono es muy viejo para la página. */
+    private fun outdated() {
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.setPadding(pad, pad, pad, pad)
+        box.addView(TextView(this).apply {
+            setText(R.string.viejo)
+            textSize = 18f
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+        })
+        box.addView(Button(this).apply {
+            setText(R.string.actualizar)
+            setOnClickListener {
+                val name = WebViewCompat.getCurrentWebViewPackage(context)?.packageName ?: "com.google.android.webview"
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$name")))
+                } catch (_: ActivityNotFoundException) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = pad })
+        frame.addView(box)
+    }
+
+    private companion object {
+        const val OLDEST = 123 // la página usa light-dark()
+        val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        val EXPORT = Regex("^/api/playlists/([0-9]{1,18})/export$")
+    }
+}

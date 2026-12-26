@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "surco"
 include(":core")
+// Sin el SDK de Android todavía se puede trabajar en el núcleo.
+if (System.getenv("ANDROID_HOME") != null || file("local.properties").exists()) include(":app")

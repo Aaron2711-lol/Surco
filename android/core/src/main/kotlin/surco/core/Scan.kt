@@ -15,6 +15,10 @@ interface Files {
     fun open(path: String): FileInput
     /** ¿Esta ruta vive en una memoria que ahora no está puesta? Lo que ya se sabía de ella se conserva. */
     fun away(path: String): Boolean
+    /** Las carpetas donde vive la música. */
+    val roots: List<String>
+    /** Carpetas que no tienen un nombre que diga algo, como la raíz de la memoria. */
+    val nameless: Set<String> get() = emptySet()
 }
 
 /** Cómo va el escaneo. version cambia cuando cambia la biblioteca. */
@@ -29,14 +33,8 @@ class Shelf(val discs: List<Disc>) {
     val byKey = HashMap<String, Track>().apply { for (t in tracks.values) putIfAbsent(t.pk, t) }
 }
 
-/**
- * La biblioteca y el escaneo que la pone al día.
- * roots: las carpetas donde vive la música. nameless: las que no tienen un nombre que diga algo, como la raíz de la memoria.
- */
-class Library(
-    private val store: Store, private val files: Files, private val roots: List<String>, private val nameless: Set<String> = emptySet(),
-    private val changed: () -> Unit = {},
-) {
+/** La biblioteca y el escaneo que la pone al día. changed avisa que empezó o terminó uno, desde el hilo que escanea. */
+class Library(private val store: Store, private val files: Files, private val changed: () -> Unit = {}) {
     @Volatile var status = Status(version = if (store.isEmpty()) 0 else 1)
         private set
     val allowed get() = files.allowed
@@ -45,7 +43,9 @@ class Library(
     private var busy = false
     private var again = false
 
-    @Synchronized fun shelf() = shelf ?: Shelf(assemble(store.songs(), roots, nameless)).also { shelf = it }
+    @Synchronized fun shelf() = shelf ?: build().also { shelf = it }
+
+    private fun build() = Shelf(assemble(store.songs(), files.roots, files.nameless))
 
     fun json(): String {
         val version = status.version
@@ -102,7 +102,7 @@ class Library(
         } catch (e: Exception) {
             error = e.message ?: e.toString()
         }
-        if (news) synchronized(this) { shelf = null }
+        if (news) build().let { synchronized(this) { shelf = it } } // mientras se arma, los demás siguen con la de antes
         status = status.copy(scanning = false, phase = "", version = if (news || status.version == 0) status.version + 1 else status.version, error = error)
         changed()
     }

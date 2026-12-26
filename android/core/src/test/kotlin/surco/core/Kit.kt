@@ -70,6 +70,7 @@ class Folder(private val root: File) : Files {
 
     private fun gone(path: String) = away.let { it != null && path.startsWith(it) }
     override fun away(path: String) = gone(path)
+    override val roots get() = listOf(root.path)
 }
 
 fun same(name: String, want: Any?, got: Any?): String? {

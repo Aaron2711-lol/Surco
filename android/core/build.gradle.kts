@@ -8,6 +8,7 @@ plugins {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
+        freeCompilerArgs.add("-Xjdk-release=17") // nada más nuevo: en un teléfono no existiría
         allWarningsAsErrors = true
     }
 }

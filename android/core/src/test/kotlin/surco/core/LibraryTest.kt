@@ -13,7 +13,7 @@ class LibraryTest {
     private val root = createTempDirectory("surco").toFile().also { it.deleteOnExit() }
     private val folder = Folder(root)
     private val store = Store(JdbcSql())
-    private val library = Library(store, folder, listOf(root.path))
+    private val library = Library(store, folder)
     private fun titles() = library.shelf().discs.flatMap { it.tracks }.map { it.title }.toSet()
 
     @Before fun copy() {
@@ -80,7 +80,7 @@ class LibraryTest {
                 }
             }
         }
-        library = Library(Store(JdbcSql()), late, listOf(root.path))
+        library = Library(Store(JdbcSql()), late)
         library.scan()
         assertEquals(2, lists)
         assertEquals(21, library.shelf().tracks.size)
@@ -88,7 +88,7 @@ class LibraryTest {
     }
 
     @Test fun reopeningDoesNotStartFromZero() {
-        val again = Library(store, folder, listOf(root.path))
+        val again = Library(store, folder)
         assertEquals(1, again.status.version)
         assertEquals(library.shelf().tracks.keys, again.shelf().tracks.keys)
     }

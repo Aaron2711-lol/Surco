@@ -57,6 +57,18 @@ class RemoteTest {
         assertEquals(listOf("abrir [a, b, c] 1", "cola [b, z] 0"), tape.calls)
     }
 
+    @Test fun theSongEndedWhileThePageChangedTheQueue() {
+        page(open)
+        tape.index = 2 // acaba de empezar «c», pero la página todavía cree que suena «b» y pone «z» después de ella
+        page("""{"op":"cola","v":3,"ids":["a","b","z","c"],"i":1,"luego":1}""")
+        assertEquals("abrir [a, b, z, c] 2", tape.calls.last())
+        page("""{"op":"cola","v":4,"ids":["b","z"],"i":0,"luego":1}""") // ya suena la que sigue: no hay que empezarla otra vez
+        assertEquals("cola [b, z] 1", tape.calls.last())
+        page("""{"op":"cola","v":5,"ids":["b"],"i":0,"luego":0}""") // quitó todo lo que seguía
+        assertEquals("abrir [b] 0", tape.calls.last())
+        assertFalse(tape.playing)
+    }
+
     @Test fun aReloadedPageGetsItsQueueBack() {
         page(open)
         page("""{"op":"hola","v":1}""")

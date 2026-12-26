@@ -4,6 +4,26 @@
 
 La app muestra la misma página que el escritorio (`web/index.html`) dentro de un WebView. Lo que en Android tiene que ser nativo va en Kotlin: la reproducción (Media3), la biblioteca (MediaStore) y los permisos.
 
+## Las partes
+
+| Carpeta | Qué es |
+| --- | --- |
+| `../web/` | La página, la misma del escritorio. No hay otra copia |
+| `core/` | Lo que `surco.py` hace en el escritorio, en Kotlin: leer etiquetas, armar los discos, las listas, las rutas de `/api/` y la cola. No usa nada de Android |
+| `app/` | La app: el WebView, la música del teléfono (MediaStore) y la reproducción (Media3) |
+
+`core/` tiene que llegar a lo mismo que `surco.py`, letra por letra: de ahí salen los identificadores y las claves con que se guardan las listas y las reproducciones. Lo comprueba `tests/contrato.py`, que inventa música en todos los formatos y apunta lo que entiende `surco.py`; Gradle lo corre antes de las pruebas de Kotlin. **Si cambias cómo se leen las etiquetas o se arman los discos en `surco.py`, corre también estas pruebas.**
+
+## Construirla
+
+Hacen falta un JDK 17 o más nuevo, Python 3, ffmpeg y el SDK de Android.
+
+```bash
+cd android
+gradle :core:test            # el núcleo; no necesita el SDK
+gradle :app:assembleDebug    # app/build/outputs/apk/debug/
+```
+
 ## Cómo se hablan la página y la app
 
 - **Los `GET`** (`/api/library`, `/api/lyrics/…`, `/cover/…`) los intercepta la app y contesta con el mismo JSON que `surco.py`.
@@ -22,10 +42,13 @@ Todos los mensajes son JSON en texto.
 | `{op:"cola", v, ids, i, luego, ctx}` | Cambia la cola sin interrumpir la pista que suena, que en la cola nueva es `ids[i]` |
 | `{op:"play", v}`, `{op:"pausa", v}`, `{op:"ir", v, t}` | Reproducir, pausar, ir al segundo `t` |
 | `{op:"post", n, path, body}` | Un `POST` de la API. La app contesta `{n, data}`, siempre: si algo falla, `data` es `{error}` |
+| `{op:"permiso"}` | Pedir permiso para leer la música. Cuando el usuario decide, la app manda `biblioteca` |
 | `{op:"salir"}` | Se tocó «atrás» y no había nada que cerrar en la página |
 
 - `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app no lo interpreta.
 - La app guarda el último `abrir` o `cola` tal cual llegó. Si Android cierra la página, al volver se lo devuelve en `cola` y la página se reconstruye.
+- `/api/status` trae además `permiso`: `false` mientras la app no pueda leer la música.
+- Importar y exportar listas (`/api/playlists/import` y `/api/playlists/<id>/export`) no llevan ruta: la app abre el selector de archivos de Android. Si el usuario lo cierra sin elegir, `data` es `{cancelado:true}`.
 - `v` numera las órdenes. La app contesta **cada orden** con un `estado` que lleva su número, y la página ignora los estados anteriores a su última orden. Así un aviso que venía en camino no deshace lo que el usuario acaba de tocar.
 
 ### De la app a la página

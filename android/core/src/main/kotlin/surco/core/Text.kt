@@ -50,7 +50,7 @@ fun nkey(s: String): String {
     }
 }
 
-internal fun hid(text: String, n: Int): String {
+fun hid(text: String, n: Int): String {
     val d = MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
     return String(CharArray(n) { HEX[d[it / 2].toInt() shr (if (it % 2 == 0) 4 else 0) and 15] })
 }
