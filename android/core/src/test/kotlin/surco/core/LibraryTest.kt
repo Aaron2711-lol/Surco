@@ -69,6 +69,23 @@ class LibraryTest {
         assertEquals("", library.status.error)
     }
 
+    @Test fun aScanThatBreaksAtTheEndCanBeRepeated() {
+        var broken = false
+        val library = Library(Store(JdbcSql()), object : Files by folder {
+            override val roots get() = if (broken) throw IllegalStateException("sin memoria") else folder.roots
+        })
+        library.scan()
+        broken = true
+        File(root, "Compilados/Verano/1.mp3").copyTo(File(root, "Compilados/Verano/9.mp3"))
+        library.scan()
+        assertEquals(false, library.status.scanning)
+        assertTrue("sin memoria" in library.status.error)
+        broken = false
+        library.scan()
+        assertEquals("", library.status.error)
+        assertEquals(21, library.shelf().tracks.size)
+    }
+
     @Test fun aChangeDuringTheScanIsNotMissed() {
         lateinit var library: Library
         var lists = 0

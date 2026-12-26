@@ -20,7 +20,7 @@ java {
 
 dependencies {
     compileOnly(libs.json) // Android ya lo trae
-    testImplementation(libs.json)
+    testImplementation(System.getenv("SURCO_JSON")?.let { files(it) } ?: libs.json) // SURCO_JSON: el org.json de un Android de verdad, que no es idéntico
     testImplementation(libs.sqlite)
     testImplementation(kotlin("test-junit"))
 }

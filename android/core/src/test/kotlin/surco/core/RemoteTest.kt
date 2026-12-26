@@ -72,7 +72,7 @@ class RemoteTest {
     @Test fun aReloadedPageGetsItsQueueBack() {
         page(open)
         page("""{"op":"hola","v":1}""")
-        assertTrue(JSONObject(open).similar(sent.single().getJSONObject("cola")))
+        check(listOf(same("cola", JSONObject(open), sent.single().getJSONObject("cola"))))
     }
 
     @Test fun theQueueSurvivesTheAppBeingKilled() {

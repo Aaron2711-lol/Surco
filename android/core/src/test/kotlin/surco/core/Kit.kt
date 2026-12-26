@@ -73,13 +73,17 @@ class Folder(private val root: File) : Files {
     override val roots get() = listOf(root.path)
 }
 
-fun same(name: String, want: Any?, got: Any?): String? {
-    val equal = when (want) {
-        is JSONObject -> want.similar(got)
-        is JSONArray -> want.similar(got)
-        else -> want == got
-    }
-    return if (equal) null else "$name\n  quería $want\n  obtuvo $got"
+fun same(name: String, want: Any?, got: Any?) = if (equal(want, got)) null else "$name\n  quería $want\n  obtuvo $got"
+
+/** Lo mismo dicho en JSON: 1 y 1.0 son el mismo número. El org.json de Android no trae su propia comparación. */
+private fun equal(a: Any?, b: Any?): Boolean = when {
+    a is JSONObject && b is JSONObject -> a.keys().asSequence().toSet() == b.keys().asSequence().toSet() && a.keys().asSequence().all { equal(a.opt(it), b.opt(it)) }
+    a is JSONArray && b is JSONArray -> a.length() == b.length() && (0 until a.length()).all { equal(a.opt(it), b.opt(it)) }
+    a is Number && b is Number -> a.toDouble() == b.toDouble()
+    else -> a == b
 }
+
+/** Como lista: el de Android no se deja recorrer. */
+fun JSONArray.all() = List(length()) { get(it)!! }
 
 fun check(problems: List<String?>) = problems.filterNotNull().let { assertTrue(it.isEmpty(), it.joinToString("\n")) }

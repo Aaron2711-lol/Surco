@@ -43,7 +43,7 @@ class ContractTest {
         val folder = Folder(File(dir, "etiquetas"))
         val got = folder.list().associate { f -> File(f.path).name to picture(folder, song(f, tags(File(f.path)))) }
         assertTrue(got.values.count { it != null } > 8)
-        check(all.keySet().sorted().map { same(it, all.optString(it, "ninguna"), got[it]?.let { b -> hid(String(b, Charsets.ISO_8859_1), 40) } ?: "ninguna") })
+        check(all.keySet().sorted().map { same(it, if (all.isNull(it)) "ninguna" else all.getString(it), got[it]?.let { b -> hid(String(b, Charsets.ISO_8859_1), 40) } ?: "ninguna") })
     }
 
     @Test fun aSongWhoseFileIsGoneHasNoPicture() {
@@ -70,15 +70,15 @@ class ContractTest {
         val json = lib.getJSONObject("json")
         val plays = HashMap<String, Int>()
         val colors = HashMap<String, String>()
-        val expected = json.getJSONArray("albums").map { it as JSONObject }
+        val expected = json.getJSONArray("albums").all().map { it as JSONObject }
         for (a in expected) {
             if (!a.isNull("color")) colors[a.getString("id")] = a.getString("color")
-            for (t in a.getJSONArray("tracks")) (t as JSONObject).let { plays[it.getString("pk")] = it.getInt("plays") }
+            for (t in a.getJSONArray("tracks").all()) (t as JSONObject).let { plays[it.getString("pk")] = it.getInt("plays") }
         }
         val discs = assemble(songs(), listOf(music.path))
         val got = JSONObject(libraryJson(json.getInt("version"), discs, plays, colors))
         assertEquals(json.getInt("version"), got.getInt("version"))
-        val byId = got.getJSONArray("albums").map { it as JSONObject }.associateBy { it.getString("id") }
+        val byId = got.getJSONArray("albums").all().map { it as JSONObject }.associateBy { it.getString("id") }
         assertEquals(expected.map { it.getString("id") }.toSet(), byId.keys)
         check(expected.map { same(it.getString("title"), it, byId[it.getString("id")]) })
         val files = lib.getJSONObject("files")
@@ -98,7 +98,7 @@ class ContractTest {
     @Test fun texts() {
         val t = want.getJSONObject("text")
         fun cases(k: String, fn: (String) -> String) =
-            t.getJSONArray(k).map { it as JSONArray }.map { same("$k «${it.getString(0)}»", it.getString(1), fn(it.getString(0))) }
+            t.getJSONArray(k).all().map { it as JSONArray }.map { same("$k «${it.getString(0)}»", it.getString(1), fn(it.getString(0))) }
         check(cases("nkey", ::nkey) + cases("lower") { it.lowercase(java.util.Locale.ROOT) } + cases("genre", ::normGenre) + cases("safe", ::safeName))
         val fold = t.getJSONObject("fold")
         check((0x21 until 0x20000).filter { Character.isDefined(it) && it !in 0xD800..0xDFFF }.map {

@@ -59,6 +59,7 @@ class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled") // es la página de Surco, y no puede cargar otra
     private fun open() {
+        if (packageName.endsWith(".prueba")) WebView.setWebContentsDebuggingEnabled(true)
         val w = WebView(this)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true // recuerda la vista y el orden

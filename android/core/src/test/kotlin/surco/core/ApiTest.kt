@@ -21,7 +21,7 @@ class ApiTest {
     private fun get(path: String) = api.get(path)?.let { JSONTokener(it).nextValue() }
 
     @Test fun sameAnswers() {
-        check(want.getJSONArray("talk").map { it as JSONArray }.map { step ->
+        check(want.getJSONArray("talk").all().map { it as JSONArray }.map { step ->
             val path = step.getString(0)
             val got = if (step.isNull(1)) get(path) else api.post(path, step.getJSONObject(1))
             same("$path ${step.opt(1)}", step.opt(2).takeIf { it != JSONObject.NULL }, got)
@@ -66,7 +66,7 @@ class ApiTest {
 
     @Test fun lyricsAndPlaysReachThePage() {
         val lib = get("/api/library") as JSONObject
-        val tracks = lib.getJSONArray("albums").flatMap { (it as JSONObject).getJSONArray("tracks") }.map { it as JSONObject }
+        val tracks = lib.getJSONArray("albums").all().flatMap { (it as JSONObject).getJSONArray("tracks").all() }.map { it as JSONObject }
         val uno = tracks.first { it.getString("title") == "Tema 1" }
         assertEquals("uno\ndos", (get("/api/lyrics/${uno.getString("id")}") as JSONObject).getString("plain"))
         api.post("/api/play", JSONObject().put("pk", uno.getString("pk")))

@@ -99,10 +99,11 @@ class Library(private val store: Store, private val files: Files, private val ch
                 pool.shutdownNow()
             }
             if (gone.isNotEmpty()) store.forget(gone)
+            if (news) build().let { synchronized(this) { shelf = it } } // mientras se arma, los demás siguen con la de antes
         } catch (e: Exception) {
             error = e.message ?: e.toString()
+            synchronized(this) { shelf = null } // lo que sí se alcanzó a guardar se verá al armarla de nuevo
         }
-        if (news) build().let { synchronized(this) { shelf = it } } // mientras se arma, los demás siguen con la de antes
         status = status.copy(scanning = false, phase = "", version = if (news || status.version == 0) status.version + 1 else status.version, error = error)
         changed()
     }

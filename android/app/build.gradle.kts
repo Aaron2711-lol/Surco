@@ -32,6 +32,16 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        create("prueba") { // la publicada, pero convive con ella, se firma con la llave de depuración y su página se puede revisar por adb
+            initWith(getByName("release"))
+            applicationIdSuffix = ".prueba"
+            versionNameSuffix = "-prueba"
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    packaging {
+        resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin") // solo sirven para depurar
     }
 
     compileOptions {
