@@ -1,0 +1,191 @@
+"""La misma página dentro de la app de Android, con una app simulada (app_simulada.js) en lugar de Media3."""
+import json, os, unittest
+from tests.base import surco
+from tests.test_page import PageBase
+
+with open(os.path.join(os.path.dirname(__file__), "app_simulada.js"), encoding="utf-8") as f:
+    SIM = f.read()
+
+
+class App(PageBase):
+    init = SIM
+
+    def ops(self, op):
+        return self.b.js(f"app.ops({json.dumps(op)})")
+
+    def titles(self, m):
+        """Los títulos de la cola que la página le mandó a la app."""
+        tr = surco.build_library()["tracks"]
+        return [tr[i]["title"] for i in m["ids"]]
+
+    def tid(self, title):
+        return next(t["id"] for t in surco.build_library()["tracks"].values() if t["title"] == title)
+
+    def send(self, m):
+        self.b.js(f"app.send({json.dumps(m)})")
+
+    def test_the_app_plays(self):
+        self.play()
+        self.now("Uno")
+        m, = self.ops("abrir")
+        self.assertEqual((self.titles(m), m["i"], m["luego"]), (["Uno", "Dos", "Tres", "Cuatro"], 0, 0))
+        self.b.wait("document.querySelector('#bDur').textContent==='0:12'")
+        self.b.wait("document.querySelector('#bCur').textContent==='0:01'")
+        self.b.tap("#bPlay")
+        self.now("Uno", playing=False)
+        at = self.b.text("#bCur")
+        self.assertEqual(len(self.ops("pausa")), 1)
+        self.seek(500)
+        self.b.wait("document.querySelector('#bCur').textContent==='0:06'")
+        self.assertEqual([m["t"] for m in self.ops("ir")], [6])
+        self.b.tap("#bPlay")
+        self.now("Uno")
+        self.assertIn(at, ("0:01", "0:02"))
+        # ni audio en la página, ni la conexión que mantiene vivo el servidor de escritorio
+        self.assertFalse([u for _, u in self.b.urls if "/audio/" in u or "/api/alive" in u])
+
+    def test_desktop_only_controls_are_hidden(self):
+        self.play()
+        self.now("Uno")
+        self.assertEqual(self.b.js("getComputedStyle(document.querySelector('.vol')).display"), "none")
+
+    def test_follows_the_app(self):
+        self.play()
+        self.now("Uno")
+        self.b.js("app.move(1)"); self.now("Dos")
+        self.b.js("app.move(3)"); self.now("Cuatro")
+        self.assertEqual(self.row(), ["Cuatro"])
+        self.b.js("app.move(2)"); self.now("Tres")
+        self.b.tap("#bNext"); self.now("Cuatro")
+
+    def test_later_while_the_page_was_frozen(self):
+        self.play()
+        self.now("Uno")
+        self.menu(3, "Reproducir después"); self.menu(2, "Reproducir después")
+        self.b.wait("app.ops('cola').length===2")
+        m = self.ops("cola")[-1]
+        self.assertEqual((self.titles(m), m["i"], m["luego"]), (["Uno", "Cuatro", "Tres", "Dos", "Tres", "Cuatro"], 0, 2))
+        self.b.js("app.move(1)"); self.now("Cuatro")
+        self.b.js("app.move(3)"); self.now("Dos")  # pasó dos de golpe
+        self.b.tap("#bNext"); self.now("Tres")
+        self.assertEqual(self.ops("abrir")[-1]["luego"], 0)
+
+    def test_later_waits_when_the_app_goes_back(self):
+        self.play()
+        self.b.tap("#bNext"); self.now("Dos")
+        self.menu(3, "Reproducir después")
+        self.b.wait("app.ops('cola').length===1")
+        self.b.js("app.move(0)"); self.now("Uno")
+        self.b.wait("app.ops('cola').length===2")
+        m = self.ops("cola")[-1]
+        self.assertEqual((self.titles(m), m["i"], m["luego"]), (["Uno", "Cuatro", "Dos", "Tres", "Cuatro"], 0, 1))
+        self.now("Uno")
+
+    def test_page_comes_back_with_music_on(self):
+        self.play()
+        self.now("Uno")
+        self.menu(3, "Reproducir después"); self.menu(3, "Reproducir después")
+        self.b.wait("app.ops('cola').length===2")
+        self.b.js("app.move(1)"); self.now("Cuatro")
+        self.load()
+        self.now("Cuatro")
+        self.b.wait("document.querySelector('#bDur').textContent==='0:12'")
+        self.b.tap("#bNext"); self.now("Cuatro")  # la otra pendiente
+        self.b.tap("#bNext"); self.now("Dos")
+        self.b.tap("#bCover")
+        self.b.wait("!document.querySelector('#rec').hidden")
+        self.assertEqual(self.row(), ["Dos"])
+
+    def test_page_comes_back_and_a_track_is_gone(self):
+        self.play()
+        self.now("Uno")
+        self.b.js("{const k='app-simulada',s=JSON.parse(localStorage.getItem(k));s.cola.ids.splice(1,0,'yanoexiste');s.cola.ids.unshift('estatampoco');s.i=s.cola.i=3;"
+                  "localStorage.setItem(k,JSON.stringify(s))}")
+        self.load()
+        self.now("Dos")
+        self.b.wait("app.ops('cola').length===1")
+        m = self.ops("cola")[-1]
+        self.assertEqual((self.titles(m), m["i"]), (["Uno", "Dos", "Tres", "Cuatro"], 1))
+
+    def test_list_context_survives(self):
+        self.b.js("""fetch('/api/playlists',{method:'POST',headers:{'X-Surco':'1'},body:JSON.stringify({name:'De viaje',keys:['los faros|marea alta|tres','los faros|marea alta|uno']})})""")
+        self.load()
+        self.b.tap('#view [data-v="lists"]')
+        self.b.tap(".crate[data-pl]")
+        self.b.tap('#pli [data-play="0"]'); self.now("Tres")
+        self.load()
+        self.now("Tres")
+        self.b.tap("#bCover")
+        self.b.wait("document.querySelector('#rTlh').textContent==='Lista · De viaje'")
+
+    def test_posts_go_through_the_bridge(self):
+        self.disc("Marea alta")
+        self.b.tap("#rAdd"); self.pick("Nueva lista…")
+        self.b.wait("!document.querySelector('#ask').hidden")
+        self.b.tap("#askOk")
+        self.toast("creada con 4 pistas")
+        self.assertIn("/api/playlists", [m["path"] for m in self.ops("post")])
+        self.assertEqual(len([1 for m, _ in self.b.urls if m == "POST"]), len(self.ops("post")))
+
+    def test_the_app_counts(self):
+        self.play()
+        self.now("Uno")
+        self.seek(400)
+        thick = "document.querySelector('.spine[aria-label^=\"Marea alta\"]').style.getPropertyValue('--w')"
+        self.assertEqual(self.b.js(thick), "19px")
+        self.send({"ev": "contada", "id": self.tid("Uno")})
+        self.b.wait(thick + "==='22px'")  # los lomos engordan con las reproducciones
+        self.b.tap("#rClose")
+        self.disc("Marea alta")
+        self.b.wait("document.querySelector('#rChips').textContent.includes('1 reproducciones')")
+        self.assertNotIn("/api/play", [m["path"] for m in self.ops("post")])
+
+    def test_failed_track(self):
+        self.play()
+        self.now("Uno")
+        self.send({"ev": "falla", "id": self.tid("Uno")})
+        self.toast("No pude reproducir «Uno»")
+
+    def test_back_button(self):
+        def back():
+            self.b.js("app.send({ev:'atras'})")
+        hid = "document.querySelector('{}').hidden"
+        self.play()
+        self.now("Uno")
+        self.b.tap("#bLyr")
+        self.b.wait("!" + hid.format("#lyr"))
+        back(); self.b.wait(hid.format("#lyr"))
+        self.b.tap('#rTracks [data-more="0"]')
+        self.b.wait("!" + hid.format("#menu"))
+        back(); self.b.wait(hid.format("#menu"))
+        self.assertFalse(self.b.js(hid.format("#rec")))
+        back(); self.b.wait(hid.format("#rec"))
+        self.b.tap('#view [data-v="lists"]')
+        self.b.wait("document.querySelector('#wall').classList.contains('listed')")
+        back(); self.b.wait("!document.querySelector('#wall').classList.contains('listed')")
+        self.assertEqual(self.ops("salir"), [])
+        back(); self.b.wait("app.ops('salir').length===1")
+
+    def test_old_news_and_garbage_are_ignored(self):
+        self.play()
+        self.b.tap("#bNext"); self.now("Dos")
+        self.send({"ev": "estado", "v": 1, "i": 0, "suena": False, "t": 5, "d": 12})  # salió antes de la última orden
+        for m in ("esto no es json", {}, {"ev": "nada"}, {"n": 999, "data": 1}):
+            self.send(m)
+        self.b.js("new Promise(r=>setTimeout(r,120))")
+        self.now("Dos")
+
+    def test_library_changed(self):
+        self.play()
+        self.now("Uno")
+        surco.STATE["version"] += 1
+        n = "performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/api/library')).length"
+        before = self.b.js(n)
+        self.send({"ev": "biblioteca"})
+        self.b.wait(f"{n}>{before}")
+        self.now("Uno")
+
+
+del PageBase  # si no, unittest la correría también desde aquí
+if __name__ == "__main__":
+    unittest.main()

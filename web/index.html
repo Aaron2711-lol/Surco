@@ -157,6 +157,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .fmt{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .fmt.hi{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .vol{display:flex;align-items:center;gap:6px;width:130px;color:var(--mute)}
+body.inapp .vol{display:none}
 .toast{position:fixed;z-index:50;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(90vw,520px);opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -521,7 +522,15 @@ const DOTS='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><
 const GRIP='<svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="3" cy="15" r="1.5"/><circle cx="9" cy="15" r="1.5"/></g></svg>';
 const XS='<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg>';
 const FALL=['#2f4a5c','#8c3b2e','#c9a24a','#3f5e45','#6b4a7a','#b35d3f','#25303b','#9a8f7a','#425b8a','#7d2e3e','#4b6b6b','#d08a3a','#5c5146','#a24b6a'];
-const api=(p,body)=>fetch(p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1'},body:JSON.stringify(body)}).then(r=>r.json());
+/* ---------- la app de Android ----------
+ En el celular corre esta misma página dentro de una app (carpeta android/). Dos cosas cambian y van por mensajes con window.SurcoNative:
+ los POST, porque un WebView no entrega el cuerpo de una petición interceptada, y la música: la reproduce la app, para que siga con la
+ pantalla apagada, y es ella quien lleva la cola. El contrato completo está en android/README.md. */
+const APP=window.SurcoNative||null,appWait=new Map;let appN=0,appV=0;
+const appSend=m=>APP.postMessage(JSON.stringify(m));
+const appDo=(op,x)=>appSend({op,v:++appV,...x}); /* la app contesta cada orden con un estado que lleva su número; los anteriores ya no valen */
+const appPost=(path,body)=>new Promise(r=>{appWait.set(++appN,r);appSend({op:'post',n:appN,path,body})});
+const api=(p,body)=>APP&&body!==undefined?appPost(p,body):fetch(p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1'},body:JSON.stringify(body)}).then(r=>r.json());
 
 /* ---------- estado ---------- */
 let albums=[],byId=new Map,tById=new Map,pkMap=new Map,sortMode='genre',view='shelf',query='',openAl=null,libVer=-1,ffmpeg=false;
@@ -543,7 +552,7 @@ async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json(
  if(meta.enabled)metaLoad();
  const n=albums.reduce((s,a)=>s+a.tracks.length,0),ll=albums.reduce((s,a)=>s+a.tracks.filter(t=>LOSSLESS.has(t.codec)).length,0),hrs=albums.reduce((s,a)=>s+a.tracks.reduce((x,t)=>x+t.duration,0),0)/3600;
  $('#stats').textContent=n?`${num(albums.length)} discos · ${num(n)} pistas · ${hrs>=1?num(Math.round(hrs))+' horas':Math.round(hrs*60)+' min'} · ${Math.round(ll/n*100)} % sin pérdida`:'Todavía no hay discos en el estante.';
- const sl=shelf.scrollLeft;render();shelf.scrollLeft=sl;if(view==='lists')drawLists();colorize()}
+ const sl=shelf.scrollLeft;render();shelf.scrollLeft=sl;if(view==='lists')drawLists();restore();colorize()}
 
 /* ---------- estante ---------- */
 const shelf=$('#shelf'),pile=$('#pile'),wall=$('#wall');
@@ -619,7 +628,27 @@ $('#rClose').addEventListener('click',closeAlbum);
 $('#stage').addEventListener('click',e=>{if(e.target.id==='stage')closeAlbum()});
 
 /* ---------- reproducción ---------- */
-const au=new Audio();au.preload='auto';let cur=null,counted=false;
+/* se usa como un <audio>, pero quien suena es la app. Si ella cambia de pista sola (terminó, o la cambiaron en la pantalla de bloqueo), avisa con «track» */
+class AppPlayer extends EventTarget{
+ paused=true;duration=NaN;volume=1;src='app';t0=0;at=0;
+ constructor(){super();setInterval(()=>{if(!this.paused&&!document.hidden)this.say('timeupdate')},250)}
+ say(n,detail){this.dispatchEvent(new CustomEvent(n,{detail}))}
+ clock(t){this.t0=t;this.at=performance.now()}
+ turn(paused){if(this.paused!==paused){this.paused=paused;this.say(paused?'pause':'play')}}
+ get currentTime(){return this.paused?this.t0:Math.min(this.t0+(performance.now()-this.at)/1000,this.duration||Infinity)}
+ set currentTime(t){this.clock(t);appDo('ir',{t});this.say('timeupdate');this.say('seeked')}
+ async play(){this.clock(this.currentTime);this.turn(false);appDo('play')}
+ pause(){this.clock(this.currentTime);this.turn(true);appDo('pausa')}
+ line(){return{ids:[...queue.slice(0,qi+1),...upNext,...queue.slice(qi+1)].map(x=>x.t.id),i:qi,luego:upNext.length,ctx:qctx}}
+ open(){this.clock(0);this.duration=cur.t.duration||NaN;this.turn(false);appDo('abrir',this.line())}
+ sync(){if(cur)appDo('cola',this.line())}
+ state(m){if(m.v!==appV)return;if(m.cola||back){back={...back,...m};restore()}else this.apply(m)}
+ apply(m){const was=this.paused;this.paused=!m.suena;this.duration=m.d||NaN;this.clock(m.t||0);
+  if(cur&&m.i!==qi)this.say('track',m.i);if(m.d)this.say('loadedmetadata');if(was!==this.paused)this.say(m.suena?'play':'pause');this.say('seeked');this.say('timeupdate')}}
+const au=APP?new AppPlayer:new Audio();let cur=null,counted=false,back=null;
+if(!APP){au.preload='auto';au.sync=()=>{};
+ au.open=()=>{const {t}=cur;au.src=`/audio/${t.id}`;
+  au.play().catch(err=>{if(err.name==='NotSupportedError')unsupported(t);else if(err.name!=='AbortError')toast('No pude iniciar la reproducción. Toca reproducir de nuevo.')})}}
 /* cola: lista de {t,al}; qi es la posición actual; upNext es «Reproducir después» */
 let queue=[],qi=-1,qctx={},upNext=[];
 try{au.volume=+(localStorage.getItem('surco.vol')??1)}catch(e){}
@@ -627,10 +656,21 @@ $('#bVol').value=Math.round(au.volume*100);setP($('#bVol'),au.volume*100);
 function setP(r,p){r.style.setProperty('--p',p+'%')}
 function playQueue(items,i,ctx){if(!items.length)return;queue=items.slice();qctx=ctx||{};playAt(Math.max(0,Math.min(i,queue.length-1)))}
 function playAlbum(al,i){playQueue(al.tracks.map(t=>({t,al})),i,{album:al.id})}
-function playLater(items){if(!items.length)return;if(!cur){playQueue(items,0,{});return}upNext.push(...items);
+function playLater(items){if(!items.length)return;if(!cur){playQueue(items,0,{});return}upNext.push(...items);au.sync();
  toast(items.length===1?`Sonará después: «${items[0].t.title}»`:`${num(items.length)} pistas sonarán después de esta.`)}
-function playAt(i){const it=queue[i];if(!it)return;qi=i;const {t,al}=it;cur={al,t};counted=false;au.src=`/audio/${t.id}`;
- au.play().catch(err=>{if(err.name==='NotSupportedError')unsupported(t);else if(err.name!=='AbortError')toast('No pude iniciar la reproducción. Toca reproducir de nuevo.')});showBar();if(qMode()&&!rec.hidden&&openAl!==al){fillAlbum(al);syncDeck()}else drawTracks();session();lyLoad();markList()}
+function playAt(i){if(!queue[i])return;qi=i;take();au.open();drawNow()}
+function take(){const {t,al}=queue[qi];cur={al,t};counted=!!APP} /* en el celular las reproducciones las cuenta la app, aunque la página esté dormida */
+function drawNow(){const {al}=cur;showBar();if(qMode()&&!rec.hidden&&openAl!==al){fillAlbum(al);syncDeck()}else drawTracks();session();lyLoad();markList()}
+/* lleva la cola a la posición i de la app, que cuenta de corrido: lo que ya sonó, la actual, «Reproducir después» y el resto.
+   Devuelve true si retrocedió con pistas pendientes: la app tiene que volver a ponerlas después de la actual */
+function follow(i){if(i<qi){qi=Math.max(0,i);return upNext.length>0}
+ for(;qi<i&&(upNext.length||qi+1<queue.length);qi++)if(upNext.length)queue.splice(qi+1,0,upNext.shift());return false}
+/* Android puede cerrar la página y dejar la música: al volver, la cola sale de la última orden que guardó la app */
+function restore(){if(!back||!tById.size)return;const m=back,{ids,luego,ctx,i}=m.cola,X=ids.map(id=>tById.get(id));back=null;
+ queue=[...X.slice(0,i+1),...X.slice(i+1+luego)];upNext=X.slice(i+1,i+1+luego);qi=i;qctx=ctx||{};let fix=follow(m.i);
+ if(!queue[qi]){queue=[];upNext=[];qi=-1;qctx={};au.pause();return}
+ if(queue.includes(undefined)||upNext.includes(undefined)){fix=true;qi-=queue.slice(0,qi).filter(x=>!x).length;queue=queue.filter(Boolean);upNext=upNext.filter(Boolean)}
+ take();au.apply({...m,i:qi});drawNow();syncDeck();if(fix)au.sync()}
 function unsupported(t){toast(t.codec==='ALAC'&&!ffmpeg?'Para escuchar ALAC instala ffmpeg y vuelve a abrir Surco: lo convierte a FLAC, sin pérdida.':`No pude reproducir «${t.title}» (${t.codec||'formato desconocido'}).`)}
 function toggle(){if(!cur)return;au.paused?au.play().catch(()=>{}):au.pause()}
 function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;return}
@@ -639,22 +679,35 @@ function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;retur
 function showBar(){const {al,t}=cur,u=coverUrl(al);$('#bar').hidden=false;document.body.classList.add('has-bar');$('#bCover').style.backgroundImage=u?`url("${u}")`:'none';$('#bCover').style.backgroundColor=al.color||al.fb;
  $('#bTitle').textContent=t.title;$('#bArtist').textContent=(t.artist||al.artist)+' — '+al.title;const f=fmtOf(t);$('#bFmt').textContent=f;$('#bFmt').classList.toggle('hi',LOSSLESS.has(t.codec));$('#bFmt').hidden=!f;document.title=t.title+' · Surco'}
 function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);deck.classList.toggle('on',on);$('#rPlay').innerHTML=on?PAUSE:PLAY;$('#rPlay').setAttribute('aria-label',on?'Pausar':'Reproducir disco');
- $('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?'Reproducir':'Pausar');$('#rTracks').classList.toggle('paused',au.paused);if('mediaSession'in navigator)navigator.mediaSession.playbackState=au.paused?'paused':'playing'}
-function session(){if(!('mediaSession'in navigator)||!cur)return;const {al,t}=cur,u=coverUrl(al);try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist||al.artist,album:al.title,artwork:u?[{src:location.origin+u,sizes:'512x512'}]:[]})}catch(e){}}
-if('mediaSession'in navigator){const ms=navigator.mediaSession,set=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};set('play',()=>au.play());set('pause',()=>au.pause());set('previoustrack',()=>next(-1));set('nexttrack',()=>next(1));set('seekto',d=>{au.currentTime=d.seekTime})}
+ $('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?'Reproducir':'Pausar');$('#rTracks').classList.toggle('paused',au.paused);if(MS)MS.playbackState=au.paused?'paused':'playing'}
+const MS=!APP&&navigator.mediaSession; /* en el celular, la pantalla de bloqueo es cosa de la app */
+function session(){if(!MS||!cur)return;const {al,t}=cur,u=coverUrl(al);try{MS.metadata=new MediaMetadata({title:t.title,artist:t.artist||al.artist,album:al.title,artwork:u?[{src:location.origin+u,sizes:'512x512'}]:[]})}catch(e){}}
+if(MS){const set=(a,f)=>{try{MS.setActionHandler(a,f)}catch(e){}};set('play',()=>au.play());set('pause',()=>au.pause());set('previoustrack',()=>next(-1));set('nexttrack',()=>next(1));set('seekto',d=>{au.currentTime=d.seekTime})}
 au.addEventListener('play',()=>{syncDeck();lyKick()});au.addEventListener('pause',syncDeck);au.addEventListener('seeked',()=>lyKick());
-au.addEventListener('ended',()=>{count();next(1)});
+au.addEventListener('ended',()=>{count();next(1)});au.addEventListener('track',e=>{const fix=follow(e.detail);take();drawNow();syncDeck();if(fix)au.sync()});
 au.addEventListener('loadedmetadata',()=>{if(cur&&!cur.t.duration){cur.t.duration=au.duration;drawTracks()}$('#bDur').textContent=fmtT(au.duration)});
 au.addEventListener('error',()=>{if(cur&&au.src)unsupported(cur.t)});
 let seeking=false;const sk=$('#bSeek');
 au.addEventListener('timeupdate',()=>{const d=au.duration||0,p=d?au.currentTime/d*100:0;if(!seeking){sk.value=p*10;setP(sk,p)}$('#bCur').textContent=fmtT(au.currentTime);if(!counted&&au.currentTime>30)count()});
-function count(){if(!cur||counted)return;counted=true;cur.t.plays=(cur.t.plays||0)+1;api('/api/play',{pk:cur.t.pk}).catch(()=>{});const s=document.querySelector(`.spine[data-id="${cur.al.idx}"]`);if(s)s.style.setProperty('--w',width(cur.al)+'px')}
+function count(){if(!cur||counted)return;counted=true;api('/api/play',{pk:cur.t.pk}).catch(()=>{});bump(cur)}
+function bump({al,t}){t.plays=(t.plays||0)+1;const s=document.querySelector(`.spine[data-id="${al.idx}"]`);if(s)s.style.setProperty('--w',width(al)+'px')}
 sk.addEventListener('input',()=>{seeking=true;setP(sk,sk.value/10);$('#bCur').textContent=fmtT(sk.value/1000*(au.duration||0))});
 sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
 $('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
 $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click',()=>next(-1));$('#bNext').addEventListener('click',()=>next(1));
 $('#bCover').addEventListener('click',()=>cur&&openAlbum(cur.al,true));
-document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'){if(!$('#ask').hidden){askEnd(null);return}if(!$('#cfg').hidden){$('#cfg').hidden=true;return}if(!$('#addons').hidden){$('#addons').hidden=true;return}if(!lyr.hidden){closeLyrics();return}if(!rec.hidden){closeAlbum();return}}
+/* cierra lo que esté encima de todo; false si no había nada */
+function closeTop(){if(!$('#ask').hidden)askEnd(null);else if(!$('#cfg').hidden)$('#cfg').hidden=true;else if(!$('#addons').hidden)$('#addons').hidden=true;
+ else if(!lyr.hidden)closeLyrics();else if(!rec.hidden)closeAlbum();else return false;return true}
+/* el botón «atrás» del celular: como Esc, y además regresa de una lista a todas y de las demás vistas al estante */
+function appBack(){if(!menuEl.hidden)closeMenu();else if(closeTop());else if(view==='lists'&&openList!==null){openList=null;drawLists()}
+ else if(view==='meta'&&metaOpen){metaOpen=metaDet=metaNote=null;drawMeta()}else if(view!=='shelf'&&view!=='pile')setView('shelf');else appSend({op:'salir'})}
+if(APP){document.body.classList.add('inapp');
+ APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
+  if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
+  else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll()}}
+document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'&&closeTop())return;
  if(tag==='INPUT'&&e.target.type!=='range'||tag==='TEXTAREA')return;
  if(e.code==='Space'&&tag!=='BUTTON'&&cur){e.preventDefault();toggle()}
  else if(e.key==='MediaTrackNext')next(1);else if(e.key==='MediaTrackPrevious')next(-1)});
@@ -1027,10 +1080,10 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 setSort(sortMode);setView(view);ghost();
-updLoad();metaLoad();
+updLoad();metaLoad();if(APP)appDo('hola');
 loadLibrary().then(()=>{loadLists();poll();lnLoad();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
 /* mantiene vivo el servidor mientras esta ventana esté abierta */
-if(window.EventSource){const es=new EventSource('/api/alive');let lostT;
+if(window.EventSource&&!APP){const es=new EventSource('/api/alive');let lostT;
  let lost=false;
  es.onopen=async()=>{clearTimeout(lostT);if(!lost)return;lost=false;try{const p=await fetch('/api/ping').then(r=>r.json());if(p.version&&p.version!==VER)location.reload()}catch(e){}};
  es.onerror=()=>{lost=true;clearTimeout(lostT);lostT=setTimeout(()=>{if(es.readyState!==1&&upd.state!=='restarting')toast('Se perdió la conexión con Surco. Ábrelo de nuevo desde el lanzador.')},upd.state==='restarting'?30000:4000)}}
