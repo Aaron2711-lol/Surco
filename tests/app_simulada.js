@@ -28,8 +28,12 @@ const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  titles:()=>s.cola.ids,
  /* si se pone, contesta /api/status en lugar de surco.py: un teléfono sin permiso, sin música o a medio escaneo */
  status:null,
+ /* las listas que la app encontró en archivos del teléfono; una propia con el mismo nombre las tapa */
+ files:[],
  /* lo que el usuario eligió en el selector de archivos de Android, por ruta de la API */
  answer:{}};
 const real=window.fetch;
-window.fetch=(p,o)=>{const x=app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
+window.fetch=(p,o)=>{
+ if(p==='/api/playlists'&&!(o&&o.body))return real(p,o).then(r=>r.json()).then(own=>new Response(JSON.stringify([...own,...app.files.filter(f=>!own.some(x=>x.name===f.name))])));
+ const x=app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
 }

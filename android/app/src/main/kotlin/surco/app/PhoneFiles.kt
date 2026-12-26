@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media
+import android.provider.MediaStore.Files.FileColumns
 import surco.core.AUDIO
 import surco.core.FileInput
 import surco.core.Files
@@ -28,14 +29,20 @@ class PhoneFiles(private val context: Context) : Files {
     override val nameless get() = volumes().toSet()
     override fun away(path: String) = volumes().none { path.startsWith("$it/") }
 
-    override fun list(): List<Found> {
+    override fun list() = find(ALL, "${Media.IS_MUSIC}!=0", AUDIO)
+
+    /** El permiso de música alcanza para las listas, y también para los .lrc que están junto a las pistas. */
+    @Suppress("DEPRECATION") // lo anticuado es que Android lleve las listas; aquí solo dice cuáles archivos lo son
+    override fun lists() = find(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), "${FileColumns.MEDIA_TYPE}=${FileColumns.MEDIA_TYPE_PLAYLIST}", LISTS)
+
+    private fun find(where: Uri, which: String, endings: Set<String>): List<Found> {
         val found = ArrayList<Found>()
-        val rows = context.contentResolver.query(ALL, arrayOf(Media.DATA, Media.DATE_MODIFIED, Media.SIZE, Media._ID), "${Media.IS_MUSIC}!=0", null, Media.DATA)
+        val rows = context.contentResolver.query(where, arrayOf(FileColumns.DATA, FileColumns.DATE_MODIFIED, FileColumns.SIZE, FileColumns._ID), which, null, FileColumns.DATA)
         rows?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0) ?: continue
                 // En Android/ guardan lo suyo otras apps: los audios de WhatsApp no son discos
-                if (path.substringAfterLast('.').lowercase() in AUDIO && "/Android/" !in path) found += Found(path, c.getLong(1), c.getLong(2), c.getLong(3))
+                if (path.substringAfterLast('.').lowercase() in endings && "/Android/" !in path) found += Found(path, c.getLong(1), c.getLong(2), c.getLong(3))
             }
         } ?: throw IOException("Android no contestó qué música hay.")
         return found
@@ -46,16 +53,19 @@ class PhoneFiles(private val context: Context) : Files {
     /** Avisa cuando cambia la música, un momento después del último cambio: al copiar un disco llegan muchos avisos. */
     fun watch(handler: Handler, changed: () -> Unit) {
         val tell = Runnable(changed)
-        context.contentResolver.registerContentObserver(ALL, true, object : ContentObserver(handler) {
+        val eye = object : ContentObserver(handler) {
             override fun onChange(self: Boolean, uri: Uri?) {
                 handler.removeCallbacks(tell)
                 handler.postDelayed(tell, 2000)
             }
-        })
+        }
+        @Suppress("DEPRECATION")
+        for (what in listOf(ALL, MediaStore.Audio.Playlists.getContentUri(MediaStore.VOLUME_EXTERNAL))) context.contentResolver.registerContentObserver(what, true, eye)
     }
 
     companion object {
         val PERMISSION = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         val ALL: Uri = Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        private val LISTS = setOf("m3u", "m3u8")
     }
 }

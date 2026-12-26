@@ -29,7 +29,7 @@ gradle :app:assembleDebug    # app/build/outputs/apk/debug/
 - **Los `GET`** (`/api/library`, `/api/lyrics/…`, `/cover/…`) los intercepta la app y contesta con el mismo JSON que `surco.py`.
 - **Los `POST` y la música** van por mensajes con `window.SurcoNative`, que la app agrega con `WebViewCompat.addWebMessageListener`, solo para su propio origen. Los `POST` no se pueden interceptar porque un WebView no entrega el cuerpo de la petición.
 
-La música la reproduce la app, no la página, para que siga con la pantalla apagada. Por eso **la app lleva la cola**: pasa de pista sola, y la página se pone al día cuando despierta.
+La música la reproduce la app, no la página, para que siga con la pantalla apagada. Por eso **la app lleva la cola**: pasa de pista sola, y la página se pone al día cuando despierta. Los audífonos, el coche, el reloj y otras apps pueden pausarla, adelantarla o cambiar de pista, pero no tocar la cola, el orden, la repetición ni la velocidad: eso es de la página.
 
 Todos los mensajes son JSON en texto.
 
@@ -48,6 +48,8 @@ Todos los mensajes son JSON en texto.
 
 - `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app no lo interpreta.
 - La app guarda el último `abrir` o `cola` tal cual llegó. Si Android cierra la página, al volver se lo devuelve en `cola` y la página se reconstruye.
+- `/api/playlists` trae además las listas `.m3u8` y `.m3u` que haya en el teléfono, con `archivo` (su nombre), `faltan` (cuántas de sus pistas no están) y un `id` negativo. No se guardan: son lo que diga el archivo en ese momento, y por eso la página no deja cambiarlas. «Editar» hace una copia propia, que tapa a la del archivo mientras se llame igual.
+- El permiso de música alcanza para leer los `.m3u8` y los `.lrc` que están junto a ella. Los `.txt` no: para Android son documentos.
 - `/api/status` trae además `permiso`: `false` mientras la app no pueda leer la música.
 - Importar y exportar listas (`/api/playlists/import` y `/api/playlists/<id>/export`) no llevan ruta: la app abre el selector de archivos de Android. Si el usuario lo cierra sin elegir, `data` es `{cancelado:true}`.
 - `v` numera las órdenes. La app contesta **cada orden** con un `estado` que lleva su número, y la página ignora los estados anteriores a su última orden. Así un aviso que venía en camino no deshace lo que el usuario acaba de tocar.

@@ -226,6 +226,34 @@ class App(PageBase):
         says({"estado": "lista", "bits": 24, "hz": 96000, "dac": "<b>x</b>"}, "«<b>x</b>»")
         self.assertFalse(self.b.js("document.querySelector('#usbOn').checked"))
 
+    def test_lists_in_files(self):
+        """Un .m3u8 del teléfono es una lista más, pero manda el archivo: para editarla se le hace una copia."""
+        file = {"id": -7, "name": "Ruta", "created": 1, "items": ["los faros|marea alta|tres", "los faros|marea alta|uno"], "archivo": "Ruta.m3u8", "faltan": 1}
+        self.b.tap('#view [data-v="lists"]')
+        self.b.js(f"app.files=[{json.dumps(file)}]")
+        surco.STATE["version"] += 1
+        self.send({"ev": "biblioteca"})
+        self.b.tap('.crate[data-pl="-7"]')
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#lists .btns button')].map(e=>e.textContent)"), ["Reproducir", "Aleatorio", "Editar"])
+        self.assertEqual(self.b.js("document.querySelectorAll('#pli .grip,#pli [data-plrm],#pli [draggable]').length"), 0)
+        self.assertEqual(self.b.js("document.querySelector('#plHint').innerText"), "Viene del archivo «Ruta.m3u8» del teléfono y cambia con él. Falta 1 pista que no está en el teléfono.")
+        self.b.tap('#pli [data-play="0"]'); self.now("Tres")
+        self.b.tap("#bCover")
+        self.b.wait("document.querySelector('#rTlh').textContent==='Lista · Ruta'")
+        self.b.tap('#rTracks [data-more="0"]'); self.pick("Agregar a lista…")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#menu button')].map(e=>e.textContent)"), ["Nueva lista…"])
+        self.b.key("Escape", vk=27)
+        self.b.tap("#rClose")
+        self.b.tap('#lists [data-act="edit"]')
+        self.b.wait("document.querySelectorAll('#pli .grip').length===2")  # ya es propia
+        self.assertIn("ya no cambia con el archivo", self.b.text(".note"))
+        self.b.tap("#lists [data-back]")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('.crate[data-pl] b')].map(e=>e.textContent)"), ["Ruta"])
+        self.b.tap(".crate[data-pl]")
+        self.b.tap('#lists [data-act="delete"]')
+        self.b.tap("#askOk")
+        self.b.wait("!!document.querySelector('.crate[data-pl=\"-7\"]')")  # y si la borra, vuelve la del archivo
+
     def test_library_changed(self):
         self.play()
         self.now("Uno")

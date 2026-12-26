@@ -519,6 +519,7 @@ class Phone(Base):
         self.launch()
         self.page.wait("!document.querySelector('#drop').hidden")
         self.assertIn("permiso", self.page.text("#drop p"))
+        time.sleep(1.5)  # al abrir aparece la barra y empuja el botón, y una prueba toca antes que una persona
         self.page.tap("#drop button")
         press("allow", "permitir")
         self.page.wait("document.querySelector('#drop').hidden")
@@ -601,6 +602,40 @@ class Phone(Base):
         got = self.page.js("""fetch('/api/library').then(r=>r.json()).then(l=>l.albums.find(a=>a.title==='Verano').tracks[0].id)
             .then(id=>fetch('/api/lyrics/'+id)).then(r=>r.json())""")
         self.assertEqual((got["source"], got["plain"]), ("lrc", "uno\ndos"))
+
+    def test_24_lists_already_on_the_phone(self):
+        """Un .m3u8 que llega al teléfono aparece solo, sigue a su archivo y no se puede tocar hasta hacerle una copia."""
+        here = "/sdcard/Music/Listas/Del teléfono.m3u8"
+        lists = "[...document.querySelectorAll('.crate[data-pl]')].filter(e=>e.textContent.includes('Del teléfono')).map(e=>e.querySelector('.cmeta').textContent.split(' · ')[0])"
+        rows = ["#EXTM3U", "../Los Faros/Faro largo/2 Sur.flac", "../Los Faros/Faro largo/1 Norte.flac", "../Nadie/Nada/1 No está.flac"]
+        def send(text):
+            with tempfile.NamedTemporaryFile("w", suffix=".m3u8", encoding="utf-8") as f:
+                f.write(text)
+                f.flush()
+                adb("push", f.name, here, check=True)
+            sh(f"content call --uri content://media --method scan_file --arg '{here}'")  # como cuando llega un solo archivo
+        self.page.tap('#view [data-v="lists"]')
+        self.page.js("document.querySelector('#lists [data-back]')?.click()")
+        sh("mkdir -p /sdcard/Music/Listas")
+        try:
+            send("\n".join(rows[:2]))
+            self.page.wait(f"{lists}.join()==='1 pista'")
+            send("\n".join(rows))
+            self.page.wait(f"{lists}.join()==='2 pistas'")
+            self.page.js("[...document.querySelectorAll('.crate[data-pl]')].find(e=>e.textContent.includes('Del teléfono')).click()")
+            self.page.tap('#lists [data-act="play"]')
+            self.now("Sur")
+            sh(f"am force-stop {APP}")
+            self.launch()
+            self.page.wait("document.querySelector('#bTitle').textContent==='Sur'")
+            self.page.tap("#bCover")
+            self.page.wait("document.querySelector('#rTlh').textContent==='Lista · Del teléfono'")  # la cola todavía sabe de dónde salió
+        finally:
+            sh("rm -rf /sdcard/Music/Listas")
+            self.scan_media()
+        self.page.tap("#rClose")
+        self.page.tap('#view [data-v="lists"]')
+        self.page.wait(f"{lists}.length===0")
 
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"

@@ -862,7 +862,7 @@ addEventListener('resize',()=>closeMenu(false));
 function trackMenu(anchor,al,t){openMenu(anchor,[{head:t.title},{label:'Reproducir después',fn:()=>playLater([{t,al}])},{label:isFav(t)?'Quitar de Favoritos':'Agregar a Favoritos',fn:()=>starTrack(t)},{label:'Agregar a lista…',keep:true,fn:()=>openMenu(anchor,picker([t.pk],t.title))}])}
 const favPl=()=>lists.find(p=>p.fav),isFav=t=>!!(favPl()&&favPl().items.includes(t.pk));
 async function starTrack(t){const on=!isFav(t);try{const r=await plCall('/api/playlists/star',{keys:[t.pk],on});if(r.playlist)plSet(r.playlist);if(view==='lists')drawLists();toast(on?`«${t.title}» está en Favoritos.`:`Quité «${t.title}» de Favoritos.`)}catch(e){toast(e.message||'No pude cambiar Favoritos.')}}
-function picker(keys,suggest){return[{head:keys.length===1?'Agregar a lista':`Agregar ${num(keys.length)} pistas a`},{label:'Nueva lista…',fn:()=>newList(keys,suggest)},...(lists.length?[{sep:1}]:[]),...lists.map(pl=>({label:pl.name,fn:()=>addTo(pl,keys)}))]}
+function picker(keys,suggest){const own=lists.filter(p=>!p.archivo);return[{head:keys.length===1?'Agregar a lista':`Agregar ${num(keys.length)} pistas a`},{label:'Nueva lista…',fn:()=>newList(keys,suggest)},...(own.length?[{sep:1}]:[]),...own.map(pl=>({label:pl.name,fn:()=>addTo(pl,keys)}))]}
 
 /* ---------- diálogo para nombres y confirmaciones ---------- */
 let askDone=null,askFocus=null;
@@ -881,7 +881,8 @@ const plById=id=>lists.find(p=>p.id===id);
 const pistas=n=>n===1?'1 pista':num(n)+' pistas';
 const durTxt=s=>!s?'':s<3600?Math.max(1,Math.round(s/60))+' min':(s/3600).toFixed(1).replace('.',',')+' h';
 const plLen=pl=>pl.items.reduce((s,k)=>s+((pkMap.get(k)||{t:{}}).t.duration||0),0);
-function plSet(p){const i=lists.findIndex(x=>x.id===p.id);if(i>=0)lists[i]=p;else lists.push(p)}
+/* las que traen «archivo» salen de un .m3u8 del teléfono y no se tocan; una propia con el mismo nombre las tapa */
+function plSet(p){lists=lists.filter(x=>!x.archivo||x.name.toLowerCase()!==p.name.toLowerCase());const i=lists.findIndex(x=>x.id===p.id);if(i>=0)lists[i]=p;else lists.push(p)}
 /* las peticiones que cambian listas van en fila para que el servidor las reciba en orden */
 function plCall(path,body){const r=plChain.then(()=>api(path,body)).then(r=>{if(r.error)throw new Error(r.error);return r});plChain=r.catch(()=>{});return r}
 async function loadLists(){try{lists=await api('/api/playlists')}catch(e){lists=[]}if(view==='lists')drawLists()}
@@ -899,16 +900,17 @@ function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();retu
   <div class="crates"><button class="crate new" data-new><span class="recs"></span><span class="front"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8"/></svg><b>Nueva lista</b></span><span class="cmeta">&nbsp;</span></button>${L.map(crate).join('')}</div>
   ${query&&!L.length?'<p class="stats" style="margin-top:24px">Ninguna lista coincide con la búsqueda.</p>':''}`}
 function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLists();return}
- const n=pl.items.length,ok=pl.items.filter(k=>pkMap.has(k)).length,len=plLen(pl);
- const row=(k,pos)=>{const x=pkMap.get(k),grip=`<button class="grip" data-grip="${pos}" aria-label="Mover «${esc(x?x.t.title:k.split('|')[2]||k)}», posición ${pos+1} de ${n}. Usa las flechas arriba y abajo.">${GRIP}</button>`;
-  if(!x){const [a,,ti]=k.split('|');return`<li draggable="true" data-pos="${pos}" class="miss">${grip}<span class="mc"></span><span class="plt"><span>${esc(ti||k)}</span><i>${esc(a||'')} · no está en la biblioteca</i></span><span></span><button class="round sm" data-plrm="${pos}" aria-label="Quitar «${esc(ti||k)}» de la lista">${XS}</button></li>`}
+ const n=pl.items.length,ok=pl.items.filter(k=>pkMap.has(k)).length,len=plLen(pl),own=!pl.archivo,drag=own?' draggable="true"':'';
+ const quit=(pos,ti)=>own?`<button class="round sm" data-plrm="${pos}" aria-label="Quitar «${esc(ti)}» de la lista">${XS}</button>`:'';
+ const row=(k,pos)=>{const x=pkMap.get(k),grip=!own?'<span></span>':`<button class="grip" data-grip="${pos}" aria-label="Mover «${esc(x?x.t.title:k.split('|')[2]||k)}», posición ${pos+1} de ${n}. Usa las flechas arriba y abajo.">${GRIP}</button>`;
+  if(!x){const [a,,ti]=k.split('|');return`<li${drag} data-pos="${pos}" class="miss">${grip}<span class="mc"></span><span class="plt"><span>${esc(ti||k)}</span><i>${esc(a||'')} · no está en la biblioteca</i></span><span></span>${quit(pos,ti||k)}</li>`}
   const {t,al}=x,u=coverUrl(al),now=cur&&cur.t.id===t.id;
-  return`<li draggable="true" data-pos="${pos}" data-tid="${t.id}" class="${now?'now':''}">${grip}<span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-play="${pos}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time><button class="round sm" data-plrm="${pos}" aria-label="Quitar «${esc(t.title)}» de la lista">${XS}</button></li>`};
+  return`<li${drag} data-pos="${pos}" data-tid="${t.id}" class="${now?'now':''}">${grip}<span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-play="${pos}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time>${quit(pos,t.title)}</li>`};
  listsEl.innerHTML=`<button class="back" data-back>← Todas las listas</button>
   <div class="pldh"><span class="crate" aria-hidden="true">${crateArt(pl)}<span class="front"></span></span><div><p class="eyebrow">Lista</p><h2 id="plT" tabindex="-1">${esc(pl.name)}</h2><p class="stats">${pistas(n)}${len?' · '+durTxt(len):''}${ok<n?` · ${num(n-ok)} no ${n-ok===1?'está':'están'} en la biblioteca`:''}</p></div></div>
-  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}Reproducir</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>Aleatorio</button><button class="btn ghost" data-act="rename">Renombrar</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>Exportar .m3u8</button><button class="btn ghost" data-act="delete">Borrar</button><button class="btn ghost" data-new>+ Nueva lista</button></div>
+  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}Reproducir</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>Aleatorio</button>${own?`<button class="btn ghost" data-act="rename">Renombrar</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>Exportar .m3u8</button><button class="btn ghost" data-act="delete">Borrar</button><button class="btn ghost" data-new>+ Nueva lista</button>`:'<button class="btn ghost" data-act="edit">Editar</button>'}</div>
   ${listNote?`<p class="note" role="status">${listNote}</p>`:''}
-  ${n?`<p class="hint" id="plHint"><span class="tap">Mantén presionada una pista y arrástrala para cambiar el orden.</span><span class="mouse">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</span></p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>`
+  ${n?`<p class="hint" id="plHint">${own?'<span class="tap">Mantén presionada una pista y arrástrala para cambiar el orden.</span><span class="mouse">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</span>':`Viene del archivo «${esc(pl.archivo)}» del teléfono y cambia con él.${pl.faltan?` Falta${pl.faltan>1?'n':''} ${pistas(pl.faltan)} que no está${pl.faltan>1?'n':''} en el teléfono.`:''}`}</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>`
    :'<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>Esta caja está vacía</h3><p>Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.</p></div></div>'}`}
 function markList(){$$('#pli li[data-tid]').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
 function openPl(id){openList=id;listNote='';drawLists();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
@@ -937,11 +939,12 @@ listsEl.addEventListener('click',async e=>{const b=e.target.closest('button');if
   try{const r=await plCall(`/api/playlists/${pl.id}/remove`,{positions:[pos]});Object.assign(pl,r.playlist)}catch(err){toast('No pude quitar la pista.');loadLists()}return}
  const act=b.dataset.act;
  if(act==='play'||act==='shuffle')playList(pl,0,act==='shuffle');
+ else if(act==='edit'){try{const r=await plCall('/api/playlists',{name:pl.name,keys:pl.items});plSet(r.playlist);openList=r.playlist.id;listNote='Esta copia es tuya: ya no cambia con el archivo. Si la borras, vuelve la del archivo.';drawLists();$('#plT').focus()}catch(err){toast(err.message)}}
  else if(act==='rename'){const name=await ask({title:'Renombrar lista',value:pl.name,input:true});if(!name)return;
-  try{const r=await plCall(`/api/playlists/${pl.id}/rename`,{name});plSet(r.playlist);drawListDetail();$('#plT').focus()}catch(err){toast(err.message)}}
+  try{const r=await plCall(`/api/playlists/${pl.id}/rename`,{name});plSet(r.playlist);if(APP)await loadLists();else drawListDetail();$('#plT').focus()}catch(err){toast(err.message)}}
  else if(act==='export'){try{const r=await plCall(`/api/playlists/${pl.id}/export`,{});if(r.cancelado)return;listNote=`Exportada en <code>${esc(r.path)}</code>`;drawListDetail();toast('Lista exportada.')}catch(err){toast(err.message||'No pude exportar la lista.')}}
  else if(act==='delete'){if(!await ask({title:`¿Borrar «${pl.name}»?`,text:'Solo se borra la lista; tus archivos de música no se tocan.',ok:'Borrar',danger:true}))return;
-  try{await plCall(`/api/playlists/${pl.id}/delete`,{});lists=lists.filter(x=>x!==pl);openList=null;drawLists();toast(`Lista «${pl.name}» borrada.`);const c=listsEl.querySelector('[data-new]');if(c)c.focus()}catch(err){toast(err.message)}}});
+  try{await plCall(`/api/playlists/${pl.id}/delete`,{});lists=lists.filter(x=>x!==pl);openList=null;if(APP)await loadLists();else drawLists();toast(`Lista «${pl.name}» borrada.`);const c=listsEl.querySelector('[data-new]');if(c)c.focus()}catch(err){toast(err.message)}}});
 listsEl.addEventListener('submit',async e=>{if(e.target.id!=='impF')return;e.preventDefault();const f=e.target,p=f.p.value.trim();if(!p&&!APP)return;const btn=f.querySelector('button');btn.disabled=true;
  try{const r=await plCall('/api/playlists/import',APP?{}:{path:p});if(r.cancelado)return;plSet(r.playlist);openList=r.playlist.id;
   listNote=`Importé ${num(r.matched)} de ${num(r.total)} pistas.`+(r.missing.length?` Sin encontrar: ${r.missing.slice(0,8).map(esc).join(' · ')}${r.missing.length>8?' …':''}`:'');drawLists();$('#plT').focus()}
@@ -986,7 +989,7 @@ async function poll(){if(polling)return;polling=true;const pg=$('#prog'),lab=pg.
   if(APP)appDrop(s);else if(!dirs.length&&!albums.length)emptyShelf();
   if(s.scanning){pg.hidden=false;pg.classList.toggle('busy',!s.total);if(s.total){spiralAt(s.done/s.total);lab.textContent=`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{spiralAt(0);lab.textContent=`Buscando archivos… ${num(s.found)}`}}
   else pg.hidden=true;
-  if(s.version!==libVer&&(!s.scanning||!albums.length))await loadLibrary();
+  if(s.version!==libVer&&(!s.scanning||!albums.length)){await loadLibrary();if(APP)loadLists()}
   if(s.error)toast('Error al escanear: '+s.error);
   if(!s.scanning)break;await new Promise(r=>setTimeout(r,700))}}
  catch(e){toast('Se perdió la conexión con Surco. ¿Se cerró el programa?')}finally{polling=false}}

@@ -23,10 +23,13 @@ interface Sql {
 /** Algo que se pidió mal. El mensaje es para el usuario. */
 class Refused(message: String) : Exception(message)
 
-/** Las pistas van por su clave (artista|disco|título): una lista sobrevive a mover o renombrar los archivos. */
-class Playlist(val id: Long, val name: String, val created: Double, val items: List<String>, val favorites: Boolean) {
+/**
+ * Las pistas van por su clave (artista|disco|título): una lista sobrevive a mover o renombrar los archivos.
+ * file: el .m3u8 del teléfono del que sale, si no es de la base. missing: cuántas de sus pistas no están en el teléfono.
+ */
+class Playlist(val id: Long, val name: String, val created: Double, val items: List<String>, val favorites: Boolean, val file: String? = null, val missing: Int = 0) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("created", created).put("items", JSONArray(items))
-        .apply { if (favorites) put("fav", true) }
+        .apply { if (favorites) put("fav", true) }.apply { if (file != null) put("archivo", file).put("faltan", missing) }
 }
 
 /** Lo que cambia cuando cambia un archivo. */

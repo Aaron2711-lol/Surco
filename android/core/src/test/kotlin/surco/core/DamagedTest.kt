@@ -46,6 +46,7 @@ class DamagedTest {
         val files = object : Files {
             override val allowed = true
             override fun list() = emptyList<Found>()
+            override fun lists() = emptyList<Found>()
             override fun open(path: String) = FileInput(RandomAccessFile(path, "r"))
             override fun away(path: String) = false
             override val roots = listOf(f.parent)
