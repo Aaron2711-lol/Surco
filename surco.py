@@ -198,7 +198,8 @@ ID3K = {"TIT2": "title", "TT2": "title", "TPE1": "artist", "TP1": "artist", "TPE
         "TPA": "disc", "TYER": "year", "TYE": "year", "TDRC": "year"}
 
 
-def id3(f, o):
+def id3(f, o, base=0):
+    """Lee la etiqueta ID3v2 del principio de f. base: dónde empieza f dentro del archivo, para ubicar la portada."""
     f.seek(0)
     h = f.read(10)
     if len(h) < 10 or h[:3] != b"ID3":
@@ -240,7 +241,9 @@ def id3(f, o):
         elif fid in ("APIC", "PIC"):
             e, i = d[0], 1
             if fid == "APIC":
-                j = d.index(0, 1)
+                j = d.find(b"\0", 1)
+                if j < 0 or j + 1 >= len(d):
+                    continue  # portada dañada: lo demás sí se lee
                 mime = d[1:j].decode("latin1").lower(); i = j + 1
             else:
                 mime = d[1:4].decode("latin1").lower(); i = 4
@@ -258,7 +261,7 @@ def id3(f, o):
                     i += 2
                 i += 2
             if i < len(d):
-                set_pic(o, {"type": typ, "mime": mime, "off": 10 + st + i, "len": len(d) - i})
+                set_pic(o, {"type": typ, "mime": mime, "off": base + 10 + st + i, "len": len(d) - i})
     return 10 + size + (10 if fl & 0x10 else 0)
 
 
@@ -458,7 +461,7 @@ def p_wav(f, o, size):
                         info.append((WINFO[k], v.decode("utf-8", "replace")))
         elif cid in (b"id3 ", b"ID3 ") and sz < 16 << 20:
             try:
-                id3(io.BytesIO(f.read(sz)), o)  # tiene prioridad sobre INFO, que no tiene todos los campos
+                id3(io.BytesIO(f.read(sz)), o, p + 8)  # tiene prioridad sobre INFO, que no tiene todos los campos
             except Exception:
                 pass
         p += 8 + sz + (sz & 1)

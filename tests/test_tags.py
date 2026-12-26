@@ -139,6 +139,13 @@ class Mp3(unittest.TestCase):
         surco.write_tags(p, {"year": ""})
         self.assertNotIn("year", tags(p))
 
+    def test_broken_cover_keeps_the_other_tags(self):
+        p = os.path.join(self.d, "roto.mp3")
+        frames = b"".join(i + surco.ss_bytes(len(d)) + b"\0\0" + d for i, d in
+                          ((b"TIT2", b"\3Antes"), (b"APIC", b"\0sin fin"), (b"APIC", b"\0image/png\0"), (b"TALB", b"\3Luego")))
+        open(p, "wb").write(b"ID3\x04\x00\x00" + surco.ss_bytes(len(frames)) + frames)
+        self.assertEqual((tags(p)["title"], tags(p).get("album"), "pic" in tags(p)), ("Antes", "Luego", False))
+
     def test_v22_rejected(self):
         p = os.path.join(self.d, "v22.mp3")
         open(p, "wb").write(b"ID3\x02\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 100)
@@ -188,6 +195,13 @@ class Wav(unittest.TestCase):
         body = surco.id3_build(b"", 4, {"title": "Desde id3"})
         add_wav_chunk(p, b"id3 ", b"ID3\x04\x00\x00" + surco.ss_bytes(len(body)) + body)
         self.assertEqual(tags(p)["title"], "Desde id3")
+
+    def test_wav_cover_inside_id3_chunk(self):
+        p, img = sample("wav", self.d), b"\x89PNG\r\n\x1a\nportada"
+        body = b"APIC" + surco.ss_bytes(14 + len(img)) + b"\0\0" + b"\0image/png\0\3\0" + b"\0" + img
+        add_wav_chunk(p, b"id3 ", b"ID3\x04\x00\x00" + surco.ss_bytes(len(body)) + body)
+        pic = tags(p)["pic"]
+        self.assertEqual(surco.cover_bytes(("embedded", p, pic["off"], pic["len"], pic["mime"])), (b"\0" + img, "image/png"))
 
     def test_rf64_rejected(self):
         p = sample("wav", self.d)
