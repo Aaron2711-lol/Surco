@@ -13,7 +13,6 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -32,6 +31,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /** La ventana: la página de siempre en un WebView. El contrato con ella está en android/README.md. */
 class MainActivity : Activity() {
@@ -220,6 +220,8 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(new: Configuration) {
         super.onConfigurationChanged(new)
+        val w = web ?: return recreate() // el aviso de abajo no sabe cambiar de tema
+        w.settings.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
         paint()
     }
 
@@ -241,7 +243,7 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply {
             setText(R.string.viejo)
             textSize = 18f
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            gravity = Gravity.CENTER
         })
         box.addView(Button(this).apply {
             setText(R.string.actualizar)

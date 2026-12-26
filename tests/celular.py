@@ -531,6 +531,9 @@ class Phone(Base):
         self.new_list(name)
         self.page.js("document.querySelector('#rClose').click()")
         self.page.tap('#view [data-v="lists"]')
+        box = self.page.js("['.crate','.crate .front','.crate .recs i'].map(q=>[...document.querySelectorAll(q)].at(-1).offsetWidth)")
+        self.assertEqual(box[0], box[1])  # la caja llena su lugar, y las portadas se asoman
+        self.assertGreater(box[2], box[0] / 3)
         self.page.js(f"[...document.querySelectorAll('#lists button')].find(b=>b.textContent.includes({json.dumps(name)})).click()")
         self.page.tap('#lists [data-act="export"]')
         press("save", "guardar")
@@ -552,6 +555,52 @@ class Phone(Base):
             self.page.wait("document.querySelector('#impF button')?.disabled===false")
         finally:
             sh(f"rm -f '{f}'")
+
+    def test_20_others_only_carry_the_music(self):
+        """El coche, el reloj u otra app pueden pausar o adelantar, pero la cola y su orden son de la página."""
+        self.play()
+        self.now("Norte")
+        can = int(re.search(r"actions=(\d+)", sh("dumpsys media_session").split(f"package={APP}", 1)[1])[1])
+        self.assertEqual(can & (2 | 16 | 32 | 256 | 512), 2 | 16 | 32 | 256 | 512)  # pausa, anterior, siguiente, ir a
+        for what, bits in {"poner otra cosa": 1 << 10 | 1 << 11 | 1 << 13 | 7 << 15, "repetir": 1 << 18, "aleatorio": 1 << 19 | 1 << 21, "velocidad": 1 << 22}.items():
+            self.assertFalse(can & bits, what)
+
+    def test_21_a_finger_sorts_a_list(self):
+        name = "Orden %d" % time.time()
+        self.new_list(name)
+        self.page.js("document.querySelector('#rClose').click()")
+        self.page.tap('#view [data-v="lists"]')
+        self.page.js(f"[...document.querySelectorAll('.crate')].find(b=>b.textContent.includes({json.dumps(name)})).click()")
+        self.page.js("document.querySelector('#pli').scrollIntoView({block:'center'})")
+        time.sleep(1)
+        order = "[...document.querySelectorAll('#pli .plt span')].map(e=>e.textContent)"
+        self.assertEqual(self.page.js(order), ["Norte", "Sur", "Este", "Oeste"])
+        top = int(re.search(r"WebView\{.* 0,(\d+)-", sh(f"dumpsys activity {APP}"))[1])  # la página empieza debajo de la hora
+        def at(i, down=0.5):
+            x, y = self.page.js(f"(r=>[r.x+15,r.y+r.height*{down}])(document.querySelectorAll('#pli li')[{i}].getBoundingClientRect())")
+            dpr = self.page.js("devicePixelRatio")
+            return f"{x * dpr:.0f} {y * dpr + top:.0f}"
+        a, b, c, d = at(0), at(1), at(2, 0.7), at(2, 0.8)
+        sh(f"input motionevent DOWN {a}; sleep 1; for p in '{b}' '{c}' '{d}'; do input motionevent MOVE $p; sleep .2; done; input motionevent UP {d}")
+        self.page.wait(f"{order}.join()==='Sur,Este,Norte,Oeste'")
+        self.page.wait(f"fetch('/api/playlists').then(r=>r.json()).then(l=>l.find(x=>x.name==={json.dumps(name)}).items[2].includes('norte'))")
+
+    def test_22_letter_size_changes_at_once(self):
+        """El tamaño de letra de Android vale también aquí, y sin tener que cerrar la app."""
+        wide = "document.querySelector('#view button').getBoundingClientRect().width"
+        before = self.page.js(wide)
+        try:
+            sh("settings put system font_scale 1.3")
+            self.page.wait(f"{wide}>{before}*1.1")
+        finally:
+            sh("settings put system font_scale 1.0")
+        self.page.wait(f"{wide}==={before}")
+
+    def test_23_lyrics_next_to_the_song(self):
+        """El permiso de música alcanza también para los .lrc que están junto a las pistas."""
+        got = self.page.js("""fetch('/api/library').then(r=>r.json()).then(l=>l.albums.find(a=>a.title==='Verano').tracks[0].id)
+            .then(id=>fetch('/api/lyrics/'+id)).then(r=>r.json())""")
+        self.assertEqual((got["source"], got["plain"]), ("lrc", "uno\ndos"))
 
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"

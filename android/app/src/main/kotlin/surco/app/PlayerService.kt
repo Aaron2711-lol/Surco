@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CacheBitmapLoader
@@ -32,7 +33,7 @@ class PlayerService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setBitmapLoader(CacheBitmapLoader(CoverLoader(app)))
-            .setCallback(Resume(app))
+            .setCallback(Manners(app))
             .build()
         app.remote // que recuerde la cola antes de recibir el reproductor
         app.engine.attach(player)
@@ -60,8 +61,17 @@ class PlayerService : MediaSessionService() {
         super.onDestroy()
     }
 
-    /** Pidieron reproducir desde unos audífonos o la notificación y la app estaba cerrada: sigue donde iba. */
-    private class Resume(private val app: App) : MediaSession.Callback {
+    private class Manners(private val app: App) : MediaSession.Callback {
+        /** El coche, el reloj o la notificación llevan la música, pero la cola y su orden son de la página. Una app cualquiera, solo mirar. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val answer = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (controller.isTrusted) answer.setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon().removeAll(
+                Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE,
+                Player.COMMAND_SET_SPEED_AND_PITCH).build())
+            return answer.build()
+        }
+
+        /** Pidieron reproducir desde unos audífonos o la notificación y la app estaba cerrada: sigue donde iba. */
         override fun onPlaybackResumption(session: MediaSession, controller: MediaSession.ControllerInfo, play: Boolean): ListenableFuture<MediaItemsWithStartPosition> {
             val answer = SettableFuture.create<MediaItemsWithStartPosition>()
             app.work {

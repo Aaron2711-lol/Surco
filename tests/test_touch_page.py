@@ -81,6 +81,18 @@ class Phone(PageBase):
         self.b.tap('#rTracks [data-more="0"]')
         self.assertEqual(self.b.js(small % json.dumps("#menu button")), [])
 
+    def test_lists_are_sorted_with_a_finger(self):
+        self.disc("Marea alta")
+        self.b.tap("#rAdd"); self.pick("Nueva lista…")
+        self.b.wait("!document.querySelector('#ask').hidden")
+        self.b.js("document.querySelector('#ask input').value='Ruta'")
+        self.b.tap("#askOk")
+        self.toast("Lista «Ruta» creada")
+        self.b.tap("#rClose")
+        self.b.tap('#view [data-v="lists"]')
+        self.b.tap(".crate[data-pl]")
+        self.assertEqual(self.b.js("document.querySelector('#plHint').innerText"), "Mantén presionada una pista y arrástrala para cambiar el orden.")
+
     def test_lyrics_and_queue_work_with_fingers(self):
         self.play(); self.now("Uno")
         self.menu(2, "Reproducir después")

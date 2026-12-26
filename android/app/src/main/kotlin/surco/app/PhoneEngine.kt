@@ -173,7 +173,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     private val tick = object : Runnable {
         override fun run() {
             app.remote.heard(index, position)
-            if (++seconds % 10 == 0) app.remote.mark()
+            if (++seconds % 30 == 0) app.remote.mark()
             clock.postDelayed(this, 1000)
         }
     }

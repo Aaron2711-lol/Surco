@@ -28,7 +28,7 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Courier Prime",ui-monospace,Menlo,monospace;overflow-x:clip}
 button,input{font:inherit;color:inherit}
-button{cursor:pointer;background:none;border:0;padding:0}
+button{cursor:pointer;background:none;border:0;padding:0;align-items:normal/* en Chrome 128 no se estira lo de adentro */}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #live{top:0;left:0} /* al final de la página sobresalía 1 px y salía una barra de desplazamiento */
@@ -351,12 +351,12 @@ body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en e
 @media (max-width:560px){.pli li{grid-template-columns:auto 36px minmax(0,1fr) auto;gap:8px}.pli time{display:none}.mc{width:36px;height:36px}.crates{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 18px}.lhead h2,.pldh h2{font-size:28px}.pldh .crate{width:140px}}
 /* ---------- pantallas táctiles: dedos en vez de cursor ---------- */
 .scrim{position:fixed;inset:0;z-index:43;background:color-mix(in srgb,var(--ink) 35%,transparent)}
-.scrim[hidden],#sideBtn,#sortBtn,#sortBtn[hidden],.how .tap{display:none}
+.scrim[hidden],#sideBtn,#sortBtn,#sortBtn[hidden],.tap{display:none}
 @media (hover:none){
  body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
  button{touch-action:manipulation}
  .spine,.slab,.crate,.tl,.bar,.top,.menu{-webkit-user-select:none;user-select:none}
- .how .tap{display:list-item}.how .mouse{display:none}
+ .tap{display:revert}.mouse{display:none}
  .spine:hover{transform:rotate(180deg)}.slab:hover{transform:none}
  .spine.out{transform:rotate(180deg) translateY(14px)}
  .peek{width:min(230px,56vw,44vh)}.peek.show{pointer-events:auto}
@@ -908,7 +908,7 @@ function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLi
   <div class="pldh"><span class="crate" aria-hidden="true">${crateArt(pl)}<span class="front"></span></span><div><p class="eyebrow">Lista</p><h2 id="plT" tabindex="-1">${esc(pl.name)}</h2><p class="stats">${pistas(n)}${len?' · '+durTxt(len):''}${ok<n?` · ${num(n-ok)} no ${n-ok===1?'está':'están'} en la biblioteca`:''}</p></div></div>
   <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}Reproducir</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>Aleatorio</button><button class="btn ghost" data-act="rename">Renombrar</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>Exportar .m3u8</button><button class="btn ghost" data-act="delete">Borrar</button><button class="btn ghost" data-new>+ Nueva lista</button></div>
   ${listNote?`<p class="note" role="status">${listNote}</p>`:''}
-  ${n?`<p class="hint" id="plHint">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>`
+  ${n?`<p class="hint" id="plHint"><span class="tap">Mantén presionada una pista y arrástrala para cambiar el orden.</span><span class="mouse">Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.</span></p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>`
    :'<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>Esta caja está vacía</h3><p>Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.</p></div></div>'}`}
 function markList(){$$('#pli li[data-tid]').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
 function openPl(id){openList=id;listNote='';drawLists();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
