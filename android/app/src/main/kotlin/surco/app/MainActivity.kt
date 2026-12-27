@@ -2,6 +2,7 @@ package surco.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
@@ -21,6 +23,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -30,6 +33,7 @@ import androidx.webkit.WebViewFeature
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONException
 import org.json.JSONObject
+import surco.core.Wish
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -56,6 +60,30 @@ class MainActivity : Activity() {
         paint()
         val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
         if (version < OLDEST || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) outdated() else open()
+        if (state == null) asked(intent) // al rehacerse la ventana llega otra vez el mismo
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        asked(intent)
+    }
+
+    /** «Ok Google, pon Los Faros en Surco». */
+    private fun asked(intent: Intent) {
+        if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val wish = wish(intent.getStringExtra(SearchManager.QUERY), intent.extras)
+        app.remote // que recuerde la cola
+        if (wish == Wish() && app.engine.has) return app.engine.play()
+        app.work {
+            val order = app.rack.speak(wish)
+            app.main {
+                if (order == null) Toast.makeText(this, sorry(wish), Toast.LENGTH_LONG).show()
+                else {
+                    app.remote.adopt(order)
+                    app.engine.open(order.ids, order.i)
+                }
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled") // es la página de Surco, y no puede cargar otra

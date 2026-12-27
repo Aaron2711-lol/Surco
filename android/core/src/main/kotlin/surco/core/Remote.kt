@@ -1,5 +1,6 @@
 package surco.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** El reproductor de verdad. Los tiempos van en segundos y las posiciones, en la cola que mandó la página. */
@@ -11,6 +12,9 @@ interface Engine {
 
     /** Cambia la cola y suena desde el principio de la pista i. */
     fun open(ids: List<String>, i: Int)
+
+    /** Alguien más le va a poner esta cola al reproductor, desde la pista i: hay que recordarla igual. */
+    fun expect(ids: List<String>, i: Int)
 
     /** Cambia lo que va antes y después sin interrumpir la pista que suena, que en la cola nueva es la i. */
     fun swap(ids: List<String>, i: Int)
@@ -40,6 +44,7 @@ class Remote(
     private var v = 0
     private var listening = false
     private var counted = false
+    private var news = false // ¿la cola cambió y la página no lo sabe?
     private var queue: JSONObject? = store.kept(QUEUE)?.let(::JSONObject)
     private var ids = queue?.let(::idsOf) ?: emptyList()
 
@@ -71,10 +76,7 @@ class Remote(
         val i = m.optInt("i", -1)
         if (i !in new.indices) return
         val now = ids.getOrNull(engine.index)
-        queue = m
-        ids = new
-        album = albumOf(m)
-        store.keep(QUEUE, m.toString())
+        remember(m, new)
         // Si la pista terminó mientras venía el mensaje, la página cree que suena i y ya va la siguiente: manda la cola nueva.
         when {
             open -> start(i)
@@ -88,9 +90,23 @@ class Remote(
         }
     }
 
+    private fun remember(m: JSONObject, new: List<String>) {
+        queue = m
+        ids = new
+        album = albumOf(m)
+        store.keep(QUEUE, m.toString())
+    }
+
     private fun start(i: Int) {
         counted = false
         engine.open(ids, i)
+    }
+
+    /** Escogieron música en otro lado: en el coche, o con la voz. Al reproductor se la da quien la pidió, y entonces se entera la página. */
+    fun adopt(o: Order) {
+        remember(JSONObject().put("ids", JSONArray(o.ids)).put("i", o.i).put("luego", 0).put("ctx", o.ctx), o.ids)
+        news = true
+        engine.expect(o.ids, o.i)
     }
 
     /** Le cuenta a la página cómo está todo. */
@@ -111,7 +127,8 @@ class Remote(
     /** El reproductor cambió de pista. */
     fun moved() {
         counted = false
-        tell()
+        tell(news)
+        news = false
     }
 
     /** Se llama cada segundo mientras suena, y al terminar una pista. Cuenta a los 30 segundos o al final. */

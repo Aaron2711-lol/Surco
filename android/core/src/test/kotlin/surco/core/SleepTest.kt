@@ -21,6 +21,7 @@ class SleepTest {
         override fun play() { playing = true }
         override fun pause() { playing = false }
         override fun seek(t: Double) = Unit
+        override fun expect(ids: List<String>, i: Int) = Unit
         override fun level(x: Double) { level = x }
         override fun stopAtEnd(on: Boolean) { stops = on }
     }

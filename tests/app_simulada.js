@@ -26,6 +26,8 @@ const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  /* la app cambia de pista sola: terminó la anterior o la cambiaron desde la pantalla de bloqueo */
  move(i){s.i=i;go(0);state()},
  titles:()=>s.cola.ids,
+ /* escogieron otra cosa en el coche */
+ put(ids,i,ctx){s.cola={ids,i,luego:0,ctx};s.i=i;s.suena=true;go(0);state({cola:s.cola})},
  /* si se pone, contesta /api/status en lugar de surco.py: un teléfono sin permiso, sin música o a medio escaneo */
  status:null,
  /* las listas que la app encontró en archivos del teléfono; una propia con el mismo nombre las tapa */

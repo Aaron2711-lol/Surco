@@ -2,16 +2,20 @@ package surco.app
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
 import surco.core.Api
+import surco.core.Disc
 import surco.core.Library
+import surco.core.Rack
 import surco.core.Remote
 import surco.core.Store
 import surco.core.Taste
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -21,9 +25,18 @@ import java.util.concurrent.Executors
 class App : Application() {
     val files by lazy { PhoneFiles(this) }
     val store by lazy { Store(PhoneSql(this)) }
-    val library: Library by lazy { Library(store, files) { main { remote.say("biblioteca"); tellTaste() } } }
+    val library: Library by lazy { Library(store, files) { main(::changed) } }
     val api by lazy { Api(library, store, packageManager.getPackageInfo(packageName, 0).versionName ?: "") }
     val covers by lazy { Covers(this) }
+
+    /** Lo que se ve en el coche. */
+    val rack by lazy { Rack(library::shelf, api::playlists) }
+
+    /** Las apps que ya pueden ver la biblioteca. */
+    val guests: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /** Por dónde pueden leer una portada las demás apps. */
+    fun art(d: Disc): Uri? = if (d.cover == null) null else Uri.parse("content://$packageName.portadas/${d.id}")
 
     // Lo de abajo, solo desde el hilo principal
     val engine by lazy { PhoneEngine(this) }
@@ -39,6 +52,18 @@ class App : Application() {
 
     /** Le manda un mensaje a la página, si hay una abierta. */
     var page: ((String) -> Unit)? = null
+
+    /** Le avisa al coche que la biblioteca es otra, si el servicio está vivo. */
+    var car: (() -> Unit)? = null
+    private var seen = 0
+
+    /** Empezó o terminó un escaneo. */
+    private fun changed() {
+        remote.say("biblioteca")
+        tellTaste()
+        if (library.status.version != seen) car?.invoke()
+        seen = library.status.version
+    }
 
     /** La página cambió cómo quiere el sonido. */
     fun tune(m: JSONObject) {

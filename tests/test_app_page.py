@@ -105,6 +105,21 @@ class App(PageBase):
         self.assertEqual((self.titles(m), m["i"], m["luego"]), (["Uno", "Cuatro", "Dos", "Tres", "Cuatro"], 0, 1))
         self.now("Uno")
 
+    def test_music_chosen_in_the_car(self):
+        """La cola cambia sin que la página lo pida: la toma completa, y lo que se agregue va sobre la nueva."""
+        self.play()
+        self.now("Uno")
+        self.menu(3, "Reproducir después")
+        al = next(a["id"] for a in json.loads(surco.build_library()["json"])["albums"] if a["title"] == "Marea alta")
+        self.b.js(f"app.put({json.dumps([self.tid(t) for t in ('Cuatro', 'Tres')])},1,{{album:{json.dumps(al)}}})")
+        self.now("Tres")
+        self.menu(0, "Reproducir después")
+        self.b.wait("app.ops('cola').length===2")
+        m = self.ops("cola")[-1]
+        self.assertEqual((self.titles(m), m["i"], m["luego"], m["ctx"]), (["Cuatro", "Tres", "Uno"], 1, 1, {"album": al}))
+        self.b.tap("#bPrev")
+        self.now("Cuatro")
+
     def test_page_comes_back_with_music_on(self):
         self.play()
         self.now("Uno")

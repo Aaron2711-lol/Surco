@@ -7,7 +7,7 @@ la tenga vacía, como uno virtual. SURCO_APK: la app a instalar. ANDROID_SERIAL:
 SURCO_SONIDO: con qué arreglos correr todas, por ejemplo {"parejo":true}; deben salir igual.
 
 Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantalla apagada, «atrás», listas y volver a abrir."""
-import base64, glob, json, math, os, random, re, shutil, socket, subprocess, tempfile, time, unittest, urllib.request
+import base64, glob, json, math, os, random, re, shlex, shutil, socket, subprocess, tempfile, threading, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from array import array
 from tests.base import surco, sample
@@ -18,6 +18,7 @@ from tests.test_meta import library
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.environ.get("SURCO_APK") or os.path.join(REPO, "android/app/build/outputs/apk/debug/app-debug.apk")
 TASTE = os.environ.get("SURCO_SONIDO")
+CAR = os.path.join(REPO, "android/coche/build/outputs/apk/debug/coche-debug.apk")
 APP, MUSIC, MARK = "io.github.aaron2711_lol.surco.prueba", "/sdcard/Music", ".musica-inventada"
 
 
@@ -267,6 +268,13 @@ class Base(unittest.TestCase):
         self.page.wait("!document.querySelector('#menu').hidden")
         self.page.js(f"[...document.querySelectorAll('#menu button')].find(b=>b.textContent==={json.dumps(label)}).click()")
 
+    @staticmethod
+    def remove():
+        """La quita de las apps recientes."""
+        task = until("la tarea", lambda: re.search(r"taskId=(\d+): " + re.escape(APP), sh("am stack list")))[1]
+        sh(f"am stack remove {task}")
+        until("que se quite", lambda: f"{APP}/" not in sh("am stack list"))
+
     def new_list(self, name, title="Faro largo"):
         """Una lista con todo el disco, y lo deja abierto."""
         self.disc(title)
@@ -512,20 +520,16 @@ class Phone(Base):
 
     def test_17_removed_from_recents(self):
         """Quitarla de las apps recientes no corta la música, pero en pausa sí la cierra."""
-        def remove():
-            task = until("la tarea", lambda: re.search(r"taskId=(\d+): " + re.escape(APP), sh("am stack list")))[1]
-            sh(f"am stack remove {task}")
-            until("que se quite", lambda: f"{APP}/" not in sh("am stack list"))
         self.play()
         self.now("Norte")
-        remove()
+        self.remove()
         time.sleep(1)
         self.sounds("Norte")
         self.launch()
         self.now("Norte")
         self.page.tap("#bPlay")
         self.now("Norte", playing=False)
-        remove()
+        self.remove()
         until("que se quite la notificación", lambda: f"pkg={APP}" not in sh("dumpsys notification --noredact | sed '/Archive/,$d'"))
 
     def test_18_permission_taken_away(self):
@@ -573,12 +577,12 @@ class Phone(Base):
             sh(f"rm -f '{f}'")
 
     def test_20_others_only_carry_the_music(self):
-        """El coche, el reloj u otra app pueden pausar o adelantar, pero la cola y su orden son de la página."""
+        """El coche o el reloj pueden pausar, adelantar o poner algo de la biblioteca. Pero repetir y revolver son cosa de la página, que no se enteraría."""
         self.play()
         self.now("Norte")
         can = int(re.search(r"actions=(\d+)", sh("dumpsys media_session").split(f"package={APP}", 1)[1])[1])
         self.assertEqual(can & (2 | 16 | 32 | 256 | 512), 2 | 16 | 32 | 256 | 512)  # pausa, anterior, siguiente, ir a
-        for what, bits in {"poner otra cosa": 1 << 10 | 1 << 11 | 1 << 13 | 7 << 15, "repetir": 1 << 18, "aleatorio": 1 << 19 | 1 << 21, "velocidad": 1 << 22}.items():
+        for what, bits in {"repetir": 1 << 18, "aleatorio": 1 << 19 | 1 << 21, "velocidad": 1 << 22}.items():
             self.assertFalse(can & bits, what)
 
     def test_21_a_finger_sorts_a_list(self):
@@ -718,6 +722,190 @@ class Phone(Base):
             sh(f"rm -rf '{MUSIC}/Medio roto'")
             self.scan_media()
             self.page.wait("!" + self.has("Medio roto"), 20)
+
+
+@unittest.skipUnless(CONNECTED and os.path.exists(CAR), "hace falta un celular conectado por adb y construir android/coche")
+class Car(Base):
+    """Lo que ve y puede hacer un coche con Android Auto. Este es android/coche, que habla igual; el de verdad lo pone Google."""
+    MANY = 230
+
+    @classmethod
+    def make_music(cls):
+        super().make_music()
+        folder = os.path.join(cls.music, "Alguien", "Largo")
+        os.makedirs(folder)
+        title = "Una canción con un título de los que no caben en ninguna parte, en vivo en el Auditorio, segunda noche, bis número 000"
+        path = sample("flac", folder, name="modelo", seconds=.2, title=title, artist="Alguien", album="Largo")
+        with open(path, "rb") as f:
+            one = f.read()
+        os.remove(path)
+        for i in range(1, cls.MANY + 1):
+            with open(os.path.join(folder, f"{i:03}.flac"), "wb") as f:
+                f.write(one.replace(b"mero 000", b"mero %03d" % i))
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        adb("install", "-r", CAR, check=True)
+
+    @staticmethod
+    def trust(on):
+        sh(f"cmd notification {'allow' if on else 'disallow'}_listener surco.coche/surco.coche.Oidos")
+
+    def setUp(self):
+        super().setUp()
+        self.trust(True)
+
+    @staticmethod
+    def ask(*todo):
+        r = sh(f"am instrument -w -e app {APP} -e haz {shlex.quote(json.dumps(todo))} surco.coche/.Coche")
+        got = re.search(r"INSTRUMENTATION_RESULT: r=(.*)", r)
+        if not got:
+            raise AssertionError(r)
+        return json.loads(got[1])
+
+    def car(self, *todo):
+        """Se conecta, hace eso en orden, y devuelve lo que le contestaron a cada cosa."""
+        entered, *out = self.ask(["entra"], *todo)
+        self.assertIsNone(entered)
+        return out
+
+    def row(self, id, title):
+        rows, = self.car(["abre", id])
+        return next(r for r in rows if r["title"] == title)
+
+    def test_01_who_gets_in(self):
+        """La biblioteca y las portadas, solo para quien Android considera de confianza."""
+        self.trust(False)
+        cover = f"content://{APP}.portadas/" + next(a["id"] for a in self.page.js("fetch('/api/library').then(r=>r.json())")["albums"] if a["title"] == "Faro largo")
+        out, art = self.ask(["entra"], ["portada", cover])
+        self.assertEqual(out, "No me dejó entrar")
+        self.assertIn("SecurityException", art)
+        self.trust(True)
+        root, uses, art = self.car(["raiz"], ["auto"], ["portada", cover])
+        self.assertTrue(root["extras"]["android.media.browse.SEARCH_SUPPORTED"])
+        self.assertEqual(uses, ["media"])  # sin esto, Android Auto no enseña la app
+        self.assertEqual(len(art), 2)
+
+    def test_02_looking_around(self):
+        root, = self.car(["raiz"])
+        tabs, discs = self.car(["abre", root["id"]], ["abre", "discos"])
+        self.assertEqual([(t["title"], t["opens"], t["plays"]) for t in tabs], [(t, True, False) for t in ("Listas", "Discos", "Artistas", "Géneros")])
+        style = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+        self.assertEqual([t["extras"].get(style, 1) for t in tabs], [1, 2, 1, 1])  # los discos, por su portada
+        lib = self.page.js("fetch('/api/library').then(r=>r.json())")["albums"]
+        self.assertEqual(sorted(d["title"] for d in discs), sorted(a["title"] for a in lib))
+        faro = next(d for d in discs if d["title"] == "Faro largo")
+        songs, art = self.car(["abre", faro["id"]], ["portada", faro["icon"]])
+        self.assertEqual((faro["sub"], [(s["title"], s["opens"], s["plays"]) for s in songs]), ("Los Faros", [(t, False, True) for t in ("Norte", "Sur", "Este", "Oeste")]))
+        self.assertGreater(min(art), 0)
+        self.assertEqual(self.car(["abre", "disco:nada"]), ["No existe"])
+
+    def test_03_choosing_a_song(self):
+        """Suena dentro de su disco, y la página enseña la misma cola."""
+        self.play("Suelta")
+        self.car(["toca", next(s["id"] for s in self.car(["abre", self.row("discos", "Faro largo")["id"]])[0] if s["title"] == "Sur")])
+        self.now("Sur")
+        self.page.tap("#bPrev")
+        self.now("Norte")
+        self.page.tap("#rClose")
+        self.disc("Faro largo")
+        self.page.tap('#rTracks [data-more="3"]')
+        self.menu("Reproducir después")
+        self.page.tap("#bNext")
+        self.now("Oeste")
+        self.page.tap("#bNext")
+        self.now("Sur")
+
+    def test_04_with_the_app_closed(self):
+        """El coche la abre, y al volver al teléfono está todo como en el coche."""
+        id = self.row("discos", "Faro largo")["id"]
+        song = self.car(["abre", id])[0][1]["id"]
+        sh(f"am force-stop {APP}")
+        self.car(["toca", song], ["espera", "1500"])
+        time.sleep(2)
+        self.sounds("Sur")
+        self.launch()
+        self.now("Sur")
+        self.page.tap("#bNext")
+        self.now("Este")
+
+    def test_05_by_voice(self):
+        faros = {t["title"] for a in self.want["albums"] if a["artist"] == "Los Faros" for t in a["tracks"]}
+        self.car(["di", "pon a los faros"], ["espera", "500"])
+        until("algo de Los Faros", lambda: (s := session())[0] == "PLAYING" and s[1] in faros)
+        self.car(["di", "x", {"android.intent.extra.album": "Faro largo"}], ["espera", "500"])
+        self.now("Norte")
+        *_, said = self.car(["di", "una canción que no existe"], ["espera", "1500"], ["quejas"])
+        self.assertEqual(said, ["No encontré «una canción que no existe» en tu música."])
+        self.now("Norte")
+        self.page.tap("#bPlay")
+        self.now("Norte", playing=False)
+        at = session()[2]
+        self.car(["di", ""], ["espera", "500"])  # «pon música»: sigue donde iba
+        self.now("Norte")
+        self.assertAlmostEqual(session()[2], at, delta=2.5)
+
+    def test_06_asking_the_phone(self):
+        """Lo que hace Android cuando se le pide al teléfono, sin coche."""
+        self.play("Suelta")
+        ask = f"am start -W -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p {APP} --es query "
+        sh(ask + "'el disco faro largo'")
+        self.now("Norte")
+        sh(ask + "'una que no tengo'")
+        time.sleep(1)
+        self.now("Norte")
+        sh(f"am force-stop {APP}")
+        sh(ask + "'sur'")
+        self.attach()
+        self.now("Sur")
+        key("HOME")
+        self.launch()  # volver a la app no lo pide otra vez
+        self.page.tap("#bNext")
+        self.now("Este")
+
+    def test_07_searching(self):
+        found, song = self.car(["busca", "FARO"], ["busca", "sur"])
+        self.assertEqual([(r["extras"]["android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"], r["title"]) for r in found], [("Artistas", "Los Faros"), ("Discos", "Faro largo")])
+        self.car(["toca", song[-1]["id"]])
+        self.now("Sur")
+
+    def test_08_a_lot_of_songs(self):
+        """Los mensajes entre apps tienen un tope, y Media3 corta sin avisar lo que no quepa."""
+        id = self.row("discos", "Largo")["id"]
+        parts, = self.car(["abre", id])
+        rows = [r for part in self.car(*(["abre", p["id"]] for p in parts)) for r in part]
+        self.assertEqual([r["title"][-3:] for r in rows], [f"{i:03}" for i in range(1, self.MANY + 1)])
+        self.car(["toca", rows[-1]["id"]], ["espera", "500"])
+        self.page.wait(f"document.querySelector('#bTitle').textContent.endsWith('{self.MANY}')")
+
+    def test_10_new_music_while_in_the_car(self):
+        got = []
+        car = threading.Thread(target=lambda: got.extend(self.car(["cambia", "discos"])[0]))
+        car.start()
+        time.sleep(2)
+        sample("flac", self.d, name="nueva", title="Nueva", artist="Alguien", album="Recién llegado")
+        self.addCleanup(lambda: (sh(f"rm -rf {MUSIC}/Nuevo"), self.scan_media(), self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 20)))
+        adb("push", os.path.join(self.d, "nueva.flac"), f"{MUSIC}/Nuevo/nueva.flac", check=True)
+        self.scan_media()
+        car.join()
+        self.assertIn("Recién llegado", [r["title"] for r in got])
+
+    def test_09_closed_while_in_the_car(self):
+        """Quitarla de las recientes en pausa no debe dejar al coche con una app que Android calla a los pocos segundos."""
+        id = self.car(["abre", self.row("discos", "Faro largo")["id"]])[0][0]["id"]
+        self.play("Marea alta")
+        self.page.tap("#bPlay")
+        self.now("Uno", playing=False)
+        car = threading.Thread(target=self.car, args=(["espera", "4000"], ["toca", id], ["espera", "3000"]))
+        car.start()
+        time.sleep(2)
+        self.remove()
+        self.sounds("Norte")
+        self.assertIn("isForeground=true", sh(f"dumpsys activity services {APP}/surco.app.PlayerService"))
+        car.join()
+        time.sleep(3)
+        self.sounds("Norte")
 
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"

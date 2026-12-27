@@ -11,6 +11,7 @@ La app muestra la misma página que el escritorio (`web/index.html`) dentro de u
 | `../web/` | La página, la misma del escritorio. No hay otra copia |
 | `core/` | Lo que `surco.py` hace en el escritorio, en Kotlin: leer etiquetas, armar los discos, las listas, las rutas de `/api/` y la cola. No usa nada de Android |
 | `app/` | La app: el WebView, la música del teléfono (MediaStore) y la reproducción (Media3) |
+| `coche/` | Un coche de mentiras para las pruebas (ver abajo). No va dentro de la app |
 
 `core/` tiene que llegar a lo mismo que `surco.py`, letra por letra: de ahí salen los identificadores y las claves con que se guardan las listas y las reproducciones. Lo comprueba `tests/contrato.py`, que inventa música en todos los formatos y apunta lo que entiende `surco.py`; Gradle lo corre antes de las pruebas de Kotlin. **Si cambias cómo se leen las etiquetas o se arman los discos en `surco.py`, corre también estas pruebas.**
 
@@ -29,7 +30,7 @@ gradle :app:assembleDebug    # app/build/outputs/apk/debug/
 - **Los `GET`** (`/api/library`, `/api/lyrics/…`, `/cover/…`) los intercepta la app y contesta con el mismo JSON que `surco.py`.
 - **Los `POST` y la música** van por mensajes con `window.SurcoNative`, que la app agrega con `WebViewCompat.addWebMessageListener`, solo para su propio origen. Los `POST` no se pueden interceptar porque un WebView no entrega el cuerpo de la petición.
 
-La música la reproduce la app, no la página, para que siga con la pantalla apagada. Por eso **la app lleva la cola**: pasa de pista sola, y la página se pone al día cuando despierta. Los audífonos, el coche, el reloj y otras apps pueden pausarla, adelantarla o cambiar de pista, pero no tocar la cola, el orden, la repetición ni la velocidad: eso es de la página.
+La música la reproduce la app, no la página, para que siga con la pantalla apagada. Por eso **la app lleva la cola**: pasa de pista sola, y la página se pone al día cuando despierta. Los audífonos, el coche y el reloj pueden pausarla, adelantarla o poner otra cosa de la biblioteca. El orden, la repetición y la velocidad son de la página, que no se enteraría si los cambiaran.
 
 Todos los mensajes son JSON en texto.
 
@@ -59,7 +60,7 @@ Todos los mensajes son JSON en texto.
 
 | Mensaje | Qué avisa |
 | --- | --- |
-| `{ev:"estado", v, i, suena, t, d, cola?, duerme?}` | La foto completa: posición en `ids`, si está sonando, segundo y duración. `duerme`, los segundos que le faltan al temporizador, o `"fin"`. Se manda al contestar una orden, al cambiar de pista, al pausar o reanudar, y al volver a la app. No hace falta repetirla: la página calcula el tiempo |
+| `{ev:"estado", v, i, suena, t, d, cola?, duerme?}` | La foto completa: posición en `ids`, si está sonando, segundo y duración. `cola` va al saludar, y cuando escogieron otra música en el coche o con la voz: es el `abrir` que habría mandado la página. `duerme`, los segundos que le faltan al temporizador, o `"fin"`. Se manda al contestar una orden, al cambiar de pista, al pausar o reanudar, y al volver a la app. No hace falta repetirla: la página calcula el tiempo |
 | `{ev:"contada", id}` | La app contó una reproducción (a los 30 s o al final). La página solo actualiza lo que muestra |
 | `{ev:"falla", id}` | No se pudo reproducir esa pista |
 | `{ev:"atras"}` | Se tocó «atrás»: la página cierra lo que esté encima o contesta `salir` |
@@ -104,5 +105,15 @@ Lo contrario de lo exacto: encender una cosa apaga la otra (`Taste.kt`), y con l
 - Media3 no puede tener dos pistas a la vez. Por eso los últimos segundos de la que suena se guardan hasta que llega la siguiente; si no llega a tiempo, salen solos.
 - A la salida se le da un solo flujo con su propio reloj, y `Marks` dice qué segundo de qué pista es lo que se oye. La clase `Arranged` de `tests/celular.py` comprueba contra el DAC simulado que la barra no mienta.
 - Para que haya con qué mezclar, la app carga la canción que sigue 20 segundos antes; lo normal en Media3 es uno.
+
+## En el coche
+
+Android Auto se conecta al servicio de la app (`MediaLibraryService`), pide los renglones uno por uno y dibuja sus propias pantallas. Lo que se enseña y lo que se entiende al pedir algo hablando está en `Rack.kt`, sin nada de Android; `Car.kt` lo traduce.
+
+- La biblioteca y las portadas son para quien Android considera de confianza (el coche, el sistema, quien puede leer las notificaciones). Otra app solo puede ver qué suena.
+- Los mensajes entre apps tienen un tope de 256 KB y Media3 corta sin avisar lo que pase de ahí. Por eso no van más de 200 renglones: los discos y artistas se parten por letra, y lo demás de 200 en 200.
+- Una app que no viene de Google Play no aparece en el coche hasta permitirlo: en los ajustes de Android Auto, tocar varias veces «Versión» para activar el modo de desarrollador, y en su menú, «Fuentes desconocidas».
+
+Android Auto es de Google y no se puede instalar en un celular virtual cualquiera. Las pruebas usan `coche/`, que se conecta y pide las cosas igual (la clase `Car` de `tests/celular.py`); hay que construirlo aparte con `gradle :coche:assembleDebug`.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.

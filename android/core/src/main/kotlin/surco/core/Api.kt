@@ -38,7 +38,7 @@ class Api(private val library: Library, private val store: Store, private val ve
     }
 
     /** Las propias y las que están en archivos del teléfono. Si se llaman igual se ve la propia: es una copia para editarla, o ya se exportó. */
-    private fun playlists(): List<Playlist> {
+    fun playlists(): List<Playlist> {
         val own = store.playlists()
         return own + library.lists().filter { l -> own.none { it.name.equals(l.name, ignoreCase = true) } }
     }

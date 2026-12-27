@@ -16,6 +16,7 @@ class RemoteTest {
         override var position = 0.0
         override val duration = 200.0
         override fun open(ids: List<String>, i: Int) { calls += "abrir $ids $i"; index = i; playing = true; position = 0.0 }
+        override fun expect(ids: List<String>, i: Int) { calls += "viene $ids $i" }
         override fun swap(ids: List<String>, i: Int) { calls += "cola $ids $i"; index = i }
         override fun play() { playing = true }
         override fun pause() { playing = false }
@@ -62,6 +63,24 @@ class RemoteTest {
         assertNull(remote.album)
         page("""{"op":"abrir","v":4,"ids":["a"],"i":0}""")
         assertNull(remote.album)
+    }
+
+    @Test fun someoneChoosesTheMusicFromTheCar() {
+        page("""{"op":"hola","v":1}""")
+        page(open)
+        tape.calls.clear()
+        remote.adopt(Order(listOf("x", "y"), 1, JSONObject("""{"album":"otro"}""")))
+        assertEquals(listOf("viene [x, y] 1"), tape.calls) // al reproductor se la da Media3
+        remote.moved()
+        assertEquals("otro", remote.album)
+        val m = sent.last()
+        assertNull(same("cola", JSONObject("""{"ids":["x","y"],"i":1,"luego":0,"ctx":{"album":"otro"}}"""), m.optJSONObject("cola")))
+        assertEquals(2, m.getInt("v")) // la página no dio ninguna orden nueva
+        remote.moved()
+        assertFalse(sent.last().has("cola"))
+        remote.heard(1, 31.0)
+        assertEquals("contada" to "y", sent.last().let { it.getString("ev") to it.getString("id") })
+        assertEquals(listOf("x", "y") to 1, Remote(Tape(), store, { it }) {}.saved()!!.let { it.ids to it.i })
     }
 
     @Test fun changingTheQueueDoesNotRestartTheSong() {

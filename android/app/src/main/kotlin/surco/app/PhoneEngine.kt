@@ -1,7 +1,6 @@
 package surco.app
 
 import android.content.ContentUris
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.C
@@ -62,7 +61,8 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         t = s.t
     }
 
-    /** La cola guardada, para cuando piden reproducir desde unos audífonos y la app estaba cerrada. */
+    /** ¿Hay una cola, aunque la app estuviera cerrada? */
+    val has get() = ids.isNotEmpty()
     fun items() = ids.map(::item)
 
     private fun load(p: ExoPlayer) {
@@ -71,12 +71,16 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     }
 
     override fun open(ids: List<String>, i: Int) {
+        expect(ids, i)
+        wanted = true
+        player?.let(::load)
+    }
+
+    override fun expect(ids: List<String>, i: Int) {
         this.ids = ids
         this.i = i
         t = 0.0
-        wanted = true
         failures = 0
-        player?.let(::load)
     }
 
     override fun swap(ids: List<String>, i: Int) {
@@ -126,7 +130,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         val t = app.library.shelf().tracks[id]
         val info = MediaMetadata.Builder().setIsPlayable(true).setIsBrowsable(false).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
         if (t != null) info.setTitle(t.title).setArtist(t.artist.ifEmpty { t.home.artist }).setAlbumTitle(t.home.title).setAlbumArtist(t.home.artist)
-            .setTrackNumber(t.track).setDiscNumber(t.disc).setArtworkUri(if (t.home.cover != null) Uri.parse("surco:cover/${t.home.id}") else null)
+            .setTrackNumber(t.track).setDiscNumber(t.disc).setArtworkUri(app.art(t.home))
         // Si ya no está en la biblioteca, el número 0 falla y se pasa a la que sigue
         return MediaItem.Builder().setMediaId(id).setUri(ContentUris.withAppendedId(PhoneFiles.ALL, t?.song?.media ?: 0)).setMediaMetadata(info.build()).build()
     }
