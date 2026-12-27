@@ -300,7 +300,15 @@ class Base(unittest.TestCase):
         self.sounds(title, playing, timeout)
 
     def sounds(self, title, playing=True, timeout=10):
-        until(f"«{title}» {'sonando' if playing else 'en silencio'}", lambda: (s := session())[1] == title and s[0] in (("PLAYING",) if playing else ("PAUSED", "STOPPED", "NONE")), timeout)
+        seen = []
+
+        def there():
+            seen[:] = session()
+            return seen[1] == title and seen[0] in (("PLAYING",) if playing else ("PAUSED", "STOPPED", "NONE"))
+        try:
+            until(f"«{title}» {'sonando' if playing else 'en silencio'}", there, timeout)
+        except AssertionError as e:
+            raise AssertionError(f"{e}. Android dice {seen}") from None
 
     def seek(self, permil):
         self.page.js(f"{{const s=document.querySelector('#bSeek');s.value={permil};s.dispatchEvent(new Event('input'));s.dispatchEvent(new Event('change'))}}")
@@ -1119,9 +1127,10 @@ class Car(Base):
     def test_09_closed_while_in_the_car(self):
         """Quitarla de las recientes en pausa no debe dejar al coche con una app que Android calla a los pocos segundos."""
         id = self.car(["abre", self.row("discos", "Faro largo")["id"]])[0][0]["id"]
-        self.play("Marea alta")
+        self.disc("Faro largo")
+        self.track(1)
         self.page.tap("#bPlay")
-        self.now("Uno", playing=False)
+        self.now("Sur", playing=False)
         car = threading.Thread(target=self.car, args=(["espera", "4000"], ["toca", id], ["espera", "3000"]))
         car.start()
         time.sleep(2)
