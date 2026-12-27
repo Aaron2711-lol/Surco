@@ -3,6 +3,7 @@ package surco.core
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +86,21 @@ class PartnerTest {
         answer = { """"searchResult3":{},"playlists":{}""" }
         p.start()
         assertEquals("" to 6000.0, p.json().getString("error") to p.json().getDouble("last"))
+    }
+
+    /** Nadie atrapa lo que falle fuera del hilo de la página: Android cerraría la app. */
+    @Test fun aFullPhoneIsSaidAndNothingElse() {
+        val folder = createTempDirectory("surco").toFile()
+        val p = Partner(Secrets(File(folder, "cuentas.json")), Sync(store) { shelf }, web, { time }, { waiting += it }, { told += it })
+        p.set("url" to "192.168.1.71", "key" to "secreta")
+        folder.deleteRecursively() // ya no se puede escribir ahí
+        waiting.removeFirst()()
+        assertEquals("No pude guardar el archivo." to false, p.json().getString("error") to p.json().getBoolean("busy"))
+        assertEquals(1000.0, p.json().getDouble("last")) // sí sincronizó
+        folder.mkdirs()
+        p.start()
+        waiting.removeFirst()()
+        assertEquals("", p.json().getString("error"))
     }
 
     @Test fun openingTheAppDoesNotInsist() {

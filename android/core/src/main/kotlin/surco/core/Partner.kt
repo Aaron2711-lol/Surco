@@ -22,8 +22,13 @@ class Secrets(private val file: File) {
     @Synchronized fun edit(name: String, how: JSONObject.() -> Unit) {
         all.put(name, get(name).apply(how))
         val new = File(file.path + ".nuevo")
-        new.writeText(all.toString())
-        if (!new.renameTo(file)) throw IOException(tr("No pude guardar el archivo."))
+        val done = try {
+            new.writeText(all.toString())
+            new.renameTo(file)
+        } catch (_: IOException) { // no hay espacio
+            false
+        }
+        if (!done) throw IOException(tr("No pude guardar el archivo."))
     }
 }
 
@@ -85,9 +90,13 @@ class Partner(
             e.message ?: e.toString()
         }
         var same = false
-        secrets.edit(NAME) {
-            same = optString("url") == url && optString("key") == key
-            if (same && error.isEmpty()) put("last", now())
+        try {
+            secrets.edit(NAME) {
+                same = optString("url") == url && optString("key") == key
+                if (same && error.isEmpty()) put("last", now())
+            }
+        } catch (e: IOException) { // si nadie la atrapa, Android cierra la app
+            error = e.message!!
         }
         busy = false
         tell(sync.news)
