@@ -11,6 +11,8 @@ La app muestra la misma página que el escritorio (`web/index.html`) dentro de u
 | `../web/` | La página, la misma del escritorio. No hay otra copia |
 | `core/` | Lo que `surco.py` hace en el escritorio, en Kotlin: leer etiquetas, armar los discos, las listas, las rutas de `/api/` y la cola. No usa nada de Android |
 | `app/` | La app: el WebView, la música del teléfono (MediaStore) y la reproducción (Media3) |
+| `reloj/` | La app para relojes con Wear OS. Es otra: con vistas de Android, porque un reloj no tiene WebView (ver abajo) |
+| `icono/` | El icono, el mismo en las dos |
 | `coche/` | Un coche de mentiras para las pruebas (ver abajo). No va dentro de la app |
 
 `core/` tiene que llegar a lo mismo que `surco.py`, letra por letra: de ahí salen los identificadores y las claves con que se guardan las listas y las reproducciones. Lo comprueba `tests/contrato.py`, que inventa música en todos los formatos y apunta lo que entiende `surco.py`; Gradle lo corre antes de las pruebas de Kotlin. **Si cambias cómo se leen las etiquetas o se arman los discos en `surco.py`, corre también estas pruebas.**
@@ -23,6 +25,7 @@ Hacen falta un JDK 17 o más nuevo, Python 3, ffmpeg y el SDK de Android.
 cd android
 gradle :core:test            # el núcleo; no necesita el SDK
 gradle :app:assembleDebug    # app/build/outputs/apk/debug/
+gradle :reloj:assembleDebug  # reloj/build/outputs/apk/debug/
 ```
 
 ## Cómo se hablan la página y la app
@@ -208,6 +211,22 @@ Android Auto se conecta al servicio de la app (`MediaLibraryService`), pide los 
 
 Android Auto es de Google y no se puede instalar en un celular virtual cualquiera. Las pruebas usan `coche/`, que se conecta y pide las cosas igual (la clase `Car` de `tests/celular.py`); hay que construirlo aparte con `gradle :coche:assembleDebug`.
 
+## En el reloj
+
+`reloj/` lleva listas y discos de la computadora y los toca con audífonos, sin el teléfono. No usa nada de Google Play ni necesita la app del teléfono. Lo que decide está en `core` y se prueba contra el `surco.py` de verdad; en `reloj/` queda lo que es de Android.
+
+- **Encontrar la computadora** (`Meeting.kt`): el reloj pregunta `surco?` por UDP en el puerto 4533 a todos los de la red, y cada Surco con el «Servidor para otras apps» encendido contesta cómo se llama y en qué puerto está. Siempre es ese puerto, aunque se cambie el del servidor. Si otro día tiene otra dirección, la vuelve a buscar.
+- **Conectarse sin escribir la contraseña** (`POST /enlace`): los dos acuerdan una clave (Diffie-Hellman, grupo 14 del RFC 3526) y enseñan el mismo número de cuatro cifras. Quien está en la computadora dice que sí, y la contraseña viaja cifrada con esa clave. El reloj manda primero la huella de su parte: así nadie en medio puede buscar una que dé el mismo número. Solo se puede mientras «Agregar un reloj» está abierto, cinco minutos cuando mucho.
+- **Qué se baja** (`Crate.kt`, `Haul.kt`): las canciones llegan en Opus a 160 kbps; las que ya vienen comprimidas, igual. Un archivo existe completo o no existe. En cada vuelta manda lo que se escuchó y pone al día las listas; si allá borran una, el reloj la conserva. Hay una vuelta sola al día, mientras carga.
+- **El Wi-Fi** (`Radio`, en `Loader.kt`): con el teléfono cerca, el reloj lo tiene apagado y su internet le llega por Bluetooth. Hay que pedirlo, esperar y soltarlo; todo lo de la app sale por ahí mientras tanto.
+- **Sin audífonos no suena por la bocina:** Media3 lo detiene y abre la pantalla del reloj para conectarlos.
+- **El dibujo:** el color de un lomo quiere decir que ya está en el reloj. Cada canción es una franja, así que un disco se va pintando mientras baja y una lista se ve como una caja de discos. El tocadiscos es el disco completo, y sus surcos se pintan hacia adentro como viaja la aguja.
+- `targetSdk` se queda en 35: con 36, Wear OS 6 deja la app a la vista con la pantalla atenuada, y eso gasta batería.
+
+Se prueba con `python3 -m unittest tests.reloj` en un Android virtual con pantalla redonda. Wear OS trae piezas de Google con su propia licencia, y por eso ahí no se usa. Lo que solo se puede ver en un reloj de verdad: que el Wi-Fi se encienda al pedirlo, los audífonos, el dibujo en la carátula y cuánta batería gasta.
+
+Para instalarla: en el reloj, Ajustes → Información del reloj → Software, tocar varias veces la versión, y en las opciones de desarrollador encender la depuración inalámbrica. Después, `adb pair` con el número que enseñe y `adb install`.
+
 ## Complementos
 
 Vienen apagados. Los dos primeros son lo único que usa la red: la página no puede salir a ella (`blockNetworkLoads`). Todo pasa por `Web.kt`, que sin cifrar solo habla con direcciones de la casa. Las contraseñas van en `noBackupFilesDir`, que Android no copia a la nube ni a otro teléfono.
@@ -251,4 +270,4 @@ El primer Android 16 no sube ninguna de fábrica; `test_47` de `tests/celular.py
 
 ## Licencias
 
-Surco es MIT, pero la app incluye trabajo de otros: el decodificador ALAC de Apple y las bibliotecas de Android y de Kotlin, todos con la licencia Apache 2.0, que pide conservar sus avisos y entregar una copia. Están en `../web/licencias.txt`, y en la app se leen en Configuración → Acerca de Surco → Licencias. **Si agregas una biblioteca, agrégala ahí.** `Alac.kt` conserva la licencia Apache 2.0.
+Surco es MIT, pero la app incluye trabajo de otros: el decodificador ALAC de Apple y las bibliotecas de Android y de Kotlin, todos con la licencia Apache 2.0, que pide conservar sus avisos y entregar una copia. Están en `../web/licencias.txt`, y en la app se leen en Configuración → Acerca de Surco → Licencias; la del reloj las lleva dentro, junto con las de las letras. **Si agregas una biblioteca, agrégala ahí.** `Alac.kt` conserva la licencia Apache 2.0.

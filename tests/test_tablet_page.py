@@ -256,7 +256,8 @@ class Words(unittest.TestCase):
     def test_it_is_not_always_a_phone(self):
         with open(EN, encoding="utf-8") as f:
             says = [t for t in json.load(f) if "teléfono" in t]
-        self.assertEqual(says, ["Abre Surco en tu teléfono para buscarla"])  # en el coche siempre es un teléfono
+        # en el coche siempre es un teléfono, y el reloj habla del que se queda en casa
+        self.assertEqual(says, ["Abre Surco en tu teléfono para buscarla", "Llévate tu música en el reloj, sin el teléfono."])
 
 
 del FoldBase, TabletBase

@@ -122,3 +122,32 @@ internal val GROUP = BigInteger(
         "4fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece45b3dc2007cb8a163bf05" +
         "98da48361c55d39a69163fa8fd24cf5f83655d23dca3ad961c62f356208552bb9ed529077096966d670c354e4abc9804f1746c08ca18217c32905e462e36ce3b" +
         "e39e772c180e86039b2783a2ec07a28fb5c55df06f4c52c9de2bcbf6955817183995497cea956ae515d2261898fa051015728e5a8aacaa68ffffffffffffffff", 16)
+
+/** La computadora con la que ya se conectó el reloj. seek: busca las que haya en la red, por si le cambiaron la dirección. */
+class Link(private val secrets: Secrets, private val web: Web = Http, private val seek: () -> List<FarPc>) {
+    val known get() = secrets[NAME].has("url")
+    val name: String get() = secrets[NAME].optString("name")
+
+    fun set(pc: FarPc, key: String) = secrets.edit(NAME) { put("name", pc.name).put("url", pc.url).put("key", key) }
+    fun forget() = secrets.edit(NAME) { keys().asSequence().toList().forEach(::remove) }
+
+    /** La encuentra, o dice por qué no se puede. */
+    fun reach(): Pc {
+        val m = secrets[NAME]
+        if (!known) throw Trouble(tr("Primero conecta el reloj con tu computadora."))
+        fun at(url: String) = Pc(url, m.getString("key"), web, "Surco reloj").also { it.ping() }
+        try {
+            return at(m.getString("url"))
+        } catch (e: Away) {
+            for (other in seek()) try {
+                return at(other.url).also { set(other, m.getString("key")) }
+            } catch (_: Trouble) { // es la de alguien más
+            }
+            throw e
+        }
+    }
+
+    private companion object {
+        const val NAME = "pc"
+    }
+}

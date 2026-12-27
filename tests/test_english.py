@@ -77,7 +77,7 @@ def app_code():
     """El código de la app, sin comentarios. Un texto como "*/*" no empieza ninguno."""
     skip = re.compile(r"""(/\*.*?\*/|//[^\n]*|@Deprecated\([^\n]*)|"{3}.*?"{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.[^']*|[^'\\])'""", re.S)
     return {f: skip.sub(lambda m: "" if m[1] else m[0], read(f))
-            for part in ("core", "app") for f in glob.glob(f"{REPO}/android/{part}/src/main/kotlin/**/*.kt", recursive=True)}
+            for part in ("core", "app", "reloj") for f in glob.glob(f"{REPO}/android/{part}/src/main/kotlin/**/*.kt", recursive=True)}
 
 
 APP_TEXT = re.compile(r'\btr\(\s*"((?:[^"\\]|\\.)*)"|\bmany\([^"]*"([^"]*)", "([^"]*)"')

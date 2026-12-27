@@ -27,6 +27,7 @@ class Crate(private val dir: File) {
     private val here = HashMap<String, Long>() // canción → lo que pesa
     private var colors = mapOf<String, Int>()
     private var played = listOf<String>()
+    private var written = "" // lo último que se guardó
 
     /** Lo último que se agregó, arriba. */
     @Volatile var packs: List<Pack> = emptyList()
@@ -64,7 +65,9 @@ class Crate(private val dir: File) {
         o.put("packs", JSONArray(packs.map { p ->
             JSONObject().put("id", p.id).put("disc", p.disc).put("title", p.title).put("artist", p.artist).put("songs", JSONArray(p.songs.map { it.id }))
         }))
-        file.rewrite(o.toString())
+        val text = o.toString()
+        if (text != written) file.rewrite(text)
+        written = text
         this.packs = packs
         this.colors = colors
         this.played = played
@@ -112,7 +115,10 @@ class Crate(private val dir: File) {
 
     /** El color de la portada de un disco, si ya se sabe. */
     @Synchronized fun color(disc: String) = colors[disc]
-    @Synchronized fun paint(disc: String, color: Int) = save(colors = colors.filterKeys { cover(it).exists() } + (disc to color))
+    @Synchronized fun paint(new: Map<String, Int>) = save(colors = colors.filterKeys { cover(it).exists() } + new)
+
+    /** Las portadas que ya llegaron y a las que falta sacarles el color. */
+    @Synchronized fun plain() = covers.list().orEmpty().filter { !it.endsWith(PART) && it !in colors }.sorted()
 
     /** Lo escuchado que la computadora todavía no sabe. */
     @Synchronized fun heard() = played

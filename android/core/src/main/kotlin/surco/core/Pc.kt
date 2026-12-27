@@ -49,10 +49,16 @@ class Pc(private val url: String, private val key: String, private val web: Web 
         if (o.optString("type") != "surco") throw Trouble(stranger())
         val e = o.optJSONObject("error") ?: return o
         if (e.optInt("code") == 70) throw Gone(e.optString("message"))
-        throw Trouble(if (r.code == 200 && e.optInt("code") in 40..44) tr("La contraseña no es la que dice tu computadora.") else e.optString("message"))
+        if (r.code == 200 && e.optInt("code") in 40..44) throw Barred(tr("La contraseña no es la que dice tu computadora."))
+        throw Trouble(e.optString("message"))
     }
 
     private fun JSONArray?.objects() = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+
+    /** ¿Está ahí, y es la contraseña? */
+    fun ping() {
+        call("ping")
+    }
 
     /** Toda su biblioteca. */
     fun songs(): List<FarSong> {

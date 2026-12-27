@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Surco</string>
+    <string name="idioma">en</string> <!-- de aquí sale el idioma de toda la app: español en values-es, inglés para los demás -->
+</resources>

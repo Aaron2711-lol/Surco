@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sin cifrar solo se habla con la computadora de la casa, que no tiene certificado. Aquí no se puede decir «solo la red local»: lo cuida Http, en core/Web.kt -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

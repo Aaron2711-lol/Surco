@@ -21,6 +21,7 @@ android {
     }
 
     sourceSets["main"].assets.directories += "../../web" // la página misma, sin otra copia
+    sourceSets["main"].res.directories += "../icono" // el mismo del reloj
 
     buildTypes {
         debug {

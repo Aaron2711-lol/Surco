@@ -332,7 +332,8 @@ Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu m
 - Lo que escuchas en el celular cuenta en tus reproducciones. También puedes ver las letras y **crear, editar y borrar tus listas**.
 - Las canciones que marcas con estrella o corazón se guardan en la lista **Favoritos**, que también ves en Surco. En la computadora, usa el menú **⋯** de una pista.
 - Las apps no pueden cambiar ni borrar tus **archivos de música**. **Cambiar contraseña** desconecta todas las apps.
-- Si no conecta, revisa que los dos aparatos estén en la misma red y que el firewall de la computadora permita el puerto 4533.
+- **Agregar un reloj** conecta la app de Surco para relojes con Wear OS, que está en desarrollo: los dos enseñan el mismo número y no hay que escribir la contraseña.
+- Si no conecta, revisa que los dos aparatos estén en la misma red y que el firewall de la computadora permita el puerto 4533 (TCP, y también UDP para que el reloj la encuentre).
 
 > **Solo para tu casa.** La conexión no va cifrada: no abras ese puerto en tu módem. Para escuchar fuera de casa usa una red privada como Tailscale.
 

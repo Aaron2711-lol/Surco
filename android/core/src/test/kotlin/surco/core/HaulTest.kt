@@ -33,6 +33,8 @@ class HaulTest {
     private fun make(name: String, vararg songs: String) = pc.tell("/api/playlists", "name" to name, "keys" to songs.map(keys::getValue))
     private fun list(name: String) = (pc.ask("/api/playlists") as JSONArray).all().map { it as JSONObject }.first { it.getString("name") == name }.getInt("id")
     private fun add(name: String) = far.packs().first { it.title == name }.let { crate.put(far.open(it.id, false)!!) }
+    /** Como la agrega el reloj: solo sabe cómo se llama. */
+    private fun want(name: String) = far.packs().first { it.title == name }.let { crate.put(Pack(it.id, false, it.title, it.artist, emptyList())) }
     private fun haul(web: Web = Http, room: Long = 0, rest: (Long) -> Unit = {}) = Haul(crate, Pc(pc.url, pc.key, web, "Surco reloj"), room, rest)
     private fun titles() = crate.packs.associate { p -> p.title to p.songs.map { it.title } }
     private fun files() = crate.file("x").parentFile.list().orEmpty().toSet()
@@ -79,6 +81,26 @@ class HaulTest {
             assertEquals(t.title, said[Field.TITLE]) // trae sus etiquetas
         }
         for (d in crate.packs[0].songs.map { it.disc }.toSet().filter { it.isNotEmpty() }) assertTrue(crate.cover(d).length() > 0, d)
+    }
+
+    /** El reloj apunta cuál quiere y la descarga averigua lo demás: así da igual que se apague la pantalla. */
+    @Test fun onlyItsNameIsKnown() {
+        make("Correr", "Uno", "Tres")
+        want("Correr")
+        assertEquals("", haul().run())
+        assertEquals(mapOf("Correr" to listOf("Uno", "Tres")), titles())
+        assertEquals(emptyList(), crate.missing())
+        assertEquals(emptyList(), crate.bare())
+    }
+
+    @Test fun deletedThereBeforeItCame() {
+        make("Correr", "Uno")
+        make("Dormir", "Tema 1")
+        want("Correr")
+        want("Dormir")
+        far.delete("${list("Correr")}")
+        assertEquals("", haul().run())
+        assertEquals(mapOf("Dormir" to listOf("Tema 1")), titles())
     }
 
     /** Lo que ya viene comprimido no se vuelve a comprimir. */
@@ -216,8 +238,10 @@ class HaulTest {
         make("Dormir", "Tema 1")
         add("Correr")
         val once = AtomicInteger()
-        assertEquals("", haul(Meddled { what, _, go -> go(); if ("format=" in what && once.getAndIncrement() == 0) add("Dormir") }).run())
+        assertEquals("", haul(Meddled { what, _, go -> go(); if ("format=" in what && once.getAndIncrement() == 0) want("Dormir") }).run())
+        assertEquals(mapOf("Dormir" to listOf("Tema 1"), "Correr" to listOf("Uno", "Tres")), titles())
         assertEquals(emptyList(), crate.missing())
+        assertEquals(emptyList(), crate.bare())
         assertEquals(3, files().size)
     }
 

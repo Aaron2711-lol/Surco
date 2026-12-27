@@ -11,6 +11,7 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
     private var wrong: String? = null
     private val busy = HashSet<String>()
     private val bad = HashSet<String>()
+    private val asked = HashSet<String>()
 
     fun stop() {
         stopped = true
@@ -20,14 +21,12 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
     fun run(): String {
         try {
             crate.sweep()
-            refresh()
-            for (d in crate.bare()) if (!stopped) patiently {
-                try {
-                    pc.cover(d, crate.cover(d)) { !stopped }
-                } catch (_: Gone) {
-                }
+            val heard = crate.heard()
+            if (heard.isNotEmpty()) {
+                pc.played(heard)
+                crate.sent(heard.size)
             }
-            tell()
+            refresh(crate.packs)
         } catch (e: Exception) { // también si el reloj está lleno
             return if (stopped) "" else said(e)
         }
@@ -36,22 +35,35 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
         return if (stopped) "" else wrong ?: if (bad.isEmpty()) "" else many(bad.size, "1 canción no se pudo bajar.", "{0} canciones no se pudieron bajar.")
     }
 
-    private fun refresh() {
-        val heard = crate.heard()
-        if (heard.isNotEmpty()) {
-            pc.played(heard)
-            crate.sent(heard.size)
-        }
-        for (was in crate.packs) {
+    /** Pone al día estas listas y discos, y baja las portadas que falten. */
+    private fun refresh(packs: List<Pack>) {
+        for (was in packs) {
             if (stopped) return
-            // si allá la borraron, el reloj se la queda; y vacía puede ser que su carpeta de música esté desconectada
-            val now = pc.open(was.id, was.disc)?.takeIf { it.songs.isNotEmpty() } ?: continue
-            if (crate.packs.any { it.key == was.key }) crate.put(now)
+            asked += was.key
+            val now = pc.open(was.id, was.disc)
+            // si allá la borraron, el reloj se la queda, a menos que no haya llegado; y vacía puede ser que su carpeta de música esté desconectada
+            if (now == null && was.songs.isEmpty()) crate.drop(was.key)
+            else if (now != null && now.songs.isNotEmpty() && crate.packs.any { it.key == was.key }) crate.put(now)
         }
+        for (d in crate.bare()) if (!stopped) patiently {
+            try {
+                pc.cover(d, crate.cover(d)) { !stopped }
+            } catch (_: Gone) {
+            }
+        }
+        tell()
     }
+
+    /** Lo que agregaron mientras tanto: el reloj solo apunta cómo se llama. */
+    @Synchronized private fun newcomers() = crate.packs.filter { it.songs.isEmpty() && it.key !in asked }.let { if (it.isNotEmpty()) refresh(it) }
 
     private fun work() {
         while (true) {
+            try {
+                newcomers()
+            } catch (e: Exception) {
+                synchronized(this) { wrong = wrong ?: said(e) }
+            }
             val t = next() ?: return
             try {
                 patiently {

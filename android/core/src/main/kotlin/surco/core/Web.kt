@@ -19,6 +19,9 @@ open class Trouble(message: String) : Exception(message)
 /** No contestó: puede que después sí. */
 class Away(message: String) : Trouble(message)
 
+/** Contestó que la contraseña no es esa. */
+class Barred(message: String) : Trouble(message)
+
 /** Contestó que eso ya no lo tiene. */
 class Gone(message: String) : Trouble(message)
 

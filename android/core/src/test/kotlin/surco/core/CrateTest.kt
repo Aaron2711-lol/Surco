@@ -27,7 +27,8 @@ class CrateTest {
             put(pack("7", "a", "b"))
             put(Pack("9", true, "Marea «alta»", "Björk", listOf(Tune("c", "Ñandú", "Björk", "d9", 61, true))))
             bring("a")
-            paint("d9", 0xFF336699.toInt())
+            cover("d9").writeText("portada")
+            paint(mapOf("d9" to 0xFF336699.toInt()))
             heard("a")
             heard("a")
         }
@@ -103,6 +104,29 @@ class CrateTest {
             Crate(dir).run { put(pack("1", "a")); assertEquals(1, packs.size, text) }
             dir.listFiles()!!.forEach { it.deleteRecursively() }
         }
+    }
+
+    /** Escribir gasta la batería y la memoria: si no cambió nada, no escribe. */
+    @Test fun theSameThingIsNotWrittenAgain() {
+        val c = Crate(dir)
+        c.put(pack("1", "a"))
+        val file = File(dir, "caja.json")
+        file.setLastModified(1_000_000)
+        c.put(pack("1", "a"))
+        c.drop("lista:99")
+        assertEquals(1_000_000, file.lastModified())
+    }
+
+    @Test fun whichCoversStillNeedTheirColor() {
+        val c = Crate(dir)
+        c.put(Pack("1", false, "Lista", "", listOf(tune("a", "d1"), tune("b", "d2"), tune("c", ""))))
+        assertEquals(listOf("d1", "d2"), c.bare())
+        c.cover("d1").writeText("portada")
+        c.cover("d2").writeText("portada")
+        assertEquals(emptyList(), c.bare())
+        assertEquals(listOf("d1", "d2"), c.plain())
+        c.paint(mapOf("d1" to 5))
+        assertEquals(listOf("d2"), c.plain())
     }
 
     @Test fun whatWasSentIsForgotten() {
