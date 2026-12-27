@@ -112,6 +112,8 @@ Ninguna regla mira el modelo: solo el tamaño de la página, por dónde se dobla
 
 El tamaño lo sabe la página. El doblez y las cámaras no: la app los pregunta (`androidx.window` y `DisplayCutout`) y se los dice en `pantalla`. Al doblarlo la ventana no se rehace, y la música ni se entera.
 
+Las dos pantallas no siempre tienen la misma densidad, y en Android 11 y 12 el WebView a veces se queda con el ancho de la anterior. Por eso, cuando la densidad cambia, la app comprueba que la página llene la ventana.
+
 Android no abre cualquier app en la pantalla de afuera. En un Samsung hay que agregarla con Good Lock (MultiStar); en un Motorola, permitirla en los ajustes de esa pantalla.
 
 `tests/test_fold_page.py` prueba la página con medidas de varias marcas. En un celular virtual se simula así, con `flat` o `half-opened` al final:

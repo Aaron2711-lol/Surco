@@ -381,8 +381,28 @@ class MainActivity : Activity() {
         super.onConfigurationChanged(new)
         if (old) return recreate() // el aviso de abajo no sabe cambiar de tema
         web?.settings?.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
+        if (new.densityDpi != dpi) stretch(5)
+        dpi = new.densityDpi
         frame.requestApplyInsets()
         paint()
+    }
+
+    private var dpi = 0
+
+    /**
+     * Las dos pantallas de un plegable no siempre tienen la misma densidad, y en Android 11 y 12 el WebView a veces se queda con el ancho
+     * de antes: ocupa un pedazo de la ventana, o se sale. Al cambiar de tamaño vuelve a medir, aunque sea un pixel.
+     */
+    private fun stretch(tries: Int) {
+        val w = web ?: return
+        w.postDelayed({
+            w.evaluateJavascript("innerWidth*devicePixelRatio") { wide ->
+                if (w !== web || tries == 0 || abs((wide.toDoubleOrNull() ?: 0.0) - w.width) < 2 * resources.displayMetrics.density) return@evaluateJavascript
+                frame.setPadding(frame.paddingLeft, frame.paddingTop, frame.paddingRight + 1, frame.paddingBottom)
+                w.postDelayed({ frame.requestApplyInsets() }, 100)
+                stretch(tries - 1)
+            }
+        }, 400)
     }
 
     private fun paint() {

@@ -676,6 +676,15 @@ class Phone(Base):
         self.assertEqual(self.page.js("window.same"), 1)
         self.now("Norte")
 
+    def test_48_the_page_fills_the_window(self):
+        """Las dos pantallas de un plegable no siempre tienen la misma densidad. En Android 11 y 12 la página a veces se quedaba con el ancho de antes."""
+        self.addCleanup(lambda: (sh("wm size reset; wm density reset"), self.settle()))
+        wide = lambda: int(re.search(r"cur=(\d+)x", sh("dumpsys window displays | grep -m1 'init='"))[1])
+        for how in ("wm density 320", "wm size 1600x2560", "wm density reset", "wm size reset") * 5:
+            sh(how)
+            time.sleep(.5)
+            until(f"que llene la ventana tras «{how}»", lambda: abs(self.page.js("innerWidth*devicePixelRatio") - wide()) < 5)
+
     @staticmethod
     def live():
         """La notificación en vivo, como la tiene Android: título, artista, lo que va junto a la hora, y si la subió ahí. None si no está."""
