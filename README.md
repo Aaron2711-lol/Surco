@@ -466,4 +466,4 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 
 Surco se distribuye bajo la [licencia MIT](LICENSE): puedes usarlo, copiarlo, modificarlo y compartirlo, también con fines comerciales, siempre que conserves el aviso de copyright. Se ofrece tal cual, sin garantía.
 
-Las tipografías incluidas en `web/fonts/` (Archivo y Courier Prime) tienen su propia licencia, la SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`).
+Las tipografías incluidas en `web/fonts/` (Archivo y Courier Prime) tienen su propia licencia, la SIL Open Font License (`OFL-Archivo.txt`, `OFL-CourierPrime.txt`). La app de Android, en `android/`, incluye además código con licencia Apache 2.0: sus avisos están en `web/licencias.txt`.

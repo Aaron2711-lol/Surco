@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -26,7 +27,7 @@ class PlayerService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         val music = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val player = ExoPlayer.Builder(this, renderers(app))
+        val player = ExoPlayer.Builder(this, renderers(app), DefaultMediaSourceFactory(this, Extractors()))
             .setAudioAttributes(music, true) // se calla si entra una llamada
             .setHandleAudioBecomingNoisy(true) // y si desconectan los audífonos
             .setWakeMode(C.WAKE_MODE_LOCAL)

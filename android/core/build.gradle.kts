@@ -29,7 +29,7 @@ dependencies {
 val contract = tasks.register<Exec>("contrato") {
     val repo = rootDir.parentFile
     val out = layout.buildDirectory.dir("contrato")
-    inputs.files(repo.resolve("surco.py"), repo.resolve("tests/base.py"), repo.resolve("tests/contrato.py"))
+    inputs.files(repo.resolve("surco.py"), repo.resolve("tests/base.py"), repo.resolve("tests/contrato.py"), repo.resolve("tests/alac.py"), fileTree(repo.resolve("tests/alac")))
     outputs.dir(out)
     workingDir = repo
     commandLine("python3", "-m", "tests.contrato", out.get().asFile.path)

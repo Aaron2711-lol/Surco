@@ -45,10 +45,13 @@ const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  /* cómo van los complementos; las pruebas lo cambian y mandan «complementos» */
  addons:{'/api/sync':{enabled:false,url:'',last:0,busy:false,error:''},'/api/listenbrainz':{enabled:false,user:'',waiting:0,busy:false,error:''}},
  /* lo que el usuario eligió en el selector de archivos de Android, por ruta de la API */
- answer:{}};
+ answer:{},
+ /* textos que trae la app: lo que dicen, y cuáles leyó la página */
+ texts:{},read:[]};
 const real=window.fetch;
 window.fetch=(p,o)=>{
  if(p==='/api/playlists'&&!(o&&o.body))return real(p,o).then(r=>r.json()).then(own=>new Response(JSON.stringify([...own,...app.files.filter(f=>!own.some(x=>x.name===f.name))])));
+ if(p.endsWith('.txt')){app.read.push(p);return Promise.resolve(new Response(app.texts[p]))}
  if(p.startsWith('/api/folders')){const all=app.folders(decodeURIComponent(p.slice(12))||ROOT);return new Promise(r=>setTimeout(()=>r(new Response(JSON.stringify(all))),LAT))}
  const x=app.addons[p]||app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
 }

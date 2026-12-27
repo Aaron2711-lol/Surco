@@ -5,6 +5,7 @@
 Deja en CARPETA los archivos de muestra y «esperado.json». Las pruebas de android/core leen los mismos archivos y deben
 llegar a lo mismo, para que las listas y los conteos sirvan en los dos lados. Lo corre Gradle antes de las pruebas."""
 import base64, json, os, random, shutil, struct, sys, unicodedata
+from tests import alac
 from tests.base import surco, sample, KINDS, UNI
 
 
@@ -272,6 +273,7 @@ def main(out):
     os.makedirs(out)
     tag_files(os.path.join(out, "etiquetas"))
     loud_files(os.path.join(out, "volumen"))
+    alac.make(os.path.join(out, "alac"))
     music(os.path.join(out, "musica"))
     files = {n: os.path.join(out, "etiquetas", n) for n in sorted(os.listdir(os.path.join(out, "etiquetas"))) if os.path.splitext(n)[1] in surco.AUDIO_EXT}
     want = {"tags": {n: tags_of(p) for n, p in files.items()}, "pictures": {n: picture_of(p) for n, p in files.items()},

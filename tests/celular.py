@@ -578,6 +578,21 @@ class Phone(Base):
             self.scan_media()
             self.page.wait("!" + self.has("Disco roto"), 20)
 
+    def test_39_a_format_the_phone_does_not_know(self):
+        """Media3 no avisa: toca la pista en silencio, como si nada."""
+        d = os.path.join(self.d, "Ajeno")
+        os.makedirs(d)
+        for i, (title, codec) in enumerate((("Muda", "ac3"), ("Muda también", "ac3"), ("Con sonido", "aac")), 1):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000:duration=20", "-ac", "2", "-c:a", codec, "-metadata", f"title={title}",
+                            "-metadata", "artist=Nadie", "-metadata", "album=Ajeno", "-metadata", f"track={i}", f"{d}/{i}.m4a"], check=True)
+        adb("push", d, MUSIC, check=True)
+        self.addCleanup(lambda: (sh(f"rm -rf '{MUSIC}/Ajeno'"), self.scan_media(), self.page.wait("!" + self.has("Ajeno"), 20)))
+        self.scan_media()
+        self.page.wait(self.has("Ajeno"), 20)
+        self.play("Ajeno")
+        self.page.wait("document.querySelector('#toast').textContent.includes('No pude reproducir «Muda')")
+        self.now("Con sonido")
+
     def test_16_headphones_wake_the_closed_app(self):
         self.play()
         self.now("Norte")
@@ -876,6 +891,42 @@ class Phone(Base):
         self.play("Con imagen")
         self.now("Azul 1")
         self.page.tap("#rClose")
+
+    def test_38_apple_lossless(self):
+        """ALAC: Android no trae con qué leerlo, y Surco sí. Que cada muestra salga igual lo comprueban AlacTest.kt y la salida exacta (Usb)."""
+        d = os.path.join(self.d, "De Apple")
+        os.makedirs(d)
+        titles = ("Larga", "Rota", "Cuatro canales", "Ocho canales", "Final")
+        for i, (title, layout) in enumerate(zip(titles, ("stereo", "stereo", "4.0", "7.1(wide)", "mono")), 1):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=300:sample_rate=96000:duration={60 if i == 1 else 3}", "-af", f"aformat=channel_layouts={layout}",
+                            "-c:a", "alac", "-sample_fmt", "s32p", "-movflags", "+faststart", "-metadata", f"title={title}", "-metadata", "artist=Nadie", "-metadata", "album=De Apple",
+                            "-metadata", f"track={i}", f"{d}/{i}.m4a"], check=True)
+        with open(f"{d}/2.m4a", "r+b") as f:
+            b = f.read()
+            at = b.index(b"mdat") + 4
+            f.seek(at)
+            f.write(random.Random(1).randbytes(len(b) - at))
+        adb("push", d, MUSIC, check=True)
+        self.addCleanup(lambda: (sh(f"rm -rf '{MUSIC}/De Apple'"), self.scan_media(), self.page.wait("!" + self.has("De Apple"), 20)))
+        self.scan_media()
+        self.page.wait(self.has("De Apple"), 20)
+        self.play("De Apple")
+        self.now("Larga")
+        self.assertIn("ALAC · 24 bit · 96 kHz", self.page.text("#rChips"))
+        self.seek(500)
+        until("la mitad", lambda: 30 <= self.clock() <= 34)
+        self.seek(100)
+        until("el principio", lambda: 6 <= self.clock() <= 10)
+        self.seek(970)
+        self.page.wait("document.querySelector('#toast').textContent.includes('No pude reproducir «Rota»')")
+        for title in titles[2:]:
+            self.now(title)
+        self.sounds("Final", playing=False)
+
+    def test_40_licenses(self):
+        self.page.tap("#setBtn")
+        self.page.js("document.querySelector('#appLic summary').click()")
+        self.page.wait("['Apple Inc.','Media3','TERMS AND CONDITIONS','The Archivo Project','The Courier Prime Project'].every(x=>document.querySelector('#appLic pre').textContent.includes(x))")
 
     def test_29_speaks_the_language_of_the_phone(self):
         """Si no está en español, todo sale en inglés, también los nombres que Surco inventa. Cambiarlo no toca la música."""
@@ -1462,7 +1513,8 @@ class Usb(Listening):
     """La salida USB exacta. La música es ruido al azar: cada bit importa, y cualquier mezcla, volumen o conversión lo cambia.
     Los primeros 20 ms después de cada play no cuentan: Media3 los sube de a poco para que no truene."""
     FADE = 50  # partes de segundo
-    RATES = {"16-44": (16, 44100, 2), "24-44": (24, 44100, 2), "24-96": (24, 96000, 2), "24-48 wav": (24, 48000, 2), "16-48 mono": (16, 48000, 1), "24-192": (24, 192000, 2)}
+    RATES = {"16-44": (16, 44100, 2), "24-44": (24, 44100, 2), "24-96": (24, 96000, 2), "24-48 wav": (24, 48000, 2), "16-48 mono": (16, 48000, 1),
+             "16-44 alac": (16, 44100, 2), "24-96 alac": (24, 96000, 2), "24-192": (24, 192000, 2)}
 
     @classmethod
     def make_music(cls):
@@ -1471,9 +1523,9 @@ class Usb(Listening):
         os.makedirs(folder)
         for i, (name, (bits, rate, channels)) in enumerate(cls.RATES.items(), 1):
             pcm = cls.pcm[name] = random.Random(i).randbytes(rate * 3 * channels * bits // 8)
-            out = ["-c:a", "pcm_s24le", f"{folder}/{i}.wav"] if "wav" in name else ["-c:a", "flac", f"{folder}/{i}.flac"]
+            codec, ext = ("pcm_s24le", "wav") if "wav" in name else ("alac", "m4a") if "alac" in name else ("flac", "flac")
             subprocess.run(["ffmpeg", "-v", "error", "-f", f"s{bits}le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0", "-metadata", f"title={name}", "-metadata",
-                            "artist=Prueba", "-metadata", "album=Ruido", "-metadata", f"track={i}", *out], input=pcm, check=True)
+                            "artist=Prueba", "-metadata", "album=Ruido", "-metadata", f"track={i}", "-c:a", codec, f"{folder}/{i}.{ext}"], input=pcm, check=True)
 
     def setUp(self):
         super().setUp()

@@ -97,6 +97,16 @@ adb shell "settings put global display_features 'fold-[0,1260,1080,1260]-half-op
 
 Lo usan `test_34` y `test_35` de `tests/celular.py`; se omiten si ese Android no tiene la tabla de posturas (`config_device_state_postures`; a redroid hay que ponérsela con un paquete de recursos, `0:3`). La clase `Outside` pide un celular con la pantalla chica y las cámaras en una esquina.
 
+## ALAC
+
+Android no trae con qué leer el formato sin pérdida de Apple, así que la app lleva su propio decodificador: `Alac.kt`, en el núcleo, adaptado del que publicó Apple. Entiende 16, 20, 24 y 32 bits, y hasta ocho canales.
+
+- Entra en cuanto el paquete sale del archivo (`Alacs.kt`): lo cambia por lo que dice, sin comprimir, y de ahí en adelante la pista es igual que un WAV. La salida exacta, el volumen parejo y la mezcla no se enteran.
+- Un paquete dañado suena como silencio y la canción sigue. Si van más de diez seguidos, el archivo no sirve y la app se lo salta.
+- Las muestras de prueba las hace `tests/alac.py`: casi todas con ffmpeg, al momento. Las de `tests/alac/` las hizo el codificador de Apple, porque ffmpeg no escribe ni 20 ni 32 bits. `AlacTest.kt` comprueba que salga cada muestra que entró.
+
+Cuando el teléfono no entiende otro formato (AC-3, por ejemplo), Media3 no avisa: «toca» la pista en silencio. `PhoneEngine.onTracksChanged` se da cuenta, y la app avisa y se la salta.
+
 ## Portadas
 
 La de un disco es la primera que traiga adentro una de sus pistas, reducida a 800 píxeles. Si ninguna la trae, la imagen de su carpeta. Con el permiso de música una app no puede abrir imágenes, pero Android sí, y la presta como miniatura de la pista (`loadThumbnail`); así no hace falta pedir otro permiso. Sus límites, comprobados:
@@ -186,3 +196,7 @@ Apunta lo que se oye en la cuenta del usuario (`Listens.kt`), con las reglas de 
 Las pruebas usan un servicio de mentiras que contesta lo que dice la documentación.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.
+
+## Licencias
+
+Surco es MIT, pero la app incluye trabajo de otros: el decodificador ALAC de Apple y las bibliotecas de Android y de Kotlin, todos con la licencia Apache 2.0, que pide conservar sus avisos y entregar una copia. Están en `../web/licencias.txt`, y en la app se leen en Configuración → Acerca de Surco → Licencias. **Si agregas una biblioteca, agrégala ahí.** `Alac.kt` conserva la licencia Apache 2.0.

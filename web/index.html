@@ -314,6 +314,8 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .relart .none{padding:12px;color:var(--mute)}
 .addon .btns{margin-top:12px}.addon .field{margin-top:14px}
 #appAdd form{margin-top:14px}#appAdd form p{margin:0;font-size:14px}#appAdd a{color:inherit}#appAdd .stats{margin:14px 0 0;font-size:14px}#appAdd .btns[hidden],#appAdd .stats:empty{display:none}
+#appLic summary{list-style:none}#appLic summary::-webkit-details-marker{display:none}
+#appLic pre{margin:14px 0 0;max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12.5px;color:var(--mute)}
 .rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .rels li{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
 .rels li.new{border-color:var(--ink)}
@@ -594,6 +596,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
       <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: los modifica únicamente si apruebas un cambio en un complemento.</p>
       <p class="stats" id="ffNote" hidden>Instala ffmpeg para escuchar tus discos ALAC: Surco los convierte a FLAC, sin pérdida.</p>
       <p id="ver"></p>
+      <details id="appLic" hidden><summary class="btn ghost">Licencias</summary><pre tabindex="0"></pre></details>
      </section>
     </div>
     <section class="desk"><h3>Complementos</h3>
@@ -1021,7 +1024,9 @@ $('#lbOn').addEventListener('change',e=>{lb.edit=false;lb.set('config',{enabled:
 $('#lbForm').addEventListener('submit',e=>{e.preventDefault();lb.set('config',{token:e.target.token.value.trim()})});
 $('#lbEdit').addEventListener('click',()=>{lb.edit=true;lb.now(lb.st);$('#lbForm').token.focus()});
 const addons=()=>{pc.load();lb.load()};
-if(APP)$('#appAdd').hidden=false;
+if(APP){$('#appAdd').hidden=$('#appLic').hidden=false;
+ $('#appLic').addEventListener('toggle',async()=>{const p=$('#appLic pre');if(p.textContent)return; /* los avisos del código y las letras de otros */
+  p.textContent=(await Promise.all(['/licencias.txt','/fonts/OFL-Archivo.txt','/fonts/OFL-CourierPrime.txt'].map(u=>fetch(u).then(r=>r.text())))).join('\n\n\n')})}
 /* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
 function usb(m){const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
  $('#usb').hidden=false;$('#usbOn').checked=!!m.on;

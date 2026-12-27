@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import surco.core.Engine
@@ -165,7 +166,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     override fun onIsPlayingChanged(playing: Boolean) {
         clock.removeCallbacks(tick)
         if (playing) {
-            failures = 0
+            if (player?.currentTracks?.let(::mute) != true) failures = 0
             clock.postDelayed(tick, 1000)
         } else {
             app.remote.mark()
@@ -183,6 +184,18 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
             p.pause()
             return app.remote.say("muda")
         }
+        skip(p)
+    }
+
+    /** Media3 no avisa cuando el teléfono no sabe leer una pista: la «toca» en silencio, como si nada. */
+    override fun onTracksChanged(tracks: Tracks) {
+        if (mute(tracks)) player?.let(::skip)
+    }
+
+    private fun mute(tracks: Tracks) = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+
+    /** La que toca no se puede oír: se avisa y sigue la que viene. */
+    private fun skip(p: Player) {
         app.remote.failed(p.currentMediaItemIndex)
         if (++failures < 5 && p.hasNextMediaItem()) {
             p.seekToNextMediaItem()

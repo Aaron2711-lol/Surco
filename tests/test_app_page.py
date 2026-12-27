@@ -61,6 +61,24 @@ class App(PageBase):
         check("#theme", "#dirs", "#m3u", "#updOn", "#relOn", "#lnOn", "#mtOn", "#sbOn", "#settings [data-pickdir]")
         self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Complementos", "Acerca de Surco"])  # sin música en el teléfono no hay carpetas que escoger
 
+    def test_licenses(self):
+        """La app lleva adentro código de otros, y sus licencias piden que quien la recibe las pueda leer."""
+        texts = {}
+        for p in ("/licencias.txt", "/fonts/OFL-Archivo.txt", "/fonts/OFL-CourierPrime.txt"):
+            with open(str(surco.WEB) + p, encoding="utf-8") as f:
+                texts[p] = f.read()
+        self.b.js(f"app.texts={json.dumps(texts)}")
+        self.tuned()
+        self.assertFalse(self.b.js("document.querySelector('#appLic pre').checkVisibility()"))
+        self.assertNotIn("/licencias.txt", self.b.js("app.read"))  # no se carga hasta que se pide
+        self.b.tap("#appLic summary")
+        self.b.wait("document.querySelector('#appLic pre').textContent.includes('Apache License')")
+        text = self.b.text("#appLic pre")
+        self.assertEqual([x in text for x in ("Apple Inc.", "Media3", "TERMS AND CONDITIONS", "The Archivo Project", "The Courier Prime Project", "SIL OPEN FONT LICENSE")], [True] * 6)
+        self.b.tap("#appLic summary")
+        self.b.tap("#appLic summary")
+        self.assertEqual(self.b.js("app.read.filter(p=>p==='/licencias.txt').length"), 1)
+
     def test_the_app_chooses_the_files(self):
         """En el celular no se escriben rutas: importar y exportar abren el selector de Android."""
         path = os.path.join(self.d, "del dap.m3u8")
