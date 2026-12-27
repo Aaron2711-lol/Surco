@@ -48,6 +48,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        app.trouble()?.let {
+            Toast.makeText(this, it, Toast.LENGTH_LONG).show()
+            return finish()
+        }
         frame = FrameLayout(this)
         setContentView(frame)
         @Suppress("DEPRECATION") // desde Android 15 siempre es así; antes hay que pedirlo

@@ -163,6 +163,7 @@
 "El Ogg no tiene cabeceras completas.": "The Ogg doesn’t have complete headers.",
 "El puerto debe ser un número entre 1024 y 65535.": "The port must be a number between 1024 and 65535.",
 "El puerto {0} está ocupado por otro programa (¿Navidrome?).": "Port {0} is taken by another program (Navidrome?).",
+"El teléfono está lleno. Libera espacio y vuelve a intentarlo.": "Your phone is full. Free up some space and try again.",
 "El WAV está incompleto.": "The WAV is incomplete.",
 "El WAV quedaría de más de 4 GB.": "The WAV would end up over 4 GB.",
 "Elegir artistas": "Choose artists",

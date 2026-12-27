@@ -1,11 +1,14 @@
 package surco.app
 
 import android.app.Application
+import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.LocaleList
 import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
@@ -34,6 +37,15 @@ class App : Application() {
     val files by lazy { PhoneFiles(this) }
     val store by lazy { Store(PhoneSql(this)) }
     val library: Library by lazy { Library(store, files) { main(::changed) } }
+
+    /** Por qué no se puede trabajar, si no se puede: con el teléfono lleno, la base ni siquiera abre. */
+    fun trouble(): String? = try {
+        store
+        null
+    } catch (e: SQLiteException) {
+        e.message
+    }
+
     private val version by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }
     val api by lazy { Api(library, store, version, partner, listens) }
     val covers by lazy { Covers(this) }
@@ -140,8 +152,11 @@ class App : Application() {
 
     /** ¿Cambió el idioma? */
     private fun speak(): Boolean {
+        // El que el usuario le puso solo a Surco se pregunta aparte: Android lo olvida cuando no queda una ventana, y la música sigue
+        val own = if (Build.VERSION.SDK_INT >= 33) getSystemService(LocaleManager::class.java).applicationLocales else LocaleList.getEmptyLocaleList()
+        val here = if (own.isEmpty) this else createConfigurationContext(Configuration().apply { setLocales(own) })
         val was = english
-        english = if (getString(R.string.idioma) == "es") null else was ?: assets.open("en.json").use { it.readBytes().decodeToString() }
+        english = if (here.getString(R.string.idioma) == "es") null else was ?: assets.open("en.json").use { it.readBytes().decodeToString() }
         if (was == english) return false
         English.use(english)
         return true
@@ -149,14 +164,14 @@ class App : Application() {
 
     override fun onConfigurationChanged(now: Configuration) {
         super.onConfigurationChanged(now)
-        if (speak()) library.relabel()
+        if (speak() && trouble() == null) library.relabel()
     }
 
     override fun onCreate() {
         super.onCreate()
         speak()
-        work { library.shelf() } // que ya esté armada cuando la pidan
-        files.watch(handler) { library.rescan() }
+        work { if (trouble() == null) library.shelf() } // que ya esté armada cuando la pidan
+        files.watch(handler) { if (trouble() == null) library.rescan() }
     }
 }
 

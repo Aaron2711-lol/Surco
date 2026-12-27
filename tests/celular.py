@@ -900,6 +900,33 @@ class Phone(Base):
         self.assertFalse(got["enabled"])
         self.assertNotIn("192.168.1.", got["url"])
 
+    def test_33_a_full_phone(self):
+        """Sin nada de espacio, SQLite no guarda y ni siquiera abre: hay que decirlo, no cerrarse. Lo que suena sigue."""
+        if "redroid" not in sh("getprop ro.product.model"):
+            self.skipTest("llena la memoria: solo en el celular virtual")
+
+        def fill():
+            for i in range(4):  # al verse sin espacio, Android tira lo que no necesita: hay que insistir
+                sh(f"fallocate -l {int(sh('df -k /data/local/tmp | tail -1').split()[3]) * 1024} /data/local/tmp/lleno{i}")
+        said = "El teléfono está lleno"
+        self.play("Faro largo")
+        try:
+            fill()
+            got = self.page.js("""new Promise(r=>{SurcoNative.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.n===9001)r(m.data)});
+              SurcoNative.postMessage(JSON.stringify({op:'post',n:9001,path:'/api/playlists',body:{name:'No cabe',keys:[]}}))})""")
+            self.assertIn(said, got.get("error", ""))
+            self.sounds("Norte")
+            sh(f"am force-stop {APP}")
+            fill()
+            sh(f"am start -n {APP}/surco.app.MainActivity")
+            until("que lo diga", lambda: said in sh("dumpsys notification | grep -A3 'Toast Queue'"))
+        finally:
+            sh("rm -f /data/local/tmp/lleno*")
+        time.sleep(1)
+        self.launch()
+        self.page.wait(self.has("Faro largo"), 20)
+        self.assertNotIn("No cabe", self.page.js("fetch('/api/playlists').then(r=>r.text())"))
+
     def test_28_sleeping_when_the_song_ends(self):
         self.disc("Faro largo")
         for blend in (False, True):
@@ -1111,6 +1138,16 @@ class Car(Base):
         finally:
             self.speak("es-MX")
         until("las pestañas en español", lambda: self.car(["abre", "surco"])[0][0]["title"] == "Listas")
+
+    def test_12_the_language_does_not_leave_with_the_window(self):
+        """Android olvida el idioma que la app tiene para ella sola en cuanto no le queda una ventana, y le avisa que cambió al del teléfono."""
+        self.assertNotIn("es", sh("settings get system system_locales; getprop persist.sys.locale; getprop ro.product.locale"))
+        self.play("Faro largo")
+        self.now("Norte")
+        self.remove()
+        time.sleep(2)
+        self.sounds("Norte")
+        self.assertEqual([t["title"] for t in self.car(["abre", "surco"])[0]], ["Listas", "Discos", "Artistas", "Géneros"])
 
     def test_10_new_music_while_in_the_car(self):
         got = []
