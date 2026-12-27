@@ -11,6 +11,10 @@ if not exist "surco.py" (
   echo  Si lo abriste desde dentro del ZIP, primero haz clic derecho en el ZIP,
   echo  "Extraer todo...", y abre Surco.bat desde la carpeta extraída.
   echo.
+  echo  I can't find surco.py next to this file.
+  echo  If you opened it from inside the ZIP, first right-click the ZIP,
+  echo  "Extract All...", and open Surco.bat from the extracted folder.
+  echo.
   pause
   exit /b 1
 )
@@ -41,6 +45,14 @@ echo.
 echo  Si prefieres usar el código, instala Python desde https://www.python.org/downloads/
 echo  y vuelve a abrir Surco.bat.
 echo.
+echo  I couldn't find Python 3.9 or newer on this computer.
+echo.
+echo  The easiest way is without Python: download Surco-windows-x64.exe and open it.
+echo  I'll open the download page.
+echo.
+echo  If you'd rather use the code, install Python from https://www.python.org/downloads/
+echo  and open Surco.bat again.
+echo.
 pause
 start "" "https://github.com/Aaron2711-lol/Surco/releases/latest"
 exit /b 1
@@ -50,5 +62,8 @@ echo.
 echo  Abriendo Surco... la primera vez te pregunta dónde está tu música.
 echo  Si en unos segundos no aparece ninguna ventana, el error queda en:
 echo  %APPDATA%\Surco\surco.log
+echo.
+echo  Opening Surco... the first time, it asks where your music is.
+echo  If no window shows up in a few seconds, the error is in that file.
 timeout /t 5 >nul
 exit /b 0

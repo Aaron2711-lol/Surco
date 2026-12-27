@@ -3,6 +3,8 @@ import hashlib, json, os, struct, subprocess, sys, tempfile
 
 TMP = tempfile.mkdtemp(prefix="surco-test-")
 os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = TMP
+os.environ["LC_ALL"] = "es_MX.UTF-8"  # los textos que comprueban las pruebas están en español; el inglés, en test_english.py
+os.environ.pop("LANGUAGE", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import surco  # noqa: E402
 

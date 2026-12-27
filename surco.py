@@ -24,6 +24,44 @@ VERSION = "1.2.0"
 FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
+
+
+# ---------------------------------------------------------------- idioma
+# El código y la página están en español. Si el sistema está en otro idioma, todo sale en inglés: web/en.json trae cada texto, con
+# el español como clave y {0}, {1}… donde va un dato. La app de Android usa el mismo archivo.
+def in_spanish():
+    lang = next(filter(None, map(os.environ.get, ("LANGUAGE", "LC_ALL", "LC_MESSAGES"))), "")
+    if not lang:
+        lang = os.environ.get("LANG", "")
+        if platform.system() == "Windows":
+            import ctypes
+            lang = "es" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x0A else ""  # los 10 bits bajos: el idioma sin el país
+        elif platform.system() == "Darwin":  # abierta desde Finder, una app no recibe LANG
+            said = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True).stdout
+            lang = (re.findall(r"[A-Za-z][\w-]*", said) or [lang])[0]
+    return bool(re.match(r"es(?![a-z])", lang, re.I))
+
+
+EN = {} if in_spanish() else json.loads((WEB / "en.json").read_text(encoding="utf-8"))
+
+
+def tr(es, *data):
+    s = EN.get(es, es)
+    return s.format(*data) if data else s
+
+
+# Los nombres que Surco inventa cuando faltan etiquetas. Son parte de los identificadores, así que se traducen solo al mostrarlos.
+UNNAMED = ("Sin título", "Varios artistas", "Artista desconocido", "Sin clasificar")
+
+
+def shown(name):
+    return tr(name) if name in UNNAMED else name
+
+
+def in_lang(html):
+    return html.replace('<html lang="es">', '<html lang="en">', 1) if EN else html
+
+
 AUDIO_EXT = {".flac", ".mp3", ".m4a", ".mp4", ".aac", ".wav", ".wave", ".ogg", ".oga", ".opus"}
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 LOSSLESS = {"FLAC", "ALAC", "WAV"}
@@ -605,7 +643,7 @@ def scan():
     if not SCAN_LOCK.acquire(blocking=False):
         return
     try:
-        STATE.update(scanning=True, phase="Buscando archivos", done=0, total=0, found=0, error="")
+        STATE.update(scanning=True, phase=tr("Buscando archivos"), done=0, total=0, found=0, error="")
         changed = False
         for src in sources():
             changed = src.scan() or changed
@@ -801,7 +839,7 @@ class LocalSource(Source):
         todo = [x for x in files if known.get(x[0]) != (x[1], x[2])]
         keep = tuple(d.rstrip("/\\") + os.sep for d in off)
         gone = [p for p in known if p not in present and not p.startswith(keep)]
-        STATE.update(phase="Leyendo etiquetas", total=len(todo), done=0)
+        STATE.update(phase=tr("Leyendo etiquetas"), total=len(todo), done=0)
 
         def work(x):
             return track_row(*x)
@@ -827,7 +865,7 @@ class LocalSource(Source):
             con.commit()
         lost = [d for d in lost if any(p.startswith(d.rstrip("/\\") + os.sep) for p in known)]
         if lost:
-            STATE["error"] = "no pude leer " + ", ".join(lost) + ". Conservé sus discos; revisa que esté conectada."
+            STATE["error"] = tr("no pude leer {0}. Conservé sus discos; revisa que esté conectada.", ", ".join(lost))
         return bool(todo or gone)
 
     def tracks(self):
@@ -940,7 +978,7 @@ def assemble(con=None, srcs=None):
         out = []
         for t in T:
             pk = (artist + "|" + title + "|" + t["title"]).lower()
-            t.update(pk=pk, altitle=title, alartist=artist, aid=aid)
+            t.update(pk=pk, altitle=shown(title), alartist=shown(artist), aid=aid)
             tracks[t["id"]] = t
             kbps = 0
             if t["duration"] and t["codec"] not in LOSSLESS:
@@ -951,7 +989,7 @@ def assemble(con=None, srcs=None):
             if t["src"] != "local":  # las pistas locales no lo llevan: así el JSON de siempre no cambia
                 o["src"] = t["src"]
             out.append(o)
-        albums.append({"id": aid, "title": title, "artist": artist, "genre": most(t["genre"] for t in T) or "Sin clasificar",
+        albums.append({"id": aid, "title": shown(title), "artist": shown(artist), "genre": most(t["genre"] for t in T) or tr("Sin clasificar"),
                        "year": most(t["year"] for t in T), "cover": aid in covers, "color": colors.get(aid), "tracks": out})
     return albums, covers, tracks, legacy, {src.sid: src for src in srcs}
 
@@ -1029,7 +1067,7 @@ def migrate(con=None, path=None, dirs=None):
         con.commit()
     except Exception as e:
         con.rollback()
-        print(f"Surco: no pude actualizar la base de datos (se reintentará): {e}", file=sys.stderr)
+        print(tr("Surco: no pude actualizar la base de datos (se reintentará): {0}", e), file=sys.stderr)
         return v
     if not fresh and v < 1:  # conversiones de ALAC guardadas con el identificador de antes: ya no se usarán
         for f in CACHE.glob("*.flac"):
@@ -1135,19 +1173,19 @@ class Bad(Exception):
 
 def pl_name(v):
     v = re.sub(r"\s+", " ", str(v or "")).strip()[:120]
-    return v or "Lista sin nombre"
+    return v or tr("Lista sin nombre")
 
 
 def pl_keys(v):
     if not isinstance(v, list):
-        raise Bad("Faltan las pistas.")
+        raise Bad(tr("Faltan las pistas."))
     return [str(k)[:600] for k in v[:5000] if isinstance(k, str) and k.strip()]
 
 
 def pl_get(pid):
     r = CON.execute("SELECT id,name,created FROM playlists WHERE id=?", (pid,)).fetchone()
     if not r:
-        raise Bad("Esa lista ya no existe.")
+        raise Bad(tr("Esa lista ya no existe."))
     items = [x[0] for x in CON.execute("SELECT track_key FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
     return {"id": r["id"], "name": r["name"], "created": r["created"], "items": items}
 
@@ -1180,7 +1218,7 @@ def fav_set(keys, on):
         if pid is None:
             if not on:
                 return None
-            pid = CON.execute("INSERT INTO playlists(name,created) VALUES('Favoritos',?)", (time.time(),)).lastrowid
+            pid = CON.execute("INSERT INTO playlists(name,created) VALUES(?,?)", (tr("Favoritos"), time.time())).lastrowid
             CON.execute("DELETE FROM stars WHERE kind='list'")
             CON.execute("INSERT INTO stars VALUES('list',?,?)", (str(pid), time.time()))
         have = pl_get(pid)["items"]
@@ -1240,17 +1278,17 @@ def pl_action(pid, act, data):
         elif act == "remove":
             pos = data.get("positions")
             if not isinstance(pos, list) or not all(isinstance(i, int) and 0 <= i < len(items) for i in pos):
-                raise Bad("Posiciones no válidas.")
+                raise Bad(tr("Posiciones no válidas."))
             drop = set(pos)
             pl_save(pid, [k for i, k in enumerate(items) if i not in drop])
         elif act == "move":
             a, b = data.get("from"), data.get("to")
             if not all(isinstance(x, int) and 0 <= x < len(items) for x in (a, b)):
-                raise Bad("Posiciones no válidas.")
+                raise Bad(tr("Posiciones no válidas."))
             items.insert(b, items.pop(a))
             pl_save(pid, items)
         else:
-            raise Bad("Acción desconocida.")
+            raise Bad(tr("Acción desconocida."))
         CON.commit()
         return {"playlist": pl_get(pid)}
 
@@ -1352,11 +1390,11 @@ def tail_key(path):
 def import_m3u(path, name=None):
     p = os.path.abspath(os.path.expanduser(str(path or "").strip()))
     if not os.path.isfile(p):
-        raise Bad("No existe el archivo: " + p)
+        raise Bad(tr("No existe el archivo: {0}", p))
     if os.path.splitext(p)[1].lower() not in (".m3u", ".m3u8"):
-        raise Bad("Solo puedo importar archivos .m3u o .m3u8.")
+        raise Bad(tr("Solo puedo importar archivos .m3u o .m3u8."))
     if os.path.getsize(p) > 8 << 20:
-        raise Bad("El archivo es demasiado grande para ser una lista.")
+        raise Bad(tr("El archivo es demasiado grande para ser una lista."))
     text, base, lib = read_text(p, 8 << 20), os.path.dirname(p), build_library()
     bypath, byat, bytail = {}, {}, {}
     for t in lib["tracks"].values():
@@ -1431,7 +1469,7 @@ def norm_changes(changes):
         elif k in TAG_FIELDS:
             v = "" if v is None or v == 0 and k in ("track", "disc") else str(v).strip()
             if k in ("track", "disc") and v and not re.fullmatch(r"\d{1,4}", v):
-                raise Bad(f"«{v}» no es un número de {'pista' if k == 'track' else 'disco'}.")
+                raise Bad(tr("«{0}» no es un número de pista.", v) if k == "track" else tr("«{0}» no es un número de disco.", v))
             out[k] = v
     return out
 
@@ -1458,7 +1496,7 @@ def check_bytes(parse, data, changes):
     o = {}
     parse(io.BytesIO(data), o)
     if not tags_ok(o, changes):
-        raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+        raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
 
 def flac_meta_end(f):
@@ -1466,12 +1504,12 @@ def flac_meta_end(f):
     start = id3(f, {})
     f.seek(start)
     if f.read(4) != b"fLaC":
-        raise Bad("No es un FLAC válido.")
+        raise Bad(tr("No es un FLAC válido."))
     last = False
     while not last:
         h = f.read(4)
         if len(h) < 4:
-            raise Bad("Metadatos de FLAC incompletos.")
+            raise Bad(tr("Metadatos de FLAC incompletos."))
         last = bool(h[0] & 0x80)
         f.seek(int.from_bytes(h[1:4], "big"), 1)
     return f.tell()
@@ -1524,14 +1562,14 @@ def audio_digest(path, ext=None):
                     break
                 hd, lace, data = pg
                 if hd[14:18] != serial:
-                    raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+                    raise Bad(tr("Este Ogg tiene varios flujos; Surco no lo edita."))
                 h.update(hd[5:14] + lace + data)
         elif ext in (".wav", ".wave"):
             for cid, off, sz in riff_chunks(f, size):
                 if cid == b"data":
                     _sha_range(f, off, off + sz, h)
         else:
-            raise Bad("Surco no sabe escribir etiquetas en este formato.")
+            raise Bad(tr("Surco no sabe escribir etiquetas en este formato."))
     return h.hexdigest()
 
 
@@ -1544,7 +1582,7 @@ def safe_rewrite(path, build, check=None):
         before = audio_digest(path)
         build(tmp)
         if audio_digest(tmp, ext) != before:
-            raise Bad("El audio habría cambiado; no toqué el archivo.")
+            raise Bad(tr("El audio habría cambiado; no toqué el archivo."))
         if check:
             check(tmp)
         try:
@@ -1596,15 +1634,15 @@ def flac_set_comments(path, changes):
     no se toca); si no, rehace el archivo en una copia y la cambia al final."""
     with open(path, "rb") as f:
         if id3_end(f):
-            raise Bad("Este FLAC trae una etiqueta ID3 al inicio; Surco no lo edita.")
+            raise Bad(tr("Este FLAC trae una etiqueta ID3 al inicio; Surco no lo edita."))
         f.seek(0)
         if f.read(4) != b"fLaC":
-            raise Bad("No es un FLAC válido.")
+            raise Bad(tr("No es un FLAC válido."))
         blocks, last = [], False
         while not last:
             h = f.read(4)
             if len(h) < 4:
-                raise Bad("Metadatos de FLAC incompletos.")
+                raise Bad(tr("Metadatos de FLAC incompletos."))
             last, typ, ln = bool(h[0] & 0x80), h[0] & 0x7F, int.from_bytes(h[1:4], "big")
             blocks.append([typ, f.read(ln)])
         meta_end = f.tell()
@@ -1621,7 +1659,7 @@ def flac_set_comments(path, changes):
     vc = struct.pack("<I", len(vendor)) + vendor + struct.pack("<I", len(comments)) + b"".join(
         struct.pack("<I", len(c)) + c for c in comments)
     if len(vc) >= 1 << 24:
-        raise Bad("Las etiquetas son demasiado largas.")
+        raise Bad(tr("Las etiquetas son demasiado largas."))
     keep = [b for b in blocks if b[0] not in (1, 4)]  # sin relleno ni comentarios viejos
     keep.insert(1 if keep and keep[0][0] == 0 else 0, [4, vc])
     used = 4 + sum(4 + len(b[1]) for b in keep)
@@ -1639,7 +1677,7 @@ def flac_set_comments(path, changes):
             o = {}
             p_flac(f, o)
         if not tags_ok(o, changes):
-            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+            raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
     if room == 0 or room >= 4:  # cabe: solo se reescriben los metadatos, el audio no se toca
         hdr = header(keep, room - 4 if room >= 4 else None)
@@ -1656,7 +1694,7 @@ def flac_set_comments(path, changes):
 
 ID3W = {"title": ("TIT2",), "artist": ("TPE1",), "album": ("TALB",), "albumartist": ("TPE2",), "track": ("TRCK",),
         "disc": ("TPOS",), "genre": ("TCON",), "year": ("TDRC", "TYER", "TDAT")}
-ID3_BAD = "Esta etiqueta ID3 es de un tipo que Surco no sabe escribir."
+ID3_BAD = tr("Esta etiqueta ID3 es de un tipo que Surco no sabe escribir.")
 
 
 def ss_bytes(n):
@@ -1730,7 +1768,7 @@ def mp3_set_tags(path, changes):
             o = {}
             id3(f, o)
         if not tags_ok(o, changes):
-            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+            raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
     if has and not fl & 0x10 and len(frames) <= size:
         new = tag(size - len(frames))
@@ -1749,9 +1787,9 @@ def riff_chunks(f, size):
     f.seek(0)
     h = f.read(12)
     if h[:4] == b"RF64":
-        raise Bad("Este WAV es RF64 (más de 4 GB); Surco no lo edita.")
+        raise Bad(tr("Este WAV es RF64 (más de 4 GB); Surco no lo edita."))
     if h[:4] != b"RIFF" or h[8:12] != b"WAVE":
-        raise Bad("No es un WAV válido.")
+        raise Bad(tr("No es un WAV válido."))
     out, p = [], 12
     while p + 8 <= size:
         f.seek(p)
@@ -1759,7 +1797,7 @@ def riff_chunks(f, size):
         cid, sz = c[:4], struct.unpack_from("<I", c, 4)[0]
         if p + 8 + sz > size:
             if cid != b"data":
-                raise Bad("El WAV está incompleto.")
+                raise Bad(tr("El WAV está incompleto."))
             sz = size - p - 8
         out.append([cid, p + 8, sz])
         p += 8 + sz + (sz & 1)
@@ -1821,14 +1859,14 @@ def wav_set_tags(path, changes):
                 while left > 0:
                     b = src.read(min(1 << 20, left))
                     if not b:
-                        raise Bad("No pude leer el WAV completo.")
+                        raise Bad(tr("No pude leer el WAV completo."))
                     dst.write(b)
                     left -= len(b)
                 if sz & 1:
                     dst.write(b"\0")
             total = dst.tell()
             if total - 8 >= 1 << 32:
-                raise Bad("El WAV quedaría de más de 4 GB.")
+                raise Bad(tr("El WAV quedaría de más de 4 GB."))
             dst.seek(4)
             dst.write(struct.pack("<I", total - 8))
             dst.flush()
@@ -1836,7 +1874,7 @@ def wav_set_tags(path, changes):
 
     def check(tmp):
         if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=".wav"), changes):
-            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+            raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
     safe_rewrite(path, build, check)
 
@@ -1856,7 +1894,7 @@ def atoms(b, s, e):
         elif sz == 0:
             sz = e - s
         if sz < h or s + sz > e:
-            raise Bad("El M4A tiene una estructura que Surco no entiende.")
+            raise Bad(tr("El M4A tiene una estructura que Surco no entiende."))
         out.append((t, s, s + h, s + sz))
         s += sz
     return out
@@ -1864,7 +1902,7 @@ def atoms(b, s, e):
 
 def atom(t, payload):
     if len(payload) + 8 >= 1 << 32:
-        raise Bad("Átomo demasiado grande.")
+        raise Bad(tr("Átomo demasiado grande."))
     return struct.pack(">I", len(payload) + 8) + t + payload
 
 
@@ -1881,7 +1919,7 @@ def mp4_top(path):
             elif sz == 0:
                 sz = size - pos
             if sz < 8 or pos + sz > size:
-                raise Bad("El M4A está incompleto.")
+                raise Bad(tr("El M4A está incompleto."))
             out.append((t, pos, pos + sz))
             pos += sz
     return out
@@ -1963,10 +2001,10 @@ def mp4_set_tags(path, changes):
     usa un átomo free vecino para compensar o corrige los desplazamientos de stco/co64."""
     top = mp4_top(path)
     if any(t == b"moof" for t, _, _ in top):
-        raise Bad("Este M4A está fragmentado; Surco no lo edita.")
+        raise Bad(tr("Este M4A está fragmentado; Surco no lo edita."))
     mi = [i for i, x in enumerate(top) if x[0] == b"moov"]
     if len(mi) != 1:
-        raise Bad("El M4A no tiene un moov válido.")
+        raise Bad(tr("El M4A no tiene un moov válido."))
     mi = mi[0]
     _, ms, me = top[mi]
     with open(path, "rb") as f:
@@ -1994,7 +2032,7 @@ def mp4_set_tags(path, changes):
             def fix(p, w):
                 v = int.from_bytes(new[p:p + w], "big") + delta
                 if v < 0 or v >= 1 << (8 * w):
-                    raise Bad("No pude ajustar los desplazamientos del M4A.")
+                    raise Bad(tr("No pude ajustar los desplazamientos del M4A."))
                 new[p:p + w] = v.to_bytes(w, "big")
             mp4_offsets(new, 8, len(new), fix)
             repl[mi] = bytes(new)
@@ -2011,7 +2049,7 @@ def mp4_set_tags(path, changes):
                 while left > 0:
                     b = src.read(min(1 << 20, left))
                     if not b:
-                        raise Bad("No pude leer el M4A completo.")
+                        raise Bad(tr("No pude leer el M4A completo."))
                     dst.write(b)
                     left -= len(b)
             dst.flush()
@@ -2019,9 +2057,9 @@ def mp4_set_tags(path, changes):
 
     def check(tmp):
         if mp4_chunk_sig(tmp) != sig:
-            raise Bad("El audio quedaría desalineado; no toqué el archivo.")
+            raise Bad(tr("El audio quedaría desalineado; no toqué el archivo."))
         if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=".m4a"), changes):
-            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+            raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
     safe_rewrite(path, build, check)
 
@@ -2063,11 +2101,11 @@ def ogg_page(f):
     if not h:
         return None
     if len(h) < 27 or h[:4] != b"OggS":
-        raise Bad("El Ogg está dañado o incompleto.")
+        raise Bad(tr("El Ogg está dañado o incompleto."))
     lace = f.read(h[26])
     data = f.read(sum(lace))
     if len(lace) < h[26] or len(data) < sum(lace):
-        raise Bad("El Ogg está incompleto.")
+        raise Bad(tr("El Ogg está incompleto."))
     return h, lace, data
 
 
@@ -2078,13 +2116,13 @@ def ogg_headers(f):
     while True:
         pg = ogg_page(f)
         if pg is None:
-            raise Bad("El Ogg no tiene cabeceras completas.")
+            raise Bad(tr("El Ogg no tiene cabeceras completas."))
         h, lace, data = pg
         sr = h[14:18]
         if serial is None:
             serial = sr
         elif sr != serial:
-            raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+            raise Bad(tr("Este Ogg tiene varios flujos; Surco no lo edita."))
         p = 0
         for n in lace:
             cur += data[p:p + n]; p += n
@@ -2096,10 +2134,10 @@ def ogg_headers(f):
                     elif pkts[0][:8] == b"OpusHead":
                         kind, need = "opus", 2
                     else:
-                        raise Bad("Surco solo edita Ogg con Vorbis u Opus.")
+                        raise Bad(tr("Surco solo edita Ogg con Vorbis u Opus."))
         if need and len(pkts) >= need:
             if len(pkts) > need or cur:
-                raise Bad("Las cabeceras de este Ogg no terminan su página; Surco no lo edita.")
+                raise Bad(tr("Las cabeceras de este Ogg no terminan su página; Surco no lo edita."))
             return kind, pkts, f.tell(), serial
 
 
@@ -2161,7 +2199,7 @@ def ogg_set_tags(path, changes):
                     break
                 h, lace, data = pg
                 if h[14:18] != serial:
-                    raise Bad("Este Ogg tiene varios flujos; Surco no lo edita.")
+                    raise Bad(tr("Este Ogg tiene varios flujos; Surco no lo edita."))
                 out = bytearray(h + lace + data)
                 out[18:22] = struct.pack("<I", seq)
                 out[22:26] = b"\0\0\0\0"
@@ -2175,7 +2213,7 @@ def ogg_set_tags(path, changes):
 
     def check(tmp):
         if not tags_ok(read_tags(tmp, os.path.getsize(tmp), ext=ext), changes):
-            raise Bad("La etiqueta no quedó como esperaba; no toqué el archivo.")
+            raise Bad(tr("La etiqueta no quedó como esperaba; no toqué el archivo."))
 
     safe_rewrite(path, build, check)
 
@@ -2193,7 +2231,7 @@ def write_tags(path, changes):
     ext = os.path.splitext(path)[1].lower()
     w = WRITERS.get(ext)
     if not w:
-        raise Bad("Surco no sabe escribir etiquetas en este formato.")
+        raise Bad(tr("Surco no sabe escribir etiquetas en este formato."))
     w(path, changes)
 
 
@@ -2213,13 +2251,13 @@ def current_fields(path):
 
 JUNK = re.compile(r"\s*(\[explicit\]|\(explicit\)|\*\*bonus track\*\*)\s*", re.I)
 PREFIX = re.compile(r"^\s*(\d{1,3})\s*[-.–_)]\s*")
-ISSUE_TEXT = {"notitle": "sin título", "prefix": "número en el título", "junk": "título con [Explicit]",
-              "notrack": "sin número de pista", "duptrack": "números de pista repetidos", "noalbum": "sin nombre de disco",
-              "aa": "artista del álbum distinto", "year": "año distinto", "noartist": "sin artista", "nocover": "sin portada",
-              "mb": "diferencias con MusicBrainz"}
-WARN_TEXT = {"duptrack": "Hay números de pista repetidos en este disco.", "nocover": "El disco no tiene portada.",
-             "aa": "Las pistas tienen artistas del álbum muy distintos; no hay uno que predomine.",
-             "year": "Las pistas tienen años muy distintos; no hay uno que predomine."}
+ISSUE_TEXT = {"notitle": tr("sin título"), "prefix": tr("número en el título"), "junk": tr("título con [Explicit]"),
+              "notrack": tr("sin número de pista"), "duptrack": tr("números de pista repetidos"), "noalbum": tr("sin nombre de disco"),
+              "aa": tr("artista del álbum distinto"), "year": tr("año distinto"), "noartist": tr("sin artista"), "nocover": tr("sin portada"),
+              "mb": tr("diferencias con MusicBrainz")}
+WARN_TEXT = {"duptrack": tr("Hay números de pista repetidos en este disco."), "nocover": tr("El disco no tiene portada."),
+             "aa": tr("Las pistas tienen artistas del álbum muy distintos; no hay uno que predomine."),
+             "year": tr("Las pistas tienen años muy distintos; no hay uno que predomine.")}
 
 
 def meta_ignored():
@@ -2279,11 +2317,11 @@ def review_album(T, has_cover):
                 prop(i, "title", new, code)
         if not raw["track"] and t["track"]:
             prop(i, "track", t["track"], "notrack")
-        if not raw["album"] and t["altitle"] != "Sin título":
+        if not raw["album"] and t["altitle"] != tr("Sin título"):
             prop(i, "album", t["altitle"], "noalbum")
         if not raw["artist"]:
             who = most(x["raw"]["albumartist"] for x in T) or t["alartist"]
-            if who not in ("Artista desconocido", "Varios artistas"):
+            if who not in (tr("Artista desconocido"), tr("Varios artistas")):
                 prop(i, "artist", who, "noartist")
     majority("albumartist", "aa")
     majority("year", "year")
@@ -2362,7 +2400,7 @@ def meta_dups():
             bad += 1
         META["done"] += 1
     if bad:
-        META["error"] = f"No pude leer {bad} {'archivo' if bad == 1 else 'archivos'}."
+        META["error"] = tr("No pude leer 1 archivo.") if bad == 1 else tr("No pude leer {0} archivos.", bad)
     dups = [{"size": g[0]["size"], "files": [{"title": t["title"], "artist": t["alartist"], "path": t["path"]}
                                              for t in sorted(g, key=lambda t: t["path"])]}
             for g in groups.values() if len(g) > 1]
@@ -2374,7 +2412,7 @@ def meta_csv():
     """La revisión como CSV: una fila por propuesta o aviso. Con BOM, para que Excel respete los acentos."""
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Artista", "Disco", "Pista", "Campo", "Ahora", "Propuesto", "Motivo", "Archivo"])
+    w.writerow([tr("Artista"), tr("Disco"), tr("Pista"), tr("Campo"), tr("Ahora"), tr("Propuesto"), tr("Motivo"), tr("Archivo")])
     for a in meta_review()["albums"]:
         for t in META["results"].get(a["id"], []):
             base = [a["artist"], a["title"], t["title"]]
@@ -2400,7 +2438,7 @@ def album_tracks(aid):
     T = sorted((t for t in build_library()["tracks"].values() if t["aid"] == aid),
                key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
     if not T:
-        raise Bad("No encontré ese disco.")
+        raise Bad(tr("No encontré ese disco."))
     return T
 
 
@@ -2423,16 +2461,16 @@ def mb_credit(ac):
 def meta_mb(aid, skip=0):
     """Busca el disco en MusicBrainz y agrega propuestas (desmarcadas en la interfaz) donde difiere."""
     if not (meta_cfg()["enabled"] and meta_cfg()["mb"]):
-        raise Bad("Activa «Comparar con MusicBrainz» en Complementos primero.")
+        raise Bad(tr("Activa «Comparar con MusicBrainz» en Complementos primero."))
     T = album_tracks(aid)
     artist, album = T[0]["alartist"], T[0]["altitle"]
     q = f'artist:"{artist.replace(chr(34), "")}" AND release:"{album.replace(chr(34), "")}"'
     found = fetch_json(f"{MB_BASE}/ws/2/release/?query={quote(q)}&fmt=json&limit=5", mb=True, need="meta").get("releases") or []
     if not found:
-        raise Bad("MusicBrainz no tiene un disco con ese artista y nombre.")
+        raise Bad(tr("MusicBrainz no tiene un disco con ese artista y nombre."))
     found.sort(key=lambda r: (r.get("track-count") == len(T), r.get("score", 0)), reverse=True)
     if skip >= len(found):
-        raise Bad("No hay más resultados en MusicBrainz.")
+        raise Bad(tr("No hay más resultados en MusicBrainz."))
     rel = fetch_json(f"{MB_BASE}/ws/2/release/{quote(found[skip]['id'])}?inc=recordings+artist-credits&fmt=json",
                      mb=True, need="meta")
     media = rel.get("media") or []
@@ -2475,7 +2513,7 @@ def meta_mb(aid, skip=0):
             if v in ("", 0) or str(now or "") == str(v):
                 continue
             r["proposals"].append({"field": f, "now": "" if now is None else str(now), "new": str(v),
-                                   "why": "según MusicBrainz", "source": "mb"})
+                                   "why": tr("según MusicBrainz"), "source": "mb"})
             added += 1
     match = {"title": rel.get("title") or "", "artist": aa, "date": rel.get("date") or "",
              "url": f"https://musicbrainz.org/release/{rel.get('id', '')}", "skip": skip,
@@ -2496,13 +2534,13 @@ def meta_apply(items):
             path, changes, row = it.get("path"), it.get("changes") or {}, None
             try:
                 if path not in known:
-                    raise Bad("Esa pista no está en tu biblioteca.")
+                    raise Bad(tr("Esa pista no está en tu biblioteca."))
                 changes = norm_changes(changes)
                 if changes:
                     o = read_tags(path, os.path.getsize(path))
                     multi = [k for k in changes if k in o.get("_multi", ())]
                     if multi:
-                        raise Bad("tiene varios valores en un campo; Surco no lo cambia para no perder ninguno.")
+                        raise Bad(tr("tiene varios valores en un campo; Surco no lo cambia para no perder ninguno."))
                     before = {k: str(o[k]) if o.get(k) else "" for k in changes}
                     with DBLOCK:  # lo de antes queda guardado ANTES de escribir, por si Surco se cierra a la mitad
                         row = CON.execute("INSERT INTO meta_undo VALUES(?,?,?,?,?)",
@@ -2517,12 +2555,12 @@ def meta_apply(items):
                         CON.execute("DELETE FROM meta_undo WHERE rowid=?", (row,))
                         CON.commit()
                 fails += 1
-                msg = str(e) if isinstance(e, Bad) else getattr(e, "strerror", None) or "error inesperado al escribir"
+                msg = str(e) if isinstance(e, Bad) else getattr(e, "strerror", None) or tr("error inesperado al escribir")
                 first = first or f"{os.path.basename(str(path))}: {msg}"
             META["done"] += 1
     finally:
         if fails:
-            META["error"] = f"{fails} {'archivo no se pudo' if fails == 1 else 'archivos no se pudieron'} cambiar. {first}"
+            META["error"] = (tr("1 archivo no se pudo cambiar.") if fails == 1 else tr("{0} archivos no se pudieron cambiar.", fails)) + " " + first
         META["last_batch"] = batch
     return batch
 
@@ -2563,8 +2601,8 @@ def meta_history():
                 fields |= set(json.loads(line))
             except ValueError:
                 pass
-        names = {"title": "título", "artist": "artista", "album": "disco", "albumartist": "artista del álbum",
-                 "track": "número", "disc": "disco n.º", "year": "año", "genre": "género"}
+        names = {"title": tr("título"), "artist": tr("artista"), "album": tr("disco"), "albumartist": tr("artista del álbum"),
+                 "track": tr("número"), "disc": tr("disco n.º"), "year": tr("año"), "genre": tr("género")}
         out.append({"batch": r["batch"], "time": r["t"], "files": r["n"],
                     "summary": ", ".join(names.get(f, f) for f in TAG_FIELDS if f in fields)})
     return out
@@ -2628,7 +2666,7 @@ def staged_path():
 def fetch_bytes(url, dest, need, on_progress=None):
     """Baja url a dest (solo con el complemento encendido) y devuelve su SHA-256. Si se corta, borra dest."""
     if not {"updates": upd_cfg}[need]()["enabled"]:
-        raise Bad("El complemento está apagado.")
+        raise Bad(tr("El complemento está apagado."))
     h = hashlib.sha256()
     try:
         with urlopen(Request(url, headers={"User-Agent": f"Surco/{VERSION}"}), timeout=30) as r, open(dest, "wb") as f:
@@ -2641,7 +2679,7 @@ def fetch_bytes(url, dest, need, on_progress=None):
                 if on_progress:
                     on_progress(got, total)
             if total and got != total:
-                raise Bad("La descarga se cortó. Inténtalo de nuevo.")
+                raise Bad(tr("La descarga se cortó. Inténtalo de nuevo."))
             f.flush()
             os.fsync(f.fileno())
     except BaseException:
@@ -2671,7 +2709,7 @@ def upd_check():
     except Bad:
         raise
     except Exception:
-        UPD["error"] = "No pude consultar GitHub (¿sin conexión?). Lo intento más tarde."
+        UPD["error"] = tr("No pude consultar GitHub (¿sin conexión?). Lo intento más tarde.")
     finally:
         UPD["checking"] = False
     if UPD["latest"] and upd_cfg()["auto"] and install_kind() in ("exe", "source") and UPD["state"] in ("idle", "error"):
@@ -2682,25 +2720,25 @@ def upd_download():
     """Baja la versión nueva junto a la app y verifica su huella. Deja state="ready" o "error"."""
     kind = install_kind()
     if kind not in ("exe", "source"):
-        raise Bad("Esta copia de Surco no se puede actualizar desde aquí.")
+        raise Bad(tr("Esta copia de Surco no se puede actualizar desde aquí."))
     a = UPD["asset"]
     if not UPD["latest"] or not a:
-        raise Bad("No hay una versión nueva para descargar.")
+        raise Bad(tr("No hay una versión nueva para descargar."))
     dest = staged_path()
     UPD.update(state="downloading", progress=0, error="")
     try:
         want = a["digest"]
         if not want.startswith("sha256:"):
-            raise Bad("La versión nueva no trae huella para verificarla; no la instalo.")
+            raise Bad(tr("La versión nueva no trae huella para verificarla; no la instalo."))
         got = fetch_bytes(a["url"], dest, "updates", lambda g, t: UPD.update(progress=int(g * 100 / t) if t else 0))
         if got != want[7:].lower():
             os.remove(dest)
-            raise Bad("La descarga no coincide con la versión publicada; no la instalo.")
+            raise Bad(tr("La descarga no coincide con la versión publicada; no la instalo."))
         UPD.update(state="ready", staged=dest, progress=100)
     except Bad as e:
         UPD.update(state="error", error=str(e))
     except Exception:
-        UPD.update(state="error", error="La descarga falló (¿sin conexión?). Inténtalo de nuevo.")
+        UPD.update(state="error", error=tr("La descarga falló (¿sin conexión?). Inténtalo de nuevo."))
 
 
 def zip_plan(z):
@@ -2713,10 +2751,10 @@ def zip_plan(z):
         rel = n.split("/", 1)[1] if strip else n
         parts = rel.replace("\\", "/").split("/")
         if rel.startswith("/") or ".." in parts or ":" in parts[0]:
-            raise Bad("La descarga trae rutas peligrosas; no la instalo.")
+            raise Bad(tr("La descarga trae rutas peligrosas; no la instalo."))
         out[rel] = n
     if "surco.py" not in out or "web/index.html" not in out:
-        raise Bad("La descarga no parece una versión de Surco; no la instalo.")
+        raise Bad(tr("La descarga no parece una versión de Surco; no la instalo."))
     return out
 
 
@@ -2724,7 +2762,7 @@ def upd_install():
     """Reemplaza el ejecutable o el código por lo descargado (ya verificado). No reinicia."""
     kind = install_kind()
     if kind not in ("exe", "source") or UPD["state"] != "ready" or not os.path.exists(UPD["staged"]):
-        raise Bad("No hay una actualización lista para instalar.")
+        raise Bad(tr("No hay una actualización lista para instalar."))
     UPD["state"] = "installing"
     staged = UPD["staged"]
     try:
@@ -2777,7 +2815,7 @@ def upd_install():
         UPD.update(state="error", error=str(e))
         raise
     except OSError as e:
-        UPD.update(state="error", error="No pude reemplazar los archivos: " + (e.strerror or str(e)))
+        UPD.update(state="error", error=tr("No pude reemplazar los archivos: {0}", e.strerror or str(e)))
         raise Bad(UPD["error"])
     finally:
         shutil.rmtree(APP_DIR / ".surco-nuevo", ignore_errors=True)
@@ -2833,7 +2871,7 @@ def upd_post(act, data):
         UPD["wake"].set()
         return upd_state()
     if not upd_cfg()["enabled"]:
-        raise Bad("Activa el complemento de actualizaciones primero.")
+        raise Bad(tr("Activa el complemento de actualizaciones primero."))
     if act == "check":
         bg(upd_check)
         return {**upd_state(), "checking": True}
@@ -2841,15 +2879,15 @@ def upd_post(act, data):
         if UPD["state"] == "downloading":
             return {**upd_state(), "busy": True}
         if install_kind() not in ("exe", "source"):
-            raise Bad("Esta copia de Surco no se puede actualizar desde aquí.")
+            raise Bad(tr("Esta copia de Surco no se puede actualizar desde aquí."))
         UPD["state"] = "downloading"
         bg(upd_download)
         return upd_state()
     if act == "apply":
         if UPD["state"] != "ready":
-            raise Bad("La actualización todavía no está lista.")
+            raise Bad(tr("La actualización todavía no está lista."))
         if META["job"]:
-            raise Bad("Espera a que Surco termine de guardar los metadatos.")
+            raise Bad(tr("Espera a que Surco termine de guardar los metadatos."))
 
         def go():
             time.sleep(0.4)  # que la respuesta alcance a salir
@@ -2860,7 +2898,7 @@ def upd_post(act, data):
             restart_after_update()
         threading.Thread(target=go, daemon=True).start()
         return {"ok": True}
-    raise Bad("Acción desconocida.")
+    raise Bad(tr("Acción desconocida."))
 
 
 def meta_state():
@@ -2891,14 +2929,14 @@ def meta_post(act, data):
         meta_set(**kw)
         return meta_state()
     if not meta_cfg()["enabled"]:
-        raise Bad("Activa «Revisar metadatos» en Complementos primero.")
+        raise Bad(tr("Activa «Revisar metadatos» en Complementos primero."))
     if act == "mb":
         try:
             return meta_mb(str(data.get("id", "")), max(0, int(data.get("skip") or 0)))
         except Bad:
             raise
         except Exception:
-            raise Bad("No pude consultar MusicBrainz (¿sin conexión?).")
+            raise Bad(tr("No pude consultar MusicBrainz (¿sin conexión?)."))
     if act == "ignore":
         meta_ignore(str(data.get("id", "")), bool(data.get("on", True)))
         return {"ok": True}
@@ -2911,7 +2949,7 @@ def meta_post(act, data):
             if t and isinstance(ch, dict):
                 items.append({"path": t["path"], "changes": {k: v for k, v in ch.items() if k in TAG_FIELDS}})
         if not items:
-            raise Bad("No hay cambios seleccionados.")
+            raise Bad(tr("No hay cambios seleccionados."))
         META.update(done=0, total=len(items), error="", undo=None)
         return {"ok": True} if meta_job(meta_apply, items) else {"busy": True}
     if act == "dups":
@@ -2921,7 +2959,7 @@ def meta_post(act, data):
             META.update(done=0, total=0, error="")
             META["undo"] = meta_undo(b)
         return {"ok": True} if meta_job(undo, str(data.get("batch", ""))) else {"busy": True}
-    raise Bad("Acción desconocida.")
+    raise Bad(tr("Acción desconocida."))
 
 
 # ---------------------------------------------------------------- complemento: lanzamientos nuevos
@@ -2953,7 +2991,7 @@ def fetch_json(url, mb=False, need="releases"):
     on = {"lyrics": lambda: lyr_cfg()["enabled"], "meta": lambda: meta_cfg()["enabled"] and meta_cfg()["mb"],
           "releases": lambda: rel_cfg()["enabled"], "updates": lambda: upd_cfg()["enabled"]}[need]()
     if not on:  # nunca salir a internet con el complemento apagado
-        raise Bad("El complemento está apagado.")
+        raise Bad(tr("El complemento está apagado."))
     for intento in range(6):
         if mb:  # MusicBrainz pide como máximo una consulta por segundo
             wait = _mb_last[0] + MB_GAP - time.time()
@@ -3033,7 +3071,7 @@ def rel_check():
         for i, name in enumerate(cfg["artists"]):
             if not rel_cfg()["enabled"]:
                 break
-            REL["progress"] = f"{i + 1} de {len(cfg['artists'])}: {name}"
+            REL["progress"] = tr("{0} de {1}: {2}", i + 1, len(cfg["artists"]), name)
             with DBLOCK:
                 r = CON.execute("SELECT * FROM rel_artists WHERE name=?", (name,)).fetchone()
             row = dict(r) if r else {"name": name, "mb_id": None, "mb_name": None, "dz_id": None, "dz_name": None, "baseline": 0}
@@ -3064,7 +3102,7 @@ def rel_check():
                 CON.commit()
         rel_set(last=time.time())
         if errors:
-            REL["error"] = f"{errors} consultas fallaron (¿sin conexión?). Se reintentará en la próxima revisión."
+            REL["error"] = tr("{0} consultas fallaron (¿sin conexión?). Se reintentará en la próxima revisión.", errors)
     except Bad:
         pass
     finally:
@@ -3105,7 +3143,7 @@ def rel_post(act, data):
         if "artists" in data:
             arts = data["artists"]
             if not isinstance(arts, list):
-                raise Bad("Lista de artistas no válida.")
+                raise Bad(tr("Lista de artistas no válida."))
             kw["artists"] = list(dict.fromkeys(str(a).strip()[:200] for a in arts if str(a).strip()))[:500]
             kw["last"] = 0  # que la próxima revisión incluya a los nuevos
         rel_set(**kw)
@@ -3113,7 +3151,7 @@ def rel_post(act, data):
         return rel_state()
     if act == "check":
         if not rel_cfg()["enabled"]:
-            raise Bad("Activa el complemento primero.")
+            raise Bad(tr("Activa el complemento primero."))
         rel_set(last=0)
         REL["wake"].set()
         return {"ok": True}
@@ -3132,7 +3170,7 @@ def rel_post(act, data):
             CON.commit()
         rel_set(enabled=False, artists=[], last=0)
         return rel_state()
-    raise Bad("Acción desconocida.")
+    raise Bad(tr("Acción desconocida."))
 
 
 # ---------------------------------------------------------------- complemento: letras de internet
@@ -3195,7 +3233,7 @@ def lyr_save(t, text):
         return "flac"
     side = os.path.splitext(path)[0] + (".lrc" if synced else ".txt")
     if os.path.exists(side):
-        raise Bad("Ya hay un archivo de letra junto a la pista.")
+        raise Bad(tr("Ya hay un archivo de letra junto a la pista."))
     with open(side, "w", encoding="utf-8") as f:
         f.write(text + "\n")
     return "lrc" if synced else "txt"
@@ -3207,7 +3245,7 @@ def lyr_one(t, save):
         return {**cur, "had": True}
     text = LYR["cache"].get(t["id"]) or lrclib_find(t)
     if not text:
-        return {"synced": [], "plain": "", "source": None, "note": "Tampoco la encontré en LRCLIB."}
+        return {"synced": [], "plain": "", "source": None, "note": tr("Tampoco la encontré en LRCLIB.")}
     LYR["cache"][t["id"]] = text
     r = lyrics_pack(text, "lrclib") or {"synced": [], "plain": "", "source": None}
     if save:
@@ -3235,7 +3273,7 @@ def lyr_batch(ids):
                     fails += 1
             LYR["done"] += 1
         if fails:
-            LYR["error"] = f"{fails} búsquedas fallaron (¿sin conexión?)."
+            LYR["error"] = tr("{0} búsquedas fallaron (¿sin conexión?).", fails)
     finally:
         LYR["job"] = False
 
@@ -3248,28 +3286,28 @@ def lyr_post(act, data):
             LYR["cache"].clear()
         return lyr_state()
     if not lyr_cfg()["enabled"]:
-        raise Bad("Activa el complemento de letras primero.")
+        raise Bad(tr("Activa el complemento de letras primero."))
     tracks = build_library()["tracks"]
     if act in ("find", "save"):
         t = tracks.get(str(data.get("id", "")))
         if not t:
-            raise Bad("No encontré esa pista.")
+            raise Bad(tr("No encontré esa pista."))
         try:
             r = lyr_one(t, save=act == "save" or lyr_cfg()["embed"])
         except Bad:
             raise
         except Exception:
-            raise Bad("No pude consultar LRCLIB (¿sin conexión?).")
+            raise Bad(tr("No pude consultar LRCLIB (¿sin conexión?)."))
         return r
     if act == "batch":
         with LYR_LOCK:
             if LYR["job"]:
-                raise Bad("Ya estoy buscando letras.")
+                raise Bad(tr("Ya estoy buscando letras."))
             ids = [str(i) for i in data.get("ids", []) if str(i) in tracks][:2000]
             LYR["job"] = True
         threading.Thread(target=lyr_batch, args=(ids,), daemon=True).start()
         return lyr_state()
-    raise Bad("Acción desconocida.")
+    raise Bad(tr("Acción desconocida."))
 
 
 def lyr_state():
@@ -3281,7 +3319,7 @@ def has_ffmpeg():
     return shutil.which("ffmpeg") is not None
 
 
-def pick_folder(title="Elige tu carpeta de música"):
+def pick_folder(title=tr("Elige tu carpeta de música")):
     cmds = []
     s = platform.system()
     if s == "Windows":
@@ -3414,7 +3452,7 @@ def qr_matrix(text):
     raw = text.encode()
     v = next((v for v, (b, d, _) in QR_M.items() if len(raw) + 2 <= b * d), None)
     if v is None:
-        raise ValueError("Texto demasiado largo para el código QR.")
+        raise ValueError(tr("Texto demasiado largo para el código QR."))
     blocks, size, ecc = QR_M[v]
     bits = f"0100{len(raw):08b}" + "".join(f"{b:08b}" for b in raw) + "0000"
     data = [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
@@ -3473,27 +3511,27 @@ def qr_path(text):
     return len(g) + 8, "".join(f"M{c + 4} {r + 4}h1v1h-1z" for r, row in enumerate(g) for c, x in enumerate(row) if x)
 
 
-# La página que abre el QR. No lleva ningún dato: la contraseña viaja después del «#», que el navegador nunca envía.
+# La página que abre el QR. No lleva ningún dato: la contraseña viaja después del «#», que el navegador nunca envía. {{…}}: se traduce.
 SUB_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Conectar con Surco</title><style>
+<meta name="robots" content="noindex"><title>{{Conectar con Surco}}</title><style>
 :root{color-scheme:light dark;--bg:#f2efe8;--ink:#171612;--mute:#5f5b52;--card:#fbfaf6;--line:#d6d0c3}
 @media(prefers-color-scheme:dark){:root{--bg:#171612;--ink:#f2efe8;--mute:#a8a398;--card:#22201b;--line:#3b382f}}
 *{box-sizing:border-box}body{margin:0 auto;max-width:480px;padding:28px 20px;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
 h1{font-size:26px;margin:0 0 6px}p{color:var(--mute);margin:0 0 20px}div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px}
 label{display:block;color:var(--mute);font-size:14px}input{width:100%;border:0;background:none;color:inherit;font:600 17px ui-monospace,monospace;padding:4px 0 10px;outline-offset:4px}
 button{width:100%;min-height:48px;border:0;border-radius:24px;background:var(--ink);color:var(--bg);font:600 16px system-ui,sans-serif}</style>
-<h1>Conectar con Surco</h1><p id="t">En tu app, agrega un servidor <b>Subsonic</b> o <b>Navidrome</b> y pega estos tres datos.</p>
-<main id="m" hidden><div><label for="a">Dirección</label><input id="a" readonly><button data-c="a">Copiar dirección</button></div>
-<div><label for="u">Usuario</label><input id="u" readonly value="surco"><button data-c="u">Copiar usuario</button></div>
-<div><label for="k">Contraseña</label><input id="k" readonly><button data-c="k">Copiar contraseña</button></div></main>
+<h1>{{Conectar con Surco}}</h1><p id="t">{{En tu app, agrega un servidor <b>Subsonic</b> o <b>Navidrome</b> y pega estos tres datos.}}</p>
+<main id="m" hidden><div><label for="a">{{Dirección}}</label><input id="a" readonly><button data-c="a">{{Copiar dirección}}</button></div>
+<div><label for="u">{{Usuario}}</label><input id="u" readonly value="surco"><button data-c="u">{{Copiar usuario}}</button></div>
+<div><label for="k">{{Contraseña}}</label><input id="k" readonly><button data-c="k">{{Copiar contraseña}}</button></div></main>
 <p role="status" id="s"></p><script>
 const $=i=>document.getElementById(i);let k=decodeURIComponent(location.hash.slice(1));
 try{if(k)sessionStorage.k=k;else k=sessionStorage.k||''}catch(e){}
 history.replaceState(null,'',location.pathname);
-if(k){$('a').value=location.origin;$('k').value=k;$('m').hidden=false}else $('t').textContent='Escanea otra vez el código QR de Surco: está en Complementos, en «Servidor para otras apps».';
+if(k){$('a').value=location.origin;$('k').value=k;$('m').hidden=false}else $('t').textContent='{{Escanea otra vez el código QR de Surco: está en Complementos, en «Servidor para otras apps».}}';
 document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const i=$(b.dataset.c);i.focus();i.setSelectionRange(0,i.value.length);
 let ok=false;try{ok=document.execCommand('copy')}catch(e){}
-const t=b.textContent;b.textContent=ok?'Copiado':'Mantén presionado el texto para copiarlo';$('s').textContent=b.textContent;setTimeout(()=>{b.textContent=t},1800)});
+const t=b.textContent;b.textContent=ok?'{{Copiado}}':'{{Mantén presionado el texto para copiarlo}}';$('s').textContent=b.textContent;setTimeout(()=>{b.textContent=t},1800)});
 </script></html>"""
 
 
@@ -3528,7 +3566,7 @@ def sub_apply():
     try:
         srv = SubServer(("0.0.0.0", c["port"]), Rest)
     except OSError:
-        SUB["error"] = f"El puerto {c['port']} está ocupado por otro programa (¿Navidrome?)."
+        SUB["error"] = tr("El puerto {0} está ocupado por otro programa (¿Navidrome?).", c["port"])
         return
     SUB["srv"] = srv
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -3541,7 +3579,7 @@ def sub_post(act, data):
             kw["enabled"] = bool(data["enabled"])
         if "port" in data:
             if not isinstance(data["port"], int) or not 1024 <= data["port"] <= 65535:
-                raise Bad("El puerto debe ser un número entre 1024 y 65535.")
+                raise Bad(tr("El puerto debe ser un número entre 1024 y 65535."))
             kw["port"] = data["port"]
         sub_set(**kw)
     elif act == "newkey":
@@ -3549,7 +3587,7 @@ def sub_post(act, data):
         with SUB_LOCK:
             SUB["clients"].clear()
     else:
-        raise Bad("Acción desconocida.")
+        raise Bad(tr("Acción desconocida."))
     sub_apply()
     return sub_state()
 
@@ -3566,12 +3604,12 @@ def sub_auth(q, ip):
     with SUB_LOCK:
         fails = [t for t in SUB["fails"].get(ip, []) if now - t < SUB_WINDOW]
         if len(fails) >= SUB_FAILS:
-            raise SubError(40, "Demasiados intentos fallidos. Espera unos minutos.", 429)
+            raise SubError(40, tr("Demasiados intentos fallidos. Espera unos minutos."), 429)
     same = lambda a, b: hmac.compare_digest(a.encode("utf-8", "replace"), b.encode("utf-8", "replace"))
     code = 40
     if "apiKey" in q:
         if "u" in q:
-            raise SubError(43, "Manda la clave de API o el usuario, no los dos.")
+            raise SubError(43, tr("Manda la clave de API o el usuario, no los dos."))
         ok, code = same(q["apiKey"], key), 44
     elif "u" in q and "t" in q and "s" in q:
         ok = same(q["t"].lower(), hashlib.md5((key + q["s"]).encode("utf-8", "replace")).hexdigest())
@@ -3584,7 +3622,7 @@ def sub_auth(q, ip):
                 p = ""
         ok = same(p, key)
     else:
-        raise SubError(10, "Faltan el usuario o la contraseña.")
+        raise SubError(10, tr("Faltan el usuario o la contraseña."))
     if "apiKey" not in q:
         ok = same(q["u"].lower(), SUB_USER) and ok
     if not (ok and key):
@@ -3592,7 +3630,7 @@ def sub_auth(q, ip):
             if len(SUB["fails"]) > 1000:
                 SUB["fails"].clear()
             SUB["fails"][ip] = fails + [now]
-        raise SubError(code, "Usuario o contraseña incorrectos.")
+        raise SubError(code, tr("Usuario o contraseña incorrectos."))
     with SUB_LOCK:
         SUB["fails"].pop(ip, None)
         if len(SUB["clients"]) < 200:
@@ -3726,20 +3764,20 @@ def sub_int(q, k, default, top=None):
     try:
         v = max(0, int(q.get(k, default)))
     except ValueError:
-        raise SubError(0, f"«{k}» debe ser un número.")
+        raise SubError(0, tr("«{0}» debe ser un número.", k))
     return min(v, top) if top else v
 
 
 def sub_need(q, k):
     if not q.get(k):
-        raise SubError(10, f"Falta «{k}».")
+        raise SubError(10, tr("Falta «{0}».", k))
     return q[k]
 
 
 def sub_get(table, i, what):
     v = table.get(i)
     if v is None:
-        raise SubError(70, f"No encontré {what}.")
+        raise SubError(70, tr("No encontré {0}.", what))
     return v
 
 
@@ -3767,7 +3805,7 @@ def sub_album_list(ix, q, plays):
     elif kind == "starred":
         A = sorted((a for a in A if ("album", a["id"]) in plays.stars), key=lambda a: -plays.stars["album", a["id"]])
     elif kind != "alphabeticalByName":
-        raise SubError(0, "Tipo de lista desconocido.")
+        raise SubError(0, tr("Tipo de lista desconocido."))
     off = sub_int(q, "offset", 0)
     return A[off:off + sub_int(q, "size", 10, 500)]
 
@@ -3797,7 +3835,7 @@ def sub_playlist(ix, p, plays, full=False):
 
 def sub_edit_playlist(ix, m, q):
     """Crear, cambiar y borrar listas. Las canciones de una lista que hoy no están en la biblioteca no se pierden."""
-    keys = lambda ids: [sub_get(ix["lib"]["tracks"], i, "esa canción")["pk"] for i in ids[:5000]]
+    keys = lambda ids: [sub_get(ix["lib"]["tracks"], i, tr("esa canción"))["pk"] for i in ids[:5000]]
     raw = q.get("playlistId") if m == "createPlaylist" else q.get("id") if m == "deletePlaylist" else sub_need(q, "playlistId")
     try:
         if m == "createPlaylist" and not raw:
@@ -3924,21 +3962,21 @@ def sub_call(m, q):
         return {"indexes": {"ignoredArticles": "", "index": sub_artists(ix),
                             "lastModified": round(1000 * max((a["created"] for a in ix["albums"].values()), default=0))}}
     if m == "getArtist":
-        ar = sub_get(ix["artists"], sub_need(q, "id"), "ese artista")
+        ar = sub_get(ix["artists"], sub_need(q, "id"), tr("ese artista"))
         return {"artist": {**sub_artist(ar, plays), "album": [sub_album(a, plays) for a in ar["albums"]]}}
     if m == "getAlbum":
-        a = sub_get(ix["albums"], sub_need(q, "id"), "ese disco")
+        a = sub_get(ix["albums"], sub_need(q, "id"), tr("ese disco"))
         return {"album": {**sub_album(a, plays), "song": [sub_song(ix, t, plays) for t in a["tracks"]]}}
     if m == "getMusicDirectory":
         i = sub_need(q, "id")
         if i in ix["artists"]:
             ar = ix["artists"][i]
             return {"directory": {"id": i, "name": ar["name"], "child": [sub_album(a, plays, True) for a in ar["albums"]]}}
-        a = sub_get(ix["albums"], i, "esa carpeta")
+        a = sub_get(ix["albums"], i, tr("esa carpeta"))
         return {"directory": {"id": i, "parent": a["artistId"], "name": a["name"],
                               "child": [sub_song(ix, t, plays) for t in a["tracks"]]}}
     if m == "getSong":
-        return {"song": sub_song(ix, sub_get(ix["lib"]["tracks"], sub_need(q, "id"), "esa canción"), plays)}
+        return {"song": sub_song(ix, sub_get(ix["lib"]["tracks"], sub_need(q, "id"), tr("esa canción")), plays)}
     if m in ("getAlbumList", "getAlbumList2"):
         old = m == "getAlbumList"
         return {m[3].lower() + m[4:]: {"album": [sub_album(a, plays, old) for a in sub_album_list(ix, q, plays)]}}
@@ -3969,7 +4007,7 @@ def sub_call(m, q):
     if m == "getPlaylist":
         p = next((p for p in pl_all() if str(p["id"]) == sub_need(q, "id")), None)
         if not p:
-            raise SubError(70, "No encontré esa lista.")
+            raise SubError(70, tr("No encontré esa lista."))
         return {"playlist": sub_playlist(ix, p, plays, True)}
     if m in ("createPlaylist", "updatePlaylist", "deletePlaylist"):
         return sub_edit_playlist(ix, m, q)
@@ -3987,9 +4025,9 @@ def sub_call(m, q):
             else:
                 marks.append(("album" if i in ix["albums"] else "artist", i))
                 if i not in ix["albums"]:
-                    sub_get(ix["artists"], i, "eso que quieres marcar")
+                    sub_get(ix["artists"], i, tr("eso que quieres marcar"))
         if not songs and not marks:
-            raise SubError(10, "Falta «id».")
+            raise SubError(10, tr("Falta «id»."))
         with DBLOCK:
             if m == "star":
                 CON.executemany("INSERT OR IGNORE INTO stars VALUES(?,?,?)", [(k, i, time.time()) for k, i in marks])
@@ -4000,7 +4038,7 @@ def sub_call(m, q):
             fav_set(songs, m == "star")
         return {}
     if m == "getLyricsBySongId":
-        t = sub_get(ix["lib"]["tracks"], sub_need(q, "id"), "esa canción")
+        t = sub_get(ix["lib"]["tracks"], sub_need(q, "id"), tr("esa canción"))
         ly = find_lyrics(t)
         lines = [{"start": round(x["t"] * 1000), "value": x["line"]} for x in ly["synced"]] or \
                 [{"value": x} for x in ly["plain"].split("\n") if ly["plain"]]
@@ -4033,12 +4071,12 @@ def sub_call(m, q):
             o["current"] = d["current"]
         return {"playQueue": o}
     if m == "scrobble":
-        T = [sub_get(ix["lib"]["tracks"], i, "esa canción") for i in q.all("id") or [sub_need(q, "id")]]
+        T = [sub_get(ix["lib"]["tracks"], i, tr("esa canción")) for i in q.all("id") or [sub_need(q, "id")]]
         if q.get("submission", "true").lower() != "false":  # «false» solo avisa que empezó a sonar
             for t in T:
                 count_play(t["pk"])
         return {}
-    raise SubError(0, "Surco todavía no ofrece esa función.")
+    raise SubError(0, tr("Surco todavía no ofrece esa función."))
 
 
 def sub_xml(name, v):
@@ -4119,7 +4157,7 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path in ("/", "/index.html"):
-                return self.send_file(WEB / "index.html", "text/html; charset=utf-8", cache=False)
+                return self.page()
             if re.fullmatch(r"/fonts/[a-z0-9-]+\.woff2", path) and (WEB / path[1:]).is_file():
                 return self.send_file(WEB / path[1:], "font/woff2")
             if path == "/icon.svg":
@@ -4167,7 +4205,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(lyr_state())
             if path.startswith("/api/lyrics/"):
                 t = build_library()["tracks"].get(path[12:])
-                return self.send_json(find_lyrics(t)) if t else self.send_json({"error": "No encontré esa pista."}, 404)
+                return self.send_json(find_lyrics(t)) if t else self.send_json({"error": tr("No encontré esa pista.")}, 404)
             if path.startswith("/cover/"):
                 return self.cover(path[7:])
             if path.startswith("/audio/"):
@@ -4185,13 +4223,13 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return self.send_error(400)
         if path == "/api/pick":
-            p = pick_folder(str(data.get("title") or "Elige tu carpeta de música")[:80])
-            return self.send_json({"path": p} if p is not None else {"error": "No hay un selector de carpetas disponible."})
+            p = pick_folder(str(data.get("title") or tr("Elige tu carpeta de música"))[:80])
+            return self.send_json({"path": p} if p is not None else {"error": tr("No hay un selector de carpetas disponible.")})
         if path == "/api/dirs":
             dirs = [os.path.abspath(os.path.expanduser(str(d))) for d in data.get("dirs", []) if str(d).strip()]
             bad = [d for d in dirs if not os.path.isdir(d)]
             if bad:
-                return self.send_json({"error": "No existe la carpeta: " + bad[0]}, 400)
+                return self.send_json({"error": tr("No existe la carpeta: {0}", bad[0])}, 400)
             save_config({**load_config(), "dirs": list(dict.fromkeys(dirs))})
             threading.Thread(target=scan, daemon=True).start()
             return self.send_json({"ok": True})
@@ -4240,7 +4278,7 @@ class H(BaseHTTPRequestHandler):
                     d = str(data.get("dir") or "").strip()
                     d = os.path.abspath(os.path.expanduser(d)) if d else ""
                     if d and not os.path.isdir(d):
-                        raise Bad("No existe la carpeta: " + d)
+                        raise Bad(tr("No existe la carpeta: {0}", d))
                     save_config({**load_config(), "m3u_dir": d})
                     m3u_bg()
                     return self.send_json({"ok": True, "dir": d})
@@ -4252,7 +4290,7 @@ class H(BaseHTTPRequestHandler):
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
             except OSError as e:
-                return self.send_json({"error": "No pude leer o escribir el archivo: " + (e.strerror or str(e))}, 400)
+                return self.send_json({"error": tr("No pude leer o escribir el archivo: {0}", e.strerror or str(e))}, 400)
         if path == "/api/colors":
             rows = [(str(k)[:12], str(v)[:7]) for k, v in (data.get("colors") or {}).items()
                     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))]
@@ -4291,8 +4329,15 @@ class H(BaseHTTPRequestHandler):
                 ALIVE["last"] = time.time()
             self.close_connection = True
 
+    def page(self):
+        """La página. En inglés lleva sus textos adentro: así no hay un parpadeo en español mientras los pide."""
+        html, slot = in_lang((WEB / "index.html").read_text(encoding="utf-8")), '<script id="en" type="application/json">'
+        self.send_bytes(html.replace(slot, slot + json.dumps(EN, ensure_ascii=False) if EN else slot, 1).encode("utf-8"), "text/html; charset=utf-8", cache=False)
+
     def send_file(self, p, ctype, cache=True):
-        b = Path(p).read_bytes()
+        self.send_bytes(Path(p).read_bytes(), ctype, cache)
+
+    def send_bytes(self, b, ctype, cache=True):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         if ctype.startswith("text/html"):
@@ -4374,7 +4419,7 @@ class Rest(H):
 
     def do_GET(self):
         if self.path == "/":
-            b = SUB_PAGE.encode()
+            b = in_lang(re.sub(r"\{\{(.+?)\}\}", lambda m: tr(m[1]), SUB_PAGE)).encode()
             self.send_response(200)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"),
                          ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
@@ -4432,10 +4477,10 @@ class Rest(H):
             self.close_connection = True
 
     def song(self, m, i, q):
-        t = sub_get(build_library()["tracks"], i, "esa canción")
+        t = sub_get(build_library()["tracks"], i, tr("esa canción"))
         if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
             if not os.path.isfile(t["path"]):
-                raise SubError(70, "Ese archivo no está disponible.")
+                raise SubError(70, tr("Ese archivo no está disponible."))
             return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
         plan = sub_light_plan(t, q) if t["src"] == "local" and os.path.isfile(t["path"]) else None
         light = sub_light(t, *plan) if plan else None
@@ -4449,11 +4494,11 @@ class Rest(H):
             i = ix["lib"]["tracks"][i]["aid"]
         elif i in ix["artists"]:
             i = sub_artist(ix["artists"][i]).get("coverArt")
-        c = sub_get(ix["covers"], i, "esa portada")
+        c = sub_get(ix["covers"], i, tr("esa portada"))
         try:
             data, mime = cover_bytes(c)
         except OSError:
-            raise SubError(70, "Esa portada no está disponible.")
+            raise SubError(70, tr("Esa portada no está disponible."))
         small = sub_thumb(data, size) if size else None
         if small:
             data, mime = small, "image/jpeg"
@@ -4512,11 +4557,11 @@ def main(argv=None):
             log = open(os.devnull, "w")
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
-    ap = argparse.ArgumentParser(description="Surco: reproductor local con forma de caja de discos.")
-    ap.add_argument("--music", action="append", help="Carpeta de música (se puede repetir). Se guarda para la próxima vez.")
+    ap = argparse.ArgumentParser(description=tr("Surco: reproductor local con forma de caja de discos."))
+    ap.add_argument("--music", action="append", help=tr("Carpeta de música (se puede repetir). Se guarda para la próxima vez."))
     ap.add_argument("--port", type=int, default=8642)
-    ap.add_argument("--no-window", action="store_true", help="No abrir ventana; solo servir en el puerto.")
-    ap.add_argument("--scan-only", action="store_true", help="Escanear la biblioteca y salir.")
+    ap.add_argument("--no-window", action="store_true", help=tr("No abrir ventana; solo servir en el puerto."))
+    ap.add_argument("--scan-only", action="store_true", help=tr("Escanear la biblioteca y salir."))
     ap.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     url = f"http://127.0.0.1:{a.port}/"
@@ -4525,7 +4570,7 @@ def main(argv=None):
     if a.scan_only:
         t0 = time.time(); scan()
         n = CON.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
-        print(f"{n} pistas en la biblioteca ({STATE['total']} leídas ahora) en {time.time() - t0:.1f} s")
+        print(tr("{0} pistas en la biblioteca ({1} leídas ahora) en {2} s", n, STATE["total"], f"{time.time() - t0:.1f}"))
         return
     upd_cleanup()
     srv = None
@@ -4537,7 +4582,7 @@ def main(argv=None):
             if a.after_update:
                 time.sleep(0.5)
     if srv is None:
-        print(f"Surco ya está abierto en {url}")
+        print(tr("Surco ya está abierto en {0}", url))
         if not a.no_window:
             open_window(url)
         return
@@ -4548,7 +4593,7 @@ def main(argv=None):
     threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
     threading.Thread(target=upd_worker, daemon=True).start()  # tampoco
     sub_apply()  # el servidor para otras apps, solo si está encendido
-    print(f"Surco en {url}  (Ctrl+C para cerrar)", flush=True)
+    print(tr("Surco en {0}  (Ctrl+C para cerrar)", url), flush=True)
     try:
         if a.no_window:
             while True:

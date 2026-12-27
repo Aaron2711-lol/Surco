@@ -96,6 +96,20 @@ class PageBase(unittest.TestCase):
 
 
 class Desktop(PageBase):
+    def test_theme(self):
+        """Sigue al sistema hasta que se escoge uno a mano; lo escogido se recuerda."""
+        bg, night, day = "getComputedStyle(document.body).backgroundColor", "rgb(19, 18, 16)", "rgb(242, 239, 233)"
+        self.addCleanup(self.b.cmd, "Emulation.setEmulatedMedia", features=[])
+        for system, auto in (("dark", night), ("light", day)):
+            self.b.cmd("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": system}])
+            self.assertEqual(self.b.js(bg), auto)
+            for pick, color in (("dark", night), ("light", day), ("", auto)):
+                self.b.tap(f'#theme [data-t="{pick}"]')
+                self.assertEqual(self.b.js(bg), color)
+                self.load()
+                self.assertEqual(self.b.js(bg), color, f"{pick} con el sistema en {system}")
+                self.assertEqual(self.b.js("[...document.querySelectorAll('#theme [aria-pressed=true]')].map(b=>b.dataset.t)"), [pick])
+
     def test_play_pause(self):
         self.play()
         self.now("Uno")

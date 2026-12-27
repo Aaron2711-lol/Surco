@@ -50,7 +50,7 @@ class App(PageBase):
         self.b.tap("#rClose")
         self.b.tap('#view [data-v="lists"]')
         shown = "[...document.querySelectorAll({})].some(e=>e.checkVisibility())"
-        for sel in (".vol", "#openCfg", "#openAddons", "#impF input", ".m3u"):
+        for sel in (".vol", "#openCfg", "#openAddons", "#theme", "#impF input", ".m3u"):
             self.assertTrue(self.b.js(f"document.querySelectorAll({json.dumps(sel)}).length>0"), sel)
             self.assertFalse(self.b.js(shown.format(json.dumps(sel))), sel)
         self.assertTrue(self.b.js(shown.format("'#rescan'")))
