@@ -13,10 +13,14 @@ import surco.core.Api
 import surco.core.Disc
 import surco.core.English
 import surco.core.Library
+import surco.core.Partner
 import surco.core.Rack
 import surco.core.Remote
+import surco.core.Secrets
 import surco.core.Store
+import surco.core.Sync
 import surco.core.Taste
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -28,8 +32,21 @@ class App : Application() {
     val files by lazy { PhoneFiles(this) }
     val store by lazy { Store(PhoneSql(this)) }
     val library: Library by lazy { Library(store, files) { main(::changed) } }
-    val api by lazy { Api(library, store, packageManager.getPackageInfo(packageName, 0).versionName ?: "") }
+    val api by lazy { Api(library, store, packageManager.getPackageInfo(packageName, 0).versionName ?: "", partner) }
     val covers by lazy { Covers(this) }
+
+    /** Android no copia esa carpeta a la nube ni a otro teléfono. */
+    private val secrets by lazy { Secrets(File(noBackupFilesDir, "cuentas.json")) }
+
+    /** La computadora con la que se sincroniza. */
+    val partner: Partner by lazy {
+        Partner(secrets, Sync(store, library::shelf), go = { net.execute(it) }) { news ->
+            main {
+                remote.say("complementos")
+                if (news) library.touch()
+            }
+        }
+    }
 
     /** Lo que se ve en el coche. */
     val rack by lazy { Rack(library::shelf, api::playlists) }
@@ -86,6 +103,14 @@ class App : Application() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val net = Executors.newSingleThreadExecutor() // aparte: una computadora que no contesta no debe detener lo demás
+    private val meet = Runnable { partner.start() }
+
+    /** El usuario cambió una lista: se sincroniza cuando deje de moverle. */
+    fun edited() {
+        handler.removeCallbacks(meet)
+        handler.postDelayed(meet, 10_000)
+    }
 
     private val tick = Runnable { remote.sleep.tick() }
 

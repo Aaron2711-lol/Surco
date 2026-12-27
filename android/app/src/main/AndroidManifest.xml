@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- Solo leer la música y seguir sonando con la pantalla apagada. No pide internet. -->
+    <!-- Leer la música y seguir sonando con la pantalla apagada -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /> <!-- la salida USB exacta -->
+    <uses-permission android:name="android.permission.INTERNET" /> <!-- solo los complementos, que vienen apagados; la página no sale a la red -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" /> <!-- lo pide Media3 para transmisiones por red -->
 
     <application
@@ -15,6 +16,7 @@
         android:icon="@mipmap/icono"
         android:label="@string/app"
         android:localeConfig="@xml/idiomas"
+        android:networkSecurityConfig="@xml/red"
         android:theme="@style/Surco"
         tools:targetApi="33">
         <activity
@@ -31,6 +33,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.APP_MUSIC" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter> <!-- el botón de la página que abre el código QR de la computadora -->
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="surco" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />

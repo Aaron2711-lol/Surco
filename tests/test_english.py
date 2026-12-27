@@ -74,8 +74,9 @@ def server_texts():
 
 
 def app_code():
-    """El código de la app, sin comentarios."""
-    return {f: re.sub(r"/\*.*?\*/|(?<![:\"])//[^\n]*|@Deprecated\([^\n]*", "", read(f), flags=re.S)
+    """El código de la app, sin comentarios. Un texto como "*/*" no empieza ninguno."""
+    skip = re.compile(r"""(/\*.*?\*/|//[^\n]*|@Deprecated\([^\n]*)|"{3}.*?"{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.[^']*|[^'\\])'""", re.S)
+    return {f: skip.sub(lambda m: "" if m[1] else m[0], read(f))
             for part in ("core", "app") for f in glob.glob(f"{REPO}/android/{part}/src/main/kotlin/**/*.kt", recursive=True)}
 
 
@@ -114,7 +115,7 @@ class Texts(unittest.TestCase):
 
     def test_the_app_does_not_forget_either(self):
         """Lo mismo para Kotlin: un texto entre comillas con palabras en español tiene que ir en tr() o en many()."""
-        inside = {"Una etiqueta no mide $len bytes", "Sin portada", "varios artistas"}  # nadie los lee
+        inside = {"Una etiqueta no mide $len bytes", "Sin portada", "varios artistas", "Contestó demasiado"}  # nadie los lee
         left = [f"{os.path.basename(f)}: {s}" for f, src in app_code().items() for s in re.findall(r'"((?:[^"\\\n]|\\.)*)"', APP_TEXT.sub("", src))
                 if SPANISH.search(s) and " " in s.strip() and s not in surco.UNNAMED and s not in inside
                 and not re.search(r"SELECT|INSERT|DELETE|UPDATE |CREATE|^# |^<|\bTEXT\b|^Blues,|^Psychedelic,", s)]

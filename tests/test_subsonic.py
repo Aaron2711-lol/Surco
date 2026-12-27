@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from tests.base import surco, sample
+from tests.browser import CHROME, Browser
 from tests.test_meta import library
 
 NS = "{http://subsonic.org/restapi}"
@@ -378,6 +379,34 @@ class Qr(Base):
             self.assertNotIn("qr", surco.sub_state())
         finally:
             type(self).st = surco.sub_post("config", {"enabled": True})
+
+
+@unittest.skipUnless(CHROME, "hace falta Chromium")
+class PageOfTheCode(Base):
+    """La que abre el celular al escanear el código QR."""
+
+    def page(self, agent, hash="#ab%20c"):
+        b = Browser(412, 915, touch=True, args=(f"--user-agent=Mozilla/5.0 ({agent}) AppleWebKit/537.36",))
+        self.addCleanup(b.close)
+        b.open(self.base + "/" + hash, "!!document.querySelector('#s')&&document.readyState==='complete'")
+        self.assertEqual(b.errors, [])
+        return b
+
+    def test_the_data_is_ready_to_copy(self):
+        b = self.page("iPhone; CPU iPhone OS 26_1 like Mac OS X")
+        self.assertEqual(b.js("['a','u','k'].map(i=>document.getElementById(i).value)"), [self.base, "surco", "ab c"])
+        self.assertEqual(b.js("location.href"), self.base + "/")  # la contraseña no se queda a la vista
+        self.assertFalse(b.js("document.querySelector('#o').checkVisibility()"))
+
+    def test_the_app_of_surco_opens_with_them(self):
+        b = self.page("Linux; Android 16; SM-F766B")
+        self.assertTrue(b.js("document.querySelector('#o').checkVisibility()"))
+        self.assertEqual(b.js("document.querySelector('#o').href"), self.base.replace("http://", "surco://") + "/#ab%20c")
+
+    def test_without_the_code_there_is_nothing_to_copy(self):
+        b = self.page("Linux; Android 16; SM-F766B", "")
+        self.assertIn("Escanea otra vez el código QR de Surco: está en Configuración", b.text("#t"))
+        self.assertFalse(b.js("[...document.querySelectorAll('#m,#o')].some(e=>e.checkVisibility())"))
 
 
 class Lifecycle(unittest.TestCase):

@@ -308,6 +308,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .relart input{width:18px;height:18px;accent-color:var(--ink)}
 .relart .none{padding:12px;color:var(--mute)}
 .addon .btns{margin-top:12px}.addon .field{margin-top:14px}
+#appAdd form{margin-top:14px}#appAdd form p{margin:0;font-size:14px}#appAdd .stats{margin:14px 0 0;font-size:14px}#appAdd .btns[hidden],#appAdd .stats:empty{display:none}
 .rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .rels li{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
 .rels li.new{border-color:var(--ink)}
@@ -482,6 +483,23 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
        <label class="sw"><input type="checkbox" id="usbOn"><span aria-hidden="true"></span>USB bit-perfect</label>
        <p class="stats" id="usbSay" role="status"></p>
       </div>
+     </section>
+     <section id="appAdd" hidden><h3>Complementos</h3>
+      <p>Surco funciona sin internet. Los complementos son opcionales y vienen apagados.</p>
+      <section class="addon">
+       <label class="sw"><input type="checkbox" id="pcOn"><span aria-hidden="true"></span>Sincronizar con tu computadora</label>
+       <p>Tus listas, tus favoritos y tus reproducciones quedan iguales aquí y en el Surco de tu computadora. Las canciones no se copian. Los dos tienen que estar en la misma red.</p>
+       <div id="pcBody" hidden>
+        <form id="pcForm">
+         <p>En tu computadora, abre Configuración y enciende «Servidor para otras apps»: ahí vienen la dirección y la contraseña.</p>
+         <input class="field" name="url" placeholder="Dirección" aria-label="Dirección de tu computadora" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+         <input class="field" name="key" placeholder="Contraseña" aria-label="Contraseña" autocapitalize="none" autocomplete="off" spellcheck="false">
+         <div class="btns"><button class="btn">Conectar</button></div>
+        </form>
+        <p class="stats" id="pcSay" role="status"></p>
+        <div class="btns" id="pcBtns"><button class="btn ghost" id="pcNow">Sincronizar ahora</button><button class="btn ghost" id="pcEdit">Cambiar de computadora</button></div>
+       </div>
+      </section>
      </section>
      <section class="about"><h3>Acerca de Surco</h3>
       <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: los modifica únicamente si apruebas un cambio en un complemento.</p>
@@ -823,6 +841,7 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
+  else if(m.ev==='complementos')pcLoad();else if(m.ev==='conectar')pcFill(m.url);
   else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
@@ -850,6 +869,20 @@ if(APP){$('#sleepBtn').hidden=$('#sleepSay').hidden=false;napSay();setInterval((
 $('#sleepBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Pausar la música en')},
  ...[[15,tr('15 minutos')],[30,tr('30 minutos')],[45,tr('45 minutos')],[60,tr('1 hora')],[90,tr('Hora y media')]].map(([min,label])=>({label,fn:()=>appDo('dormir',{min})})),
  {label:tr('Al terminar la canción'),fn:()=>appDo('dormir',{fin:true})},...napAt?[{label:tr('No pausar'),fn:()=>appDo('dormir')}]:[]]));
+/* complemento del celular: sincronizar con la computadora. Lo hace la app; aquí se piden los datos y se dice cómo va */
+let pc={},pcEdit=false;
+async function pcLoad(){const was=pc;try{pc=await fetch('/api/sync').then(r=>r.json())}catch(e){return}pcDraw();
+ if(was.busy&&!was.last&&pc.last){pcEdit=false;$('#pcForm').reset();pcDraw();toast(tr('Listo: tus listas, favoritos y reproducciones ya son los mismos en los dos lados.'))}}
+function pcDraw(){const form=!pc.last||pcEdit,host=(pc.url||'').replace('http://',''),on=!!pc.enabled||pcEdit,f=$('#pcForm');$('#pcOn').checked=on;$('#pcBody').hidden=!on;f.hidden=!form;$('#pcBtns').hidden=form;
+ f.querySelector('button').disabled=$('#pcNow').disabled=pc.busy;if(form&&!f.url.value)f.url.value=host;
+ $('#pcSay').textContent=pc.busy?pc.last?tr('Sincronizando…'):tr('Conectando…'):[pc.error||(pc.last?tr`Con ${host}.`:''),pc.last?tr`Última vez: ${whenEnd(pc.last)}.`:''].join(' ').trim()}
+async function pcSet(path,body){const r=await api('/api/sync/'+path,body);if(r.error&&r.enabled===undefined){toast(r.error);return}pc=r;pcDraw()}
+function pcFill(url){const [host,key]=url.replace(/^\w+:\/\//,'').split('#'),f=$('#pcForm');pcEdit=true;setView('set');pcDraw();f.url.value=host.replace(/\/$/,'');f.key.value=decodeURIComponent(key||'');f.scrollIntoView({block:'center'})}
+$('#pcOn').addEventListener('change',e=>{pcEdit=false;pcSet('config',{enabled:e.target.checked})});
+$('#pcForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;pcEdit=false;pcSet('config',{url:f.url.value.trim(),key:f.key.value.trim()})});
+$('#pcNow').addEventListener('click',()=>pcSet('now',{}));
+$('#pcEdit').addEventListener('click',()=>{pcEdit=true;pcDraw();$('#pcForm').key.focus()});
+if(APP)$('#appAdd').hidden=false;
 /* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
 function usb(m){const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
  $('#usb').hidden=false;$('#usbOn').checked=!!m.on;
@@ -1066,11 +1099,11 @@ const relArtists=()=>{const m=new Map;for(const al of albums){const a=al.artist;
 const rnorm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s*[\(\[][^\)\]]*(deluxe|edition|edición|remaster|version|versión|expanded|anniversary|explicit)[^\)\]]*[\)\]]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
 function haveIt(r){const a=rnorm(r.artist),ti=rnorm(r.title);return albums.some(al=>rnorm(al.artist)===a&&rnorm(al.title)===ti)}
 const KIND={album:tr('Álbum'),ep:'EP',single:tr('Sencillo')};
-const when=s=>new Date(s*1000).toLocaleString(LOC,{dateStyle:'medium',timeStyle:'short'});
+const when=s=>new Date(s*1000).toLocaleString(LOC,{dateStyle:'medium',timeStyle:'short'}),whenEnd=s=>when(s).replace(/\.$/,''); /* al final de una oración: «9:05 a.m.» ya trae su punto */
 const kindTxt=k=>{const [p,s]=String(k||'').split(' · ');return(KIND[p]||p)+(s?' · '+s:'')};
 const dateTxt=d=>{if(!d)return tr('Sin fecha');const t=new Date(d.length===10?d+'T12:00':d);if(isNaN(t))return d;const s=t.toLocaleDateString(LOC,d.length===4?{year:'numeric'}:d.length===7?{year:'numeric',month:'long'}:{year:'numeric',month:'long',day:'numeric'});return t>new Date()?tr`Sale el ${s}`:s};
 function drawNews(){const el=$('#news'),items=rel.items.filter(r=>!query||(r.artist+' '+r.title).toLowerCase().includes(query));
- el.innerHTML=`<div class="lhead"><div><h2>${tr('Novedades')}</h2><p>${rel.artists.length?many(rel.artists.length,'Lo que sacó (o anunció) en los últimos 45 días el artista que sigues.','Lo que sacaron (o anunciaron) en los últimos 45 días los {0} artistas que sigues.'):tr('Elige en Complementos los artistas que quieres seguir.')}</p></div>
+ el.innerHTML=`<div class="lhead"><div><h2>${tr('Novedades')}</h2><p>${rel.artists.length?many(rel.artists.length,'Lo que sacó (o anunció) en los últimos 45 días el artista que sigues.','Lo que sacaron (o anunciaron) en los últimos 45 días los {0} artistas que sigues.'):tr('Elige en Configuración los artistas que quieres seguir.')}</p></div>
   <div class="btns" style="margin:0"><button class="btn ghost" data-relcfg>${tr('Elegir artistas')}</button><button class="btn ghost" data-relcheck${rel.checking?' disabled':''}>${rel.checking?tr('Revisando…'):tr('Revisar ahora')}</button></div></div>
   ${rel.checking&&rel.progress?`<p class="stats" style="margin:-14px 0 20px">${tr`Revisando ${esc(rel.progress)}`}</p>`:''}
   ${items.length?`<ul class="rels">${items.map(r=>`<li class="${r.seen?'':'new'}"><span class="rm">${esc(dateTxt(r.date))}</span><b>${esc(r.title)}</b><span class="ra">${esc(r.artist)}</span>
@@ -1085,7 +1118,7 @@ function notifyNew(){const fresh=rel.items.filter(r=>!r.notified);if(!fresh.leng
 async function relLoad(){try{rel=await fetch('/api/releases').then(r=>r.json())}catch(e){return}newsBadge();notifyNew();
  if(view==='news')drawNews();if(view==='set')relStat();clearTimeout(relPollT);if(rel.enabled)relPollT=setTimeout(relLoad,rel.checking?3000:120000)}
 function relStat(){const m=rel.matched||{},miss=rel.artists.filter(a=>m[a]&&!m[a].mb&&!m[a].dz);$('#relCheck').disabled=!rel.artists.length||rel.checking;
- $('#relStat').textContent=!rel.enabled?'':rel.checking?tr`Revisando ${rel.progress||''}…`:(rel.error?rel.error+' ':'')+many(rel.artists.length,'1 artista elegido.','{0} artistas elegidos.')+' '+(rel.last?tr`Última revisión: ${when(rel.last)}.`:tr('Todavía no reviso.'))+(miss.length?' '+tr`No encontré en MusicBrainz ni en Deezer: ${miss.slice(0,6).join(', ')+(miss.length>6?'…':'')}.`:'')}
+ $('#relStat').textContent=!rel.enabled?'':rel.checking?tr`Revisando ${rel.progress||''}…`:(rel.error?rel.error+' ':'')+many(rel.artists.length,'1 artista elegido.','{0} artistas elegidos.')+' '+(rel.last?tr`Última revisión: ${whenEnd(rel.last)}.`:tr('Todavía no reviso.'))+(miss.length?' '+tr`No encontré en MusicBrainz ni en Deezer: ${miss.slice(0,6).join(', ')+(miss.length>6?'…':'')}.`:'')}
 function drawRelArt(){const q=$('#relQ').value.trim().toLowerCase(),sel=new Set(rel.artists),all=relArtists(),known=new Set(all.map(a=>a.name));
  const extra=rel.artists.filter(a=>!known.has(a)).map(name=>({name,discs:0,plays:0}));
  let L=[...extra,...all].filter(a=>!q||a.name.toLowerCase().includes(q));L=[...L.filter(a=>sel.has(a.name)),...L.filter(a=>!sel.has(a.name))].slice(0,250);
@@ -1127,7 +1160,7 @@ async function updLoad(){try{upd=await fetch('/api/update').then(r=>r.json())}ca
   if('Notification'in window&&Notification.permission==='granted')try{new Notification(tr`Surco ${upd.latest} está disponible`,{body:tr('Ábrelo para actualizar.'),icon:'/icon.svg',tag:'surco-upd'})}catch(e){}}}}
 let updWant=false;
 function updStat(){const t=$('#updStat');if(!t)return;
- t.textContent=!upd.enabled?'':tr`Tienes Surco ${upd.version}.`+' '+(upd.checking?tr('Revisando…'):upd.error&&upd.state!=='error'?upd.error:upd.latest?tr`Hay una versión nueva: ${upd.latest}.`:upd.last?tr`Estás al día. Última revisión: ${when(upd.last)}.`:tr('Todavía no reviso.'));
+ t.textContent=!upd.enabled?'':tr`Tienes Surco ${upd.version}.`+' '+(upd.checking?tr('Revisando…'):upd.error&&upd.state!=='error'?upd.error:upd.latest?tr`Hay una versión nueva: ${upd.latest}.`:upd.last?tr`Estás al día. Última revisión: ${whenEnd(upd.last)}.`:tr('Todavía no reviso.'));
  $('#updCheck').disabled=!!upd.checking;$('#updAuto').disabled=upd.kind!=='exe'&&upd.kind!=='source'}
 function updDraw(){updStat();const b=$('#updbar');if(!upd.enabled||!upd.latest){b.hidden=true;return}
  const v=esc(upd.latest),notes=upd.notes?`<button data-un aria-expanded="${notesOpen}">${notesOpen?tr('Ocultar novedades'):tr('Ver novedades')}</button>`:'',pre=notesOpen&&upd.notes?`<pre>${esc(upd.notes)}</pre>`:'';
@@ -1232,7 +1265,7 @@ setTheme(document.documentElement.dataset.theme||'');
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>{const on=x.dataset.s===m;x.setAttribute('aria-pressed',on);if(on)$('#sortBtn span').textContent=x.textContent});try{localStorage.setItem('surco.sort',m)}catch(e){}}
 /* la configuración es una vista más, pero no se queda guardada, y al salir se vuelve a donde se estaba */
 let before='shelf';
-function drawSet(){if(APP)return;drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
+function drawSet(){if(APP){pcLoad();return}drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
  $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();
  $('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();
  $('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled;

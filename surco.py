@@ -2461,7 +2461,7 @@ def mb_credit(ac):
 def meta_mb(aid, skip=0):
     """Busca el disco en MusicBrainz y agrega propuestas (desmarcadas en la interfaz) donde difiere."""
     if not (meta_cfg()["enabled"] and meta_cfg()["mb"]):
-        raise Bad(tr("Activa «Comparar con MusicBrainz» en Complementos primero."))
+        raise Bad(tr("Activa «Comparar con MusicBrainz» en Configuración primero."))
     T = album_tracks(aid)
     artist, album = T[0]["alartist"], T[0]["altitle"]
     q = f'artist:"{artist.replace(chr(34), "")}" AND release:"{album.replace(chr(34), "")}"'
@@ -2929,7 +2929,7 @@ def meta_post(act, data):
         meta_set(**kw)
         return meta_state()
     if not meta_cfg()["enabled"]:
-        raise Bad(tr("Activa «Revisar metadatos» en Complementos primero."))
+        raise Bad(tr("Activa «Revisar metadatos» en Configuración primero."))
     if act == "mb":
         try:
             return meta_mb(str(data.get("id", "")), max(0, int(data.get("skip") or 0)))
@@ -3519,8 +3519,9 @@ SUB_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 *{box-sizing:border-box}body{margin:0 auto;max-width:480px;padding:28px 20px;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
 h1{font-size:26px;margin:0 0 6px}p{color:var(--mute);margin:0 0 20px}div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px}
 label{display:block;color:var(--mute);font-size:14px}input{width:100%;border:0;background:none;color:inherit;font:600 17px ui-monospace,monospace;padding:4px 0 10px;outline-offset:4px}
-button{width:100%;min-height:48px;border:0;border-radius:24px;background:var(--ink);color:var(--bg);font:600 16px system-ui,sans-serif}</style>
-<h1>{{Conectar con Surco}}</h1><p id="t">{{En tu app, agrega un servidor <b>Subsonic</b> o <b>Navidrome</b> y pega estos tres datos.}}</p>
+button,a{width:100%;min-height:48px;border:0;border-radius:24px;background:var(--ink);color:var(--bg);font:600 16px system-ui,sans-serif}
+a{display:grid;place-items:center;text-decoration:none;margin:14px 0 24px}[hidden]{display:none}</style>
+<h1>{{Conectar con Surco}}</h1><a id="o" hidden>{{Abrir en la app de Surco}}</a><p id="t">{{En tu app, agrega un servidor <b>Subsonic</b> o <b>Navidrome</b> y pega estos tres datos.}}</p>
 <main id="m" hidden><div><label for="a">{{Dirección}}</label><input id="a" readonly><button data-c="a">{{Copiar dirección}}</button></div>
 <div><label for="u">{{Usuario}}</label><input id="u" readonly value="surco"><button data-c="u">{{Copiar usuario}}</button></div>
 <div><label for="k">{{Contraseña}}</label><input id="k" readonly><button data-c="k">{{Copiar contraseña}}</button></div></main>
@@ -3528,7 +3529,8 @@ button{width:100%;min-height:48px;border:0;border-radius:24px;background:var(--i
 const $=i=>document.getElementById(i);let k=decodeURIComponent(location.hash.slice(1));
 try{if(k)sessionStorage.k=k;else k=sessionStorage.k||''}catch(e){}
 history.replaceState(null,'',location.pathname);
-if(k){$('a').value=location.origin;$('k').value=k;$('m').hidden=false}else $('t').textContent='{{Escanea otra vez el código QR de Surco: está en Complementos, en «Servidor para otras apps».}}';
+if(k){$('a').value=location.origin;$('k').value=k;$('m').hidden=false;
+if(/Android/.test(navigator.userAgent)){$('o').href='surco://'+location.host+'/#'+encodeURIComponent(k);$('o').hidden=false}}else $('t').textContent='{{Escanea otra vez el código QR de Surco: está en Configuración, en «Servidor para otras apps».}}';
 document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const i=$(b.dataset.c);i.focus();i.setSelectionRange(0,i.value.length);
 let ok=false;try{ok=document.execCommand('copy')}catch(e){}
 const t=b.textContent;b.textContent=ok?'{{Copiado}}':'{{Mantén presionado el texto para copiarlo}}';$('s').textContent=b.textContent;setTimeout(()=>{b.textContent=t},1800)});

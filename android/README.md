@@ -54,6 +54,7 @@ Todos los mensajes son JSON en texto.
 - El permiso de música alcanza para leer los `.m3u8` y los `.lrc` que están junto a ella. Los `.txt` no: para Android son documentos.
 - `/api/status` trae además `permiso`: `false` mientras la app no pueda leer la música.
 - Importar y exportar listas (`/api/playlists/import` y `/api/playlists/<id>/export`) no llevan ruta: la app abre el selector de archivos de Android. Si el usuario lo cierra sin elegir, `data` es `{cancelado:true}`.
+- `/api/sync` dice cómo va el complemento de sincronizar: `{enabled, url, last, busy, error}`. Se cambia con `POST /api/sync/config` (`enabled`, o `url` y `key`) y se pide con `POST /api/sync/now`. La contraseña entra, pero nunca sale.
 - `v` numera las órdenes. La app contesta **cada orden** con un `estado` que lleva su número, y la página ignora los estados anteriores a su última orden. Así un aviso que venía en camino no deshace lo que el usuario acaba de tocar.
 
 ### De la app a la página
@@ -69,6 +70,8 @@ Todos los mensajes son JSON en texto.
 | `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
 | `{ev:"sonido", parejo, mezcla, medidas, pistas}` | Cómo quedó el sonido, y cuántas de las pistas traen su volumen medido. Se manda al saludar, al cambiarlo y cuando cambia la biblioteca |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
+| `{ev:"complementos"}` | Cambió cómo va un complemento: la página lo vuelve a preguntar |
+| `{ev:"conectar", url}` | Abrieron un enlace `surco://dirección/#contraseña`. La página pone los datos en el formulario; conectarse lo decide el usuario |
 
 ## Salida USB exacta («bit-perfect»)
 
@@ -115,5 +118,21 @@ Android Auto se conecta al servicio de la app (`MediaLibraryService`), pide los 
 - Una app que no viene de Google Play no aparece en el coche hasta permitirlo: en los ajustes de Android Auto, tocar varias veces «Versión» para activar el modo de desarrollador, y en su menú, «Fuentes desconocidas».
 
 Android Auto es de Google y no se puede instalar en un celular virtual cualquiera. Las pruebas usan `coche/`, que se conecta y pide las cosas igual (la clase `Car` de `tests/celular.py`); hay que construirlo aparte con `gradle :coche:assembleDebug`.
+
+## Complementos
+
+Vienen apagados y son lo único que usa la red: la página no puede salir a ella (`blockNetworkLoads`). Todo pasa por `Web.kt`, que sin cifrar solo habla con direcciones de la casa. Las contraseñas van en `noBackupFilesDir`, que Android no copia a la nube ni a otro teléfono.
+
+### Sincronizar con la computadora
+
+La app se conecta al «Servidor para otras apps» de `surco.py`, el mismo de Subsonic que usan otros reproductores (`Pc.kt`). La computadora no necesita nada nuevo: sirve desde la versión 1.2.0. Lo hace al abrir la app, 10 s después de cambiar una lista y cuando se pide. Cómo se decide (`Merge.kt`, `Sync.kt`):
+
+- **Qué canción es cuál:** por su identificador, por su clave, o por artista, título y duración. No se copia música: de lo que el teléfono no tiene se guarda la clave, y aparece cuando llegue el archivo.
+- **Listas:** cada lista recuerda cuál es su pareja y cómo quedaron las dos la última vez. Así se sabe quién agregó, quitó, reacomodó o cambió el nombre, y lo de un lado pasa al otro. Si las dos cambiaron se juntan, y el orden es el del teléfono. La primera vez se emparejan por nombre y se juntan.
+- **Borrar:** si la borraron en un lado y nadie la cambió en el otro, se borra; si la cambiaron, se queda. Si faltan todas a la vez, quizá es otra computadora: no se borra ninguna, salvo que las reproducciones digan que es la misma.
+- **Lo que un lado no encuentra** (un disco duro sin conectar, una canción que no tiene) no cuenta como quitado.
+- **Reproducciones:** cada lado suma lo que se oyó en el otro. Se apunta antes de mandarlo, para que una respuesta perdida no cuente doble.
+
+`SyncTest.kt` lo prueba contra el `surco.py` de verdad, con dos bibliotecas que no son iguales.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.

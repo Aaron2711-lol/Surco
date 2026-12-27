@@ -54,6 +54,10 @@ class Library(private val store: Store, private val files: Files, private val ch
     private var busy = false
     private var again = false
     @Volatile private var stale = false
+    private val turn = Any()
+
+    /** Lo cambian el escaneo y el hilo principal: sin turnos, uno podría borrar lo que acaba de anotar el otro. */
+    private fun say(new: Status.() -> Status) = synchronized(turn) { status = status.new() }
 
     @Synchronized fun shelf() = shelf ?: build().also { shelf = it }
 
@@ -91,6 +95,12 @@ class Library(private val store: Store, private val files: Files, private val ch
         return rescan()
     }
 
+    /** Cambiaron las listas o las reproducciones, pero no la música: la página y el coche deben volver a preguntar. */
+    fun touch() {
+        say { copy(version = version + 1) }
+        changed()
+    }
+
     /** Un escaneo a la vez. Si piden otro mientras tanto, se repite al terminar: algo pudo cambiar a la mitad. */
     fun scan() {
         synchronized(this) {
@@ -110,7 +120,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     private fun pass() {
         if (!files.allowed) return
-        status = Status(scanning = true, phase = tr("Buscando archivos"), version = status.version)
+        say { Status(scanning = true, phase = tr("Buscando archivos"), version = version) }
         changed()
         var error = ""
         var news = false
@@ -120,7 +130,7 @@ class Library(private val store: Store, private val files: Files, private val ch
             val todo = found.filter { known[it.path] != Stamp(it.mtime, it.size, it.media) }
             val present = found.mapTo(HashSet()) { it.path }
             val gone = known.keys.filter { it !in present && !files.away(it) }
-            status = status.copy(phase = tr("Leyendo etiquetas"), found = found.size, total = todo.size)
+            say { copy(phase = tr("Leyendo etiquetas"), found = found.size, total = todo.size) }
             val sheets = files.lists()
             val music = todo.isNotEmpty() || gone.isNotEmpty() || stale
             stale = false
@@ -129,7 +139,7 @@ class Library(private val store: Store, private val files: Files, private val ch
             try {
                 for (some in todo.chunked(100)) {
                     store.save(pool.invokeAll(some.map { Callable { read(it) } }).map { it.get() })
-                    status = status.copy(done = status.done + some.size)
+                    say { copy(done = done + some.size) }
                 }
             } finally {
                 pool.shutdownNow()
@@ -147,7 +157,7 @@ class Library(private val store: Store, private val files: Files, private val ch
                 lists = null
             }
         }
-        status = status.copy(scanning = false, phase = "", version = if (news || status.version == 0) status.version + 1 else status.version, error = error)
+        say { copy(scanning = false, phase = "", version = if (news || version == 0) version + 1 else version, error = error) }
         changed()
     }
 

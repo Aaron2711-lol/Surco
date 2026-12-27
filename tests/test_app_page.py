@@ -59,7 +59,7 @@ class App(PageBase):
         self.assertTrue(self.b.js(shown.format("'#sleepBtn'")))
         self.tuned()
         check("#theme", "#dirs", "#m3u", "#updOn", "#relOn", "#lnOn", "#mtOn", "#sbOn", "#settings [data-pickdir]")
-        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Acerca de Surco"])
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Complementos", "Acerca de Surco"])
 
     def test_the_app_chooses_the_files(self):
         """En el celular no se escriben rutas: importar y exportar abren el selector de Android."""
@@ -343,6 +343,61 @@ class App(PageBase):
         self.assertTrue(self.b.js("document.querySelector('#usbOn').checked"))
         says({"estado": "lista", "bits": 24, "hz": 96000, "dac": "<b>x</b>"}, "«<b>x</b>»")
         self.assertFalse(self.b.js("document.querySelector('#usbOn').checked"))
+
+    def test_connecting_with_the_computer(self):
+        say, body = "document.querySelector('#pcSay').textContent", "document.querySelector('#pcBody').checkVisibility()"
+        shown = lambda sel: self.b.js(f"document.querySelector('{sel}').checkVisibility()")
+        self.tuned()
+        self.assertFalse(self.b.js(body))
+        self.b.js("document.querySelector('#pcOn').click()")
+        self.b.wait(body)
+        self.assertEqual(self.ops("post")[-1]["body"], {"enabled": True})
+        self.assertTrue(shown("#pcForm") and not shown("#pcNow"))
+        # lo que no se entiende se dice, y lo escrito se queda para corregirlo
+        self.b.js("app.answer={'/api/sync/config':{error:'Esa dirección no está bien escrita.'}}")
+        self.b.js("document.querySelector('#pcForm [name=url]').value='hola mundo';document.querySelector('#pcForm [name=key]').value='abc'")
+        self.b.tap("#pcForm button")
+        self.b.wait("document.querySelector('#toast').textContent==='Esa dirección no está bien escrita.'")
+        self.assertEqual(self.b.js("document.querySelector('#pcForm [name=key]').value"), "abc")
+        self.b.js("app.answer={'/api/sync/config':{busy:true}};document.querySelector('#pcForm [name=url]').value='192.168.1.71'")
+        self.b.tap("#pcForm button")
+        self.b.wait(f"{say}==='Conectando…'")
+        self.assertEqual(self.ops("post")[-1]["body"], {"url": "192.168.1.71", "key": "abc"})
+        self.assertTrue(self.b.js("document.querySelector('#pcForm button').disabled"))
+        # la contraseña estaba mal: el formulario sigue ahí
+        self.b.js("Object.assign(app.sync,{url:'http://192.168.1.71:4533',busy:false,error:'La contraseña no es la que dice tu computadora.'});app.send({ev:'complementos'})")
+        self.b.wait(f"{say}==='La contraseña no es la que dice tu computadora.'")
+        self.assertTrue(shown("#pcForm") and not self.b.js("document.querySelector('#pcForm button').disabled"))
+        self.b.js("app.answer={'/api/sync/config':{busy:true,error:''}}")
+        self.b.tap("#pcForm button")
+        self.b.wait(f"{say}==='Conectando…'")
+        self.b.js("Object.assign(app.sync,{url:'http://192.168.1.71:4533',busy:false,last:1767200000});app.send({ev:'complementos'})")
+        self.b.wait("document.querySelector('#toast').textContent.startsWith('Listo:')")
+        self.assertTrue(shown("#pcNow") and not shown("#pcForm"))
+        self.assertRegex(self.b.js(say), r"^Con 192\.168\.1\.71:4533\. Última vez: 31 dic 2025, 10:53\sa\.\s?m\.$")
+        self.assertEqual(self.b.js("document.querySelector('#pcForm [name=key]').value"), "")
+        # de ahí en adelante
+        self.b.js("app.answer={'/api/sync/now':{busy:true}}")
+        self.b.tap("#pcNow")
+        self.b.wait(f"{say}==='Sincronizando…'&&document.querySelector('#pcNow').disabled")
+        self.b.js("Object.assign(app.sync,{busy:false,error:'No encontré tu computadora.'});app.send({ev:'complementos'})")
+        self.b.wait(f"{say}.startsWith('No encontré tu computadora. Última vez: ')")
+        self.b.tap("#pcEdit")
+        self.assertTrue(shown("#pcForm"))
+        self.assertEqual(self.b.js("document.querySelector('#pcForm [name=url]').value"), "192.168.1.71:4533")
+        self.b.js("document.querySelector('#pcOn').click()")
+        self.b.wait("!" + body)
+        self.assertEqual(self.ops("post")[-1]["body"], {"enabled": False})
+
+    def test_a_link_only_fills_the_form(self):
+        """El botón de la página del código QR abre la app con los datos puestos. Conectarse lo decide el usuario."""
+        self.send({"ev": "conectar", "url": "http://192.168.1.71:4533/#ab%20c"})
+        self.b.wait("document.querySelector('#pcForm').checkVisibility()")
+        self.assertEqual(self.b.js("['url','key'].map(n=>document.querySelector('#pcForm').elements[n].value)"), ["192.168.1.71:4533", "ab c"])
+        self.assertFalse([m for m in self.ops("post") if m["path"].startswith("/api/sync")])
+        self.b.tap("#pcForm button")
+        self.b.wait("app.ops('post').some(m=>m.path==='/api/sync/config')")
+        self.assertEqual(self.ops("post")[-1]["body"], {"url": "192.168.1.71:4533", "key": "ab c"})
 
     def test_lists_in_files(self):
         """Un .m3u8 del teléfono es una lista más, pero manda el archivo: para editarla se le hace una copia."""

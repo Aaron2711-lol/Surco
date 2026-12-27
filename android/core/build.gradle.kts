@@ -42,6 +42,7 @@ tasks.test {
     val english = rootDir.parentFile.resolve("web/en.json")
     inputs.file(english)
     systemProperty("surco.ingles", english.path)
+    systemProperty("surco.programa", rootDir.parentFile.resolve("surco.py").path) // la sincronización se prueba contra el Surco de verdad
     maxHeapSize = "256m" // como la memoria de una app en un celular
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

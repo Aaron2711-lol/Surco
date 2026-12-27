@@ -718,6 +718,82 @@ class Phone(Base):
         self.assertEqual(sh(f"pidof {APP}"), pid)
         self.now("Norte")
 
+    def test_30_in_step_with_the_computer(self):
+        """El Surco de este proceso hace de computadora: las listas, los favoritos y las reproducciones quedan iguales en los dos lados."""
+        name = lambda ps: {p["name"]: [k.rsplit("|", 1)[1] for k in p["items"]] for p in ps if not p.get("file")}
+        pc, phone = lambda: name(surco.pl_all()), lambda: name(self.page.js("fetch('/api/playlists').then(r=>r.json())"))
+        plays = lambda: {t: x["plays"] for t, x in self.tracks().items() if x["plays"]}
+        say, song = "document.querySelector('#pcSay').textContent", {t["title"]: t["pk"] for a in self.want["albums"] for t in a["tracks"]}
+        home = re.search(r"default via (\S+)", sh("ip route show table all"))[1]
+        with socket.socket() as s:
+            s.bind(("0.0.0.0", 0))
+            port = s.getsockname()[1]
+        password = surco.sub_post("config", {"enabled": True, "port": port})["password"]
+        self.addCleanup(surco.sub_post, "config", {"enabled": False})
+        there = surco.pl_create("De la computadora", [song["Norte"], song["Este"]])["id"]
+        surco.fav_set([song["Oeste"]], True)
+        for _ in range(3):
+            surco.count_play(song["Norte"])
+        self.new_list("Del teléfono")
+        before = plays()
+
+        def connect(key):
+            self.page.js(f"{{const f=document.querySelector('#pcForm');f.url.value='{home}:{port}';f.key.value={json.dumps(key)}}}")
+            self.page.tap("#pcForm button")
+        self.page.js("document.querySelector('#rClose').click()")
+        self.page.tap("#setBtn")
+        self.switch("#pcOn", True)
+        self.page.wait("document.querySelector('#pcForm').checkVisibility()")
+        connect("no es esta")
+        self.page.wait(f"{say}==='La contraseña no es la que dice tu computadora.'")
+        connect(password)
+        self.page.wait("document.querySelector('#toast').textContent.startsWith('Listo:')", 20)
+        self.assertEqual(phone(), pc())
+        self.assertLessEqual({"Del teléfono", "De la computadora", "Favoritos"}, phone().keys())
+        self.assertEqual(plays(), {**before, "Norte": before.get("Norte", 0) + 3})
+        self.assertEqual(plays(), {t["title"]: t["plays"] for a in json.loads(surco.build_library()["json"])["albums"] for t in a["tracks"] if t["plays"]})
+        # la contraseña no sale de la app, y la página no puede salir a la red
+        self.assertNotIn(password, self.page.js("fetch('/api/sync').then(r=>r.text())"))
+        self.assertEqual(self.page.js(f"fetch('http://{home}:{port}/',{{mode:'no-cors'}}).then(()=>'salió',()=>'no')"), "no")
+        # lo que cambia allá llega con el botón, y la vista abierta se pone al día
+        surco.pl_action(there, "add", {"keys": [song["Sur"]]})
+        self.page.tap("#pcNow")
+        until("la canción nueva", lambda: phone()["De la computadora"] == ["norte", "este", "sur"])
+        self.page.tap('#view [data-v="lists"]')
+        self.page.wait("[...document.querySelectorAll('.crate')].some(b=>/De la computadora.*3 pistas/s.test(b.textContent))")
+        # lo que cambia aquí se manda solo
+        mine = next(p["id"] for p in self.page.js("fetch('/api/playlists').then(r=>r.json())") if p["name"] == "Del teléfono")
+        self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'post',n:1e6,path:'/api/playlists/{mine}/remove',body:{{positions:[0]}}}}))")
+        until("la computadora", lambda: pc()["Del teléfono"] == ["sur", "este", "oeste"], 25)
+        # la computadora se apaga y vuelve; mientras tanto se cerró la app
+        surco.sub_post("config", {"enabled": False})
+        self.page.tap("#setBtn")
+        self.page.tap("#pcNow")
+        self.page.wait(f"{say}.startsWith('No encontré tu computadora.')")
+        surco.sub_post("config", {"enabled": True})
+        surco.pl_action(there, "delete", {})
+        sh(f"am force-stop {APP}")
+        self.launch()
+        until("que se quite la que borraron allá", lambda: "De la computadora" not in phone())
+        self.assertEqual(phone(), pc())
+        self.page.tap("#setBtn")
+        self.switch("#pcOn", False)
+        self.page.wait("!document.querySelector('#pcBody').checkVisibility()")
+
+    def test_31_the_link_of_the_code(self):
+        """El botón de la página que abre el código QR trae los datos. Conectarse lo decide el usuario."""
+        for closed in (False, True):
+            if closed:
+                sh(f"am force-stop {APP}")
+            sh(f"am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'surco://192.168.1.{closed:d}:4533/#ab%20c' {APP}")
+            self.attach()
+            self.page.wait("document.querySelector('#pcForm').checkVisibility()")
+            self.assertEqual(self.page.js("['url','key'].map(n=>document.querySelector('#pcForm').elements[n].value)"), [f"192.168.1.{closed:d}:4533", "ab c"])
+        time.sleep(1)
+        got = self.page.js("fetch('/api/sync').then(r=>r.json())")
+        self.assertFalse(got["enabled"])
+        self.assertNotIn("192.168.1.", got["url"])
+
     def test_28_sleeping_when_the_song_ends(self):
         self.disc("Faro largo")
         for blend in (False, True):

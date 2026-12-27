@@ -69,8 +69,21 @@ class MainActivity : Activity() {
         asked(intent)
     }
 
-    /** «Ok Google, pon Los Faros en Surco». */
+    private var link: String? = null
+
+    /** Los datos de la computadora, si venían en un enlace. Solo se ponen en la pantalla: conectarse lo decide el usuario. */
+    private fun fill() {
+        val page = app.page ?: return
+        link?.let { page(JSONObject().put("ev", "conectar").put("url", it).toString()) }
+        link = null
+    }
+
+    /** «Ok Google, pon Los Faros en Surco», o el enlace del código QR. */
     private fun asked(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            link = intent.dataString
+            return fill()
+        }
         if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         val wish = wish(intent.getStringExtra(SearchManager.QUERY), intent.extras)
         app.remote // que recuerde la cola
@@ -94,6 +107,7 @@ class MainActivity : Activity() {
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true // recuerda la vista y el orden
         w.settings.allowContentAccess = false
+        w.settings.blockNetworkLoads = true // la página no sale a la red: lo que necesita se lo da Site
         w.setBackgroundColor(getColor(R.color.fondo))
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
@@ -135,6 +149,7 @@ class MainActivity : Activity() {
                 app.remote.receive(m)
                 app.usb?.tell()
                 app.tellTaste()
+                fill()
             }
             else -> app.remote.receive(m)
         }
@@ -145,7 +160,10 @@ class MainActivity : Activity() {
         when {
             path == "/api/playlists/import" -> import(answer)
             list != null -> export(list, answer)
-            else -> work(answer) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en el celular.")) }
+            else -> work({
+                answer(it)
+                if (path.startsWith("/api/playlists")) app.edited()
+            }) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en el celular.")) }
         }
     }
 
@@ -235,6 +253,7 @@ class MainActivity : Activity() {
         player = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         app.remote.tell()
         refresh()
+        app.partner.wake()
     }
 
     override fun onStop() {

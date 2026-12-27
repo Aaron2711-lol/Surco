@@ -104,6 +104,13 @@ class LibraryTest {
         assertEquals(false, library.status.scanning)
     }
 
+    /** Lo pide el hilo principal cuando llega algo de la computadora, y a la vez puede haber un escaneo contando sus archivos. */
+    @Test fun newsFromTwoThreadsAreAllCounted() {
+        val before = library.status.version
+        List(2) { kotlin.concurrent.thread { repeat(20_000) { library.touch() } } }.forEach { it.join() }
+        assertEquals(before + 40_000, library.status.version)
+    }
+
     @Test fun reopeningDoesNotStartFromZero() {
         val again = Library(store, folder)
         assertEquals(1, again.status.version)

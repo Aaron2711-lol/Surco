@@ -34,6 +34,12 @@ class Playlist(val id: Long, val name: String, val created: Double, val items: L
         .apply { if (favorites) put("fav", true) }.apply { if (file != null) put("archivo", file).put("faltan", missing) }
 }
 
+/** Una lista del teléfono y su pareja en la computadora (far, hecha en made), como quedaron la última vez. Las canciones, por su clave de aquí. */
+class Twin(val list: Long, val far: String, val made: String, val name: String, val farName: String, val items: List<String>, val farItems: List<String>)
+
+/** Las reproducciones de una canción: cuántas faltaban aquí y cuántas son en total. */
+class Shared(val key: String, val more: Int, val total: Int)
+
 /** Lo que cambia cuando cambia un archivo. */
 data class Stamp(val mtime: Long, val size: Long, val media: Long)
 
@@ -153,6 +159,47 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
         }
     }
 
+    // ---------- lo que comparte con la computadora
+    /** Las listas que están en los dos lados, y cómo quedó cada una la última vez. */
+    fun twins() = sql.query("SELECT list,far,made,name,far_name,items,far_items FROM twins") { r ->
+        fun list(i: Int) = JSONArray(r.text(i)!!).let { a -> List(a.length()) { a.getString(it) } }
+        Twin(r.long(0), r.text(1)!!, r.text(2)!!, r.text(3)!!, r.text(4)!!, list(5), list(6))
+    }
+
+    fun part(list: Long) = sql.run("DELETE FROM twins WHERE list=?", list)
+
+    /**
+     * Deja la lista como t, la crea si t.list es 0 y la borra si t es null; y recuerda con cuál hace pareja. was: como estaba al empezar.
+     * Si mientras tanto el usuario la cambió no se toca, y contesta que no: la próxima vez se verá qué cambió.
+     */
+    fun settle(was: Playlist?, t: Twin?): Boolean = sql.atomic {
+        if (was != null) {
+            val now = playlists().firstOrNull { it.id == was.id }
+            if (now?.items != was.items || now.name != was.name) return@atomic false
+        }
+        if (was != null && t == null) {
+            delete(was.id)
+            part(was.id)
+        } else if (t != null) {
+            val id = was?.id ?: create(t.name, emptyList()).id
+            if (t.items != was?.items) fill(id, t.items)
+            if (was != null && t.name != was.name) rename(id, t.name)
+            sql.run("INSERT OR REPLACE INTO twins VALUES(?,?,?,?,?,?,?)", id, t.far, t.made, playlist(id).name, t.farName, "${JSONArray(t.items)}", "${JSONArray(t.farItems)}")
+        }
+        true
+    }
+
+    /** Cuántas reproducciones de cada canción ya sabe la computadora. */
+    fun shared() = sql.query("SELECT key,n FROM shared") { it.text(0)!! to it.long(1).toInt() }.toMap()
+
+    /** Suma a cada canción las que le faltaban aquí, y apunta el total que ya es de los dos. */
+    fun share(all: List<Shared>) = sql.atomic {
+        for (s in all) {
+            if (s.more > 0) sql.run("INSERT INTO plays VALUES(?,?,0) ON CONFLICT(key) DO UPDATE SET n=n+excluded.n", s.key, s.more)
+            sql.run("INSERT OR REPLACE INTO shared VALUES(?,?)", s.key, s.total)
+        }
+    }
+
     internal companion object {
         val LOUDNESS = listOf("gain", "peak", "album_gain", "album_peak")
         val TABLES = listOf(
@@ -165,6 +212,8 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
             "CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_key TEXT NOT NULL, PRIMARY KEY(playlist_id, pos))",
             "CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key))",
             "CREATE TABLE IF NOT EXISTS saved(key TEXT PRIMARY KEY, value TEXT)",
+            "CREATE TABLE IF NOT EXISTS twins(list INTEGER PRIMARY KEY, far TEXT, made TEXT, name TEXT, far_name TEXT, items TEXT, far_items TEXT)",
+            "CREATE TABLE IF NOT EXISTS shared(key TEXT PRIMARY KEY, n INTEGER)",
         )
     }
 }
