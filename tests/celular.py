@@ -231,7 +231,9 @@ class Base(unittest.TestCase):
             self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 30)
             self.page.js("{while(!document.querySelector('#rec').hidden)document.querySelector('#rClose').click();document.querySelector('#shelf').dispatchEvent(new Event('scroll'));document.querySelector('#view [data-v=shelf]').click()}")
         if TASTE:
+            want = json.loads(TASTE)
             self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'sonido',...{TASTE}}}))")
+            self.page.wait(f"['even','blend'].map(n=>document.querySelector('#'+n+'On').checked).join()==='{bool(want.get('parejo'))},{bool(want.get('mezcla'))}'.toLowerCase()")
         self.page.errors.clear()
 
     def tearDown(self):
@@ -912,9 +914,13 @@ class Phone(Base):
         self.play("Faro largo")
         try:
             fill()
-            got = self.page.js("""new Promise(r=>{SurcoNative.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.n===9001)r(m.data)});
-              SurcoNative.postMessage(JSON.stringify({op:'post',n:9001,path:'/api/playlists',body:{name:'No cabe',keys:[]}}))})""")
-            self.assertIn(said, got.get("error", ""))
+            made, why = self.page.js("""(async()=>{const made=[];
+              for(let n=9001;n<9010;n++){ // las primeras todavía caben en lo que la base ya tenía apartado
+                const d=await new Promise(r=>{SurcoNative.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.n===n)r(m.data)});
+                  SurcoNative.postMessage(JSON.stringify({op:'post',n,path:'/api/playlists',body:{name:'Grande '+n,keys:Array.from({length:5000},(_,i)=>(i+'|').padEnd(600,'x'))}}))});
+                if(d.error)return[made,d.error];made.push(d.playlist.name)}
+              return[made,'']})()""")
+            self.assertIn(said, why)
             self.sounds("Norte")
             sh(f"am force-stop {APP}")
             fill()
@@ -925,7 +931,8 @@ class Phone(Base):
         time.sleep(1)
         self.launch()
         self.page.wait(self.has("Faro largo"), 20)
-        self.assertNotIn("No cabe", self.page.js("fetch('/api/playlists').then(r=>r.text())"))
+        self.assertEqual(self.page.js("fetch('/api/playlists').then(r=>r.json()).then(p=>p.filter(x=>x.name.startsWith('Grande ')).map(x=>[x.name,x.items.length]))"),
+                         [[n, 5000] for n in made])  # enteras o nada
 
     def test_28_sleeping_when_the_song_ends(self):
         self.disc("Faro largo")

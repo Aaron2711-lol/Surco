@@ -57,9 +57,13 @@ class PhoneSql(context: Context) : SQLiteOpenHelper(context, "surco.db", null, 1
             beginTransactionNonExclusive()
             try {
                 body().also { setTransactionSuccessful() }
-            } finally {
-                endTransaction()
-            }
+            } catch (e: Exception) {
+                try {
+                    endTransaction()
+                } catch (_: SQLiteException) { // sin espacio, SQLite ya la deshizo solo, y se queja de que se lo pidan
+                }
+                throw e
+            }.also { endTransaction() }
         }
     }
 
