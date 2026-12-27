@@ -286,7 +286,7 @@ class Page(Running):
         self.assertIn("Where does your music live?", self.b.js(READ))
         self.clean("estante")
         self.go(('#sort [data-s="artist"]', "Various artists"), ('#sort [data-s="plays"]', "Yet to discover"), ('#view [data-v="pile"]', "The Lanterns"),
-                ('#view [data-v="shelf"]', "Mixtape"), ('#sort [data-s="genre"]', "Uncategorized"), ("#openCfg", "Music folders"), ("#cfgClose", "How to dig"))
+                ('#view [data-v="shelf"]', "Mixtape"), ('#sort [data-s="genre"]', "Uncategorized"), ("#setBtn", "Music folders"), ("#setBtn", "Mixtape"))
         self.b.js("const q=document.querySelector('#q');q.value='zzz';q.dispatchEvent(new Event('input'))")
         self.b.wait("document.body.innerText.includes('No album matches your search.')")
         self.clean("búsqueda")
@@ -309,9 +309,9 @@ class Page(Running):
 
     def test_add_ons(self):
         self.post("/api/subsonic/config", {"port": self.other})
-        self.go(("#openAddons", "Online lyrics"), ("#updOn+span", "I couldn’t reach GitHub"), ("#lnOn+span", "Online lyrics are on."),
+        self.go(("#setBtn", "Online lyrics"), ("#updOn+span", "I couldn’t reach GitHub"), ("#lnOn+span", "Online lyrics are on."),
                 ("#mtOn+span", "The metadata check is on"), ("#sbOn+span", "Connect your phone"), ("#relOn+span", "Pick my 30 most played"),
-                ("#relTop", "artists chosen."), ("#relForget", "Your music and playlists aren’t touched."), ("#askNo", "Online lyrics"), ("#adClose", "How to dig"))
+                ("#relTop", "artists chosen."), ("#relForget", "Your music and playlists aren’t touched."), ("#askNo", "Online lyrics"))
         self.go(('#view [data-v="news"]', "Choose artists"), ('#view [data-v="meta"]', "Find duplicates"), ('.mlist [data-ma]', "Ignore this album"),
                 ("[data-mback]", "Warnings only"), ("[data-mdups]", "duplicate"))
 
@@ -325,6 +325,7 @@ class PageInTheApp(Page):
         self.b.js(f"app.send({json.dumps(m)})")
 
     def test_sound(self):
+        self.go(("#setBtn", "About Surco"))
         for on in (False, True):
             self.send(ev="sonido", parejo=on, mezcla=5 * on, medidas=2 + on, pistas=8)
             for how in ("sin", "no", "lista", "si", "pista", "fallo"):

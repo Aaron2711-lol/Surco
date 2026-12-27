@@ -1,5 +1,6 @@
 """La página en el escritorio: reproducir, cola, listas y letra, en un Chromium sin ventana y con audio de verdad."""
 import json, os, tempfile, threading, unittest
+from unittest import mock
 from http.server import ThreadingHTTPServer
 from tests.base import surco, sample
 from tests.browser import CHROME, Browser
@@ -104,11 +105,95 @@ class Desktop(PageBase):
             self.b.cmd("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": system}])
             self.assertEqual(self.b.js(bg), auto)
             for pick, color in (("dark", night), ("light", day), ("", auto)):
+                self.b.tap("#setBtn")
                 self.b.tap(f'#theme [data-t="{pick}"]')
                 self.assertEqual(self.b.js(bg), color)
                 self.load()
                 self.assertEqual(self.b.js(bg), color, f"{pick} con el sistema en {system}")
                 self.assertEqual(self.b.js("[...document.querySelectorAll('#theme [aria-pressed=true]')].map(b=>b.dataset.t)"), [pick])
+
+    def view(self, name):
+        """Se ve esa vista y ninguna otra."""
+        self.b.wait(f"""['shelf','pile','lists','settings'].filter(v=>document.getElementById(v).checkVisibility()).join()==={json.dumps(name)}""")
+
+    def test_settings(self):
+        """Lo que no es la música vive en su propia vista, y al salir se vuelve a donde se estaba."""
+        pressed = "[...document.querySelectorAll('header [aria-pressed=true]')].filter(e=>e.checkVisibility()).map(e=>e.dataset.v)"
+        inside = """['#theme','#dirs','#m3u','#updOn','#relOn','#lnOn','#mtOn','#sbOn','#ver'].filter(s=>!document.querySelector('#settings '+s))"""
+        self.assertEqual(self.b.js(inside), [])
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#side button')].filter(e=>e.checkVisibility()).map(e=>e.id)"), ["rescan"])
+        self.b.tap('#view [data-v="lists"]')
+        self.view("lists")
+        for leave in (lambda: self.b.tap("#setBtn"), lambda: self.b.key("Escape", vk=27), lambda: self.b.tap('#view [data-v="lists"]')):
+            self.b.tap("#setBtn")
+            self.view("settings")
+            self.assertEqual(self.b.js(pressed), ["set"])
+            leave()
+            self.view("lists")
+            self.assertEqual(self.b.js(pressed), ["lists"])
+        self.b.tap("#setBtn")
+        self.assertIn(surco.VERSION, self.b.text("#ver"))
+        self.load()  # no se queda guardada: Surco abre en la música
+        self.view("lists")
+        self.b.tap('#view [data-v="pile"]')
+        self.b.tap("#setBtn")
+        self.b.js("{const q=document.querySelector('#q');q.value='marea';q.dispatchEvent(new Event('input'))}")
+        self.view("pile")  # buscar un disco lleva a los discos
+
+    def test_top_bar_fits(self):
+        """Con todas las vistas encendidas, la barra de arriba sigue en un renglón y el texto del buscador se lee completo."""
+        self.addCleanup(self.b.cmd, "Emulation.clearDeviceMetricsOverride")
+        for w in (1024, 1200, 1280, 1920):
+            self.b.cmd("Emulation.setDeviceMetricsOverride", width=w, height=800, deviceScaleFactor=1, mobile=False)
+            self.b.js("document.querySelector('#newsBtn').hidden=document.querySelector('#metaBtn').hidden=false")
+            self.assertLess(self.b.js("document.querySelector('.top').offsetHeight"), 75, w)
+        self.assertEqual(self.b.js("document.querySelector('#q').offsetWidth"), 240)
+
+    def test_folders(self):
+        """Carpetas y copia de las listas: la elección la hace el sistema, o se escribe la ruta."""
+        other, dap = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(surco.save_config, surco.load_config())
+        dirs = lambda *want: self.b.wait(f"JSON.stringify([...document.querySelectorAll('#dirs code')].map(e=>e.textContent))==={json.dumps(json.dumps(want, separators=(',', ':')))}")
+        self.b.tap("#setBtn")
+        dirs(self.d)
+        with mock.patch.object(surco, "pick_folder", return_value=other):
+            self.b.tap("#settings [data-pickdir]")
+            dirs(self.d, other)
+        self.b.tap('#dirs [data-rm="1"]')
+        dirs(self.d)
+        self.b.js(f"document.querySelector('#settings [data-pathform] input').value={json.dumps(other)}")
+        self.b.tap("#settings [data-pathform] button")
+        dirs(self.d, other)
+        self.b.tap('#dirs [data-rm="1"]')
+        dirs(self.d)
+        with mock.patch.object(surco, "pick_folder", return_value=dap):
+            self.b.tap('#m3u [data-m3u="pick"]')
+            self.b.wait(f"document.querySelector('#m3u code')?.textContent==={json.dumps(dap)}")
+        self.b.tap('#m3u [data-m3u="off"]')
+        self.b.wait("document.querySelector('#m3u').innerText.includes('Guarda una copia')")
+        self.b.tap('#view [data-v="lists"]')
+        self.assertFalse(self.b.js("document.querySelector('#lists').innerText.includes('Guarda una copia')"))
+        self.b.wait("document.querySelector('#prog').hidden")
+
+    def test_add_ons_live_in_settings(self):
+        """El punto rojo avisa que hay algo recomendado y se va al entrar. Desde Novedades se llega directo a escoger artistas."""
+        self.assertTrue(self.b.js("document.querySelector('#setBtn').classList.contains('dot')"))
+        self.b.tap("#setBtn")
+        self.assertFalse(self.b.js("document.querySelector('#setBtn').classList.contains('dot')"))
+        self.addCleanup(surco.rel_post, "config", {"enabled": False})
+        self.b.tap("#relOn+span")
+        self.b.wait("document.querySelector('#relArt').checkVisibility()")
+        self.b.tap('#view [data-v="news"]')
+        self.b.tap("#news [data-relcfg]")
+        self.view("settings")
+        self.b.wait("document.activeElement.id==='relOn'")
+        self.b.key("Escape", vk=27)
+        self.b.wait("document.querySelector('#news').checkVisibility()")
+        self.b.tap("#setBtn")
+        self.b.tap("#relOn+span")  # al apagarlo ya no hay a dónde volver
+        self.b.wait("document.querySelector('#newsBtn').hidden")
+        self.b.tap("#setBtn")
+        self.view("shelf")
 
     def test_play_pause(self):
         self.play()

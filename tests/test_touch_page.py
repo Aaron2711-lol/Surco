@@ -57,14 +57,22 @@ class Phone(PageBase):
         side = "getComputedStyle(document.querySelector('#side')).visibility"
         self.assertEqual(self.b.js(side), "hidden")
         self.b.tap("#sideBtn")
-        self.b.wait(f"{side}==='visible'&&document.activeElement.id==='openCfg'")
+        self.b.wait(f"{side}==='visible'&&document.activeElement.id==='rescan'")
         self.b.key("Escape", vk=27)
         self.b.wait(f"{side}==='hidden'&&document.activeElement.id==='sideBtn'")
         self.b.tap("#sideBtn")
-        self.b.tap("#openCfg")
-        self.hidden("#cfg", False)
-        self.b.tap("#cfgClose")
+        self.b.tap("#rescan")
         self.b.wait(f"{side}==='hidden'")
+
+    def test_settings(self):
+        """El engrane está siempre a la vista, y su pantalla cabe a lo ancho."""
+        self.b.tap("#setBtn")
+        self.b.wait("document.querySelector('#settings').checkVisibility()&&!document.querySelector('#shelf').checkVisibility()")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings *')].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().right>innerWidth).map(e=>e.id||e.tagName)"), [])
+        self.assertEqual(self.b.js("""[...document.querySelectorAll('header button,#settings :is(button,label.sw)')].filter(e=>e.checkVisibility())
+          .map(e=>[e.id||e.textContent,Math.round(e.getBoundingClientRect().height)]).filter(x=>x[1]<40)"""), [])
+        self.b.tap("#setBtn")
+        self.b.wait("document.querySelector('#shelf').checkVisibility()")
 
     def test_sort(self):
         self.assertEqual(self.b.text("#sortBtn"), "Género")

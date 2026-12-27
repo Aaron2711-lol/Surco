@@ -50,10 +50,16 @@ class App(PageBase):
         self.b.tap("#rClose")
         self.b.tap('#view [data-v="lists"]')
         shown = "[...document.querySelectorAll({})].some(e=>e.checkVisibility())"
-        for sel in (".vol", "#openCfg", "#openAddons", "#theme", "#impF input", ".m3u"):
-            self.assertTrue(self.b.js(f"document.querySelectorAll({json.dumps(sel)}).length>0"), sel)
-            self.assertFalse(self.b.js(shown.format(json.dumps(sel))), sel)
+        def check(*gone):
+            for sel in gone:
+                self.assertTrue(self.b.js(f"document.querySelectorAll({json.dumps(sel)}).length>0"), sel)
+                self.assertFalse(self.b.js(shown.format(json.dumps(sel))), sel)
+        check(".vol", "#impF input")
         self.assertTrue(self.b.js(shown.format("'#rescan'")))
+        self.assertTrue(self.b.js(shown.format("'#sleepBtn'")))
+        self.tuned()
+        check("#theme", "#dirs", "#m3u", "#updOn", "#relOn", "#lnOn", "#mtOn", "#sbOn", "#settings [data-pickdir]")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Acerca de Surco"])
 
     def test_the_app_chooses_the_files(self):
         """En el celular no se escriben rutas: importar y exportar abren el selector de Android."""
@@ -203,6 +209,11 @@ class App(PageBase):
         self.b.wait("document.querySelector('#wall').classList.contains('listed')")
         back(); self.b.wait("!document.querySelector('#wall').classList.contains('listed')")
         self.assertEqual(self.ops("salir"), [])
+        self.b.tap('#view [data-v="lists"]')
+        self.b.tap("#setBtn")
+        self.b.wait("document.querySelector('#settings').checkVisibility()")
+        back(); self.b.wait("document.querySelector('#lists').checkVisibility()")  # de la configuración, a donde se estaba
+        back(); self.b.wait("document.querySelector('#shelf').checkVisibility()")
         back(); self.b.wait("app.ops('salir').length===1")
 
     def test_old_news_and_garbage_are_ignored(self):
@@ -215,7 +226,9 @@ class App(PageBase):
         self.now("Dos")
 
     def tuned(self, **m):
-        """Cómo quiere el sonido el usuario, según la app."""
+        """Cómo quiere el sonido el usuario, según la app. Se ve en la configuración."""
+        if not self.b.js("document.querySelector('#settings').checkVisibility()"):
+            self.b.tap("#setBtn")
         self.send({"ev": "sonido", "parejo": False, "mezcla": 0, "medidas": 4, "pistas": 4, **m})
         self.b.js("new Promise(r=>setTimeout(r,60))")
         self.assertEqual(self.b.js("[document.querySelector('#sound').checkVisibility(),document.querySelector('#evenOn').checked]"), [True, m.get("parejo", False)])
@@ -223,6 +236,7 @@ class App(PageBase):
     def test_even_volume(self):
         """Volumen parejo o «USB bit-perfect»: una cosa o la otra. Quien lleva la cuenta es la app."""
         says = lambda x: self.b.wait(f"document.querySelector('#evenSay').textContent.includes({json.dumps(x)})")
+        self.b.tap("#setBtn")
         self.assertFalse(self.b.js("document.querySelector('#sound').checkVisibility()"))  # en el escritorio no existe
         self.tuned()
         says("igual de fuerte")
