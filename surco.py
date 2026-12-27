@@ -10,7 +10,7 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, functools, hashlib, hmac, io, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
+import argparse, base64, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3387,10 +3387,11 @@ def alac_to_flac(t):
 # Plan servidor-y-clientes, §3 (fase S1). Apagado por defecto. Al encenderlo, Surco escucha en la red de casa en un
 # puerto APARTE que solo responde /rest/: la página y /api/ siguen únicamente en 127.0.0.1. Todo pide contraseña, la
 # música es de solo lectura y los archivos se buscan por identificador, nunca por una ruta que mande el cliente.
-SUB = {"srv": None, "error": "", "clients": {}, "fails": {}}
+SUB = {"srv": None, "hello": None, "error": "", "clients": {}, "fails": {}}
 SUB_LOCK = threading.Lock()
 SUB_USER = "surco"
 SUB_PORT = 4533
+SUB_HELLO = 4533  # UDP. Este no se cambia: es donde un reloj pregunta quién tiene Surco
 SUB_FAILS, SUB_WINDOW = 20, 300  # intentos fallidos por aparato, y segundos en que se cuentan
 SUB_THUMBS = threading.Semaphore(2)
 SUB_COVER_SIZES = (128, 256, 512, 1024)
@@ -3417,6 +3418,80 @@ def lan_ip():
             return s.getsockname()[0]
     except OSError:
         return "127.0.0.1"
+
+
+def at_home(ip):
+    return not ipaddress.ip_address(ip).is_global
+
+
+# Conectar un reloj sin escribir la contraseña. Los dos acuerdan una clave (Diffie-Hellman, grupo 14 del RFC 3526) y enseñan el mismo número,
+# que compara su dueño: con alguien en medio saldrían distintos. El reloj manda antes la huella de su parte; si no, el de en medio podría probar
+# partes hasta dar con una del mismo número.
+MEET_P = int("ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f1437"
+             "4fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece45b3dc2007cb8a163bf05"
+             "98da48361c55d39a69163fa8fd24cf5f83655d23dca3ad961c62f356208552bb9ed529077096966d670c354e4abc9804f1746c08ca18217c32905e462e36ce3b"
+             "e39e772c180e86039b2783a2ec07a28fb5c55df06f4c52c9de2bcbf6955817183995497cea956ae515d2261898fa051015728e5a8aacaa68ffffffffffffffff", 16)
+MEET_OPEN, MEET_QUIET, MEET_MANY = 300, 20, 5  # segundos que se aceptan relojes, segundos sin saber de uno para olvidarlo, y cuántos a la vez
+MEET = {"until": 0, "asks": {}, "done": ""}
+
+
+def meet_asks():
+    """Los relojes que siguen ahí. Con SUB_LOCK."""
+    now = time.time()
+    MEET["asks"] = {i: a for i, a in MEET["asks"].items() if now - a["seen"] < MEET_QUIET and (now < MEET["until"] or a["ok"] is not None)}
+    return MEET["asks"]
+
+
+def meet_state():
+    with SUB_LOCK:
+        asks = [{"id": i, "name": a["name"], "code": a["code"]} for i, a in meet_asks().items() if a["code"] and a["ok"] is None]
+        return {"open": time.time() < MEET["until"], "asks": asks, "done": MEET["done"]}
+
+
+def meet_post(act, data):
+    """Lo que decide su dueño: aceptar relojes o ya no, y si ese es el suyo."""
+    with SUB_LOCK:
+        if act == "meet":
+            MEET.update(until=time.time() + MEET_OPEN if data.get("open") else 0, done="", asks={i: a for i, a in meet_asks().items() if a["ok"]})
+            return
+        a = meet_asks().get(str(data.get("id")))
+        if a and a["code"]:
+            a["ok"] = bool(data.get("ok"))
+            if a["ok"]:
+                MEET.update(until=0, done=a["name"])
+
+
+def meet_hear(d):
+    """Lo que manda un reloj: primero su nombre y la huella de su parte; después su parte, una y otra vez hasta que le contesten."""
+    first = re.fullmatch(r"[0-9a-f]{64}", str(d.get("hash")))
+    if not first and not (isinstance(d.get("id"), str) and re.fullmatch(r"[0-9a-f]{512}", str(d.get("key")))):
+        raise ValueError
+    now, key = time.time(), sub_cfg()["key"]
+    with SUB_LOCK:
+        asks = meet_asks()
+        if first and now < MEET["until"]:
+            for i in list(asks)[:max(0, len(asks) - MEET_MANY + 1)]:  # el que más lleva deja su lugar
+                del asks[i]
+            i, secret = secrets.token_hex(8), secrets.randbits(256)
+            asks[i] = {"name": " ".join(str(d.get("name") or "").split())[:40] or tr("Reloj"), "hash": first[0], "secret": secret,
+                       "mine": pow(2, secret, MEET_P), "code": "", "ok": None, "seen": now}
+            return {"id": i, "key": f"{asks[i]['mine']:0512x}"}
+        a = None if first else asks.get(d["id"])
+        if not a:
+            return {"gone": True} if now < MEET["until"] else {"closed": True}
+        theirs = int(d["key"], 16)
+        raw = theirs.to_bytes(256, "big")
+        if hashlib.sha256(raw).hexdigest() != a["hash"] or not 1 < theirs < MEET_P - 1:
+            del asks[d["id"]]
+            return {"gone": True}
+        a["seen"] = now
+        a["code"] = f"{int.from_bytes(hashlib.sha256(raw + a['mine'].to_bytes(256, 'big')).digest()[:4], 'big') % 10000:04}"
+        if a["ok"] is None:
+            return {"wait": True}
+        if not a["ok"]:
+            return {"no": True}
+        pad = hashlib.sha256(b"surco" + pow(theirs, a["secret"], MEET_P).to_bytes(256, "big")).digest()
+        return {"password": bytes(x ^ y for x, y in zip(key.encode(), pad)).hex()}
 
 
 # Código QR (ISO 18004): solo bytes, corrección M y versiones 1 a 6; sobra para una dirección con su contraseña.
@@ -3545,15 +3620,18 @@ def sub_state():
             seen = sorted(SUB["clients"].items(), key=lambda x: -x[1])[:8]
         st.update(url=f"http://{lan_ip()}:{c['port']}", user=SUB_USER, password=c["key"],
                   qr=qr_path(f"http://{lan_ip()}:{c['port']}/#{quote(c['key'], safe='')}"),
-                  clients=[{"app": a, "ip": ip, "last": t} for (a, ip), t in seen])
+                  clients=[{"app": a, "ip": ip, "last": t} for (a, ip), t in seen], meet=meet_state())
     return st
 
 
 def sub_stop():
-    srv, SUB["srv"] = SUB["srv"], None
-    if srv:
-        srv.shutdown()
-        srv.server_close()
+    with SUB_LOCK:
+        MEET.update(until=0, asks={}, done="")
+    for k in ("srv", "hello"):
+        srv, SUB[k] = SUB[k], None
+        if srv:
+            srv.shutdown()
+            srv.server_close()
 
 
 def sub_apply():
@@ -3572,6 +3650,11 @@ def sub_apply():
         return
     SUB["srv"] = srv
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        SUB["hello"] = srv = socketserver.UDPServer(("0.0.0.0", SUB_HELLO), SubHello)
+    except OSError:
+        return  # el servidor funciona igual; en el reloj habrá que escribir la dirección
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
 def sub_post(act, data):
@@ -3588,6 +3671,9 @@ def sub_post(act, data):
         sub_set(key=secrets.token_urlsafe(12))
         with SUB_LOCK:
             SUB["clients"].clear()
+    elif act in ("meet", "answer"):
+        meet_post(act, data)
+        return sub_state()
     else:
         raise Bad(tr("Acción desconocida."))
     sub_apply()
@@ -4415,8 +4501,20 @@ class SubServer(ThreadingHTTPServer):
         self.server_name, self.server_port = "surco", self.server_address[1]
 
 
+class SubHello(socketserver.BaseRequestHandler):
+    """A quien pregunta en la red de casa dónde está Surco. Así un reloj la encuentra, aunque le hayan cambiado la dirección."""
+
+    def handle(self):
+        said, sock = self.request
+        if said == b"surco?" and at_home(self.client_address[0]):
+            try:
+                sock.sendto(json.dumps({"app": "surco", "name": socket.gethostname(), "port": sub_cfg()["port"]}).encode(), self.client_address)
+            except OSError:
+                pass
+
+
 class Rest(H):
-    """El puerto para otras apps. Solo /rest/ y la página del QR, que no lleva datos: nada de la app ni de /api/."""
+    """El puerto para otras apps. Solo /rest/, /enlace y la página del QR, que no lleva datos: nada de la app ni de /api/."""
     timeout = 300  # una conexión muda no se queda ocupando un hilo
 
     def do_GET(self):
@@ -4438,7 +4536,14 @@ class Rest(H):
             return self.send_error(400)
         if not 0 <= n <= 1 << 20:
             return self.send_error(413)
-        self.rest(urlparse(self.path).query + "&" + self.rfile.read(n).decode("utf-8", "replace"))
+        body = self.rfile.read(n).decode("utf-8", "replace")
+        if self.path != "/enlace":
+            return self.rest(urlparse(self.path).query + "&" + body)
+        try:
+            d = json.loads(body) if self.headers.get_content_type() == "application/json" else None
+            self.send_json(meet_hear(d if isinstance(d, dict) else {}))
+        except (ValueError, RecursionError):
+            self.send_error(400)
 
     def reply(self, q, body, http=200):
         head = {"status": "failed" if "error" in body else "ok", "version": "1.16.1", "type": "surco",
@@ -4480,11 +4585,11 @@ class Rest(H):
 
     def song(self, m, i, q):
         t = sub_get(build_library()["tracks"], i, tr("esa canción"))
+        if t["src"] == "local" and not os.path.isfile(t["path"]):
+            raise SubError(70, tr("Ese archivo no está disponible."))
         if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
-            if not os.path.isfile(t["path"]):
-                raise SubError(70, tr("Ese archivo no está disponible."))
             return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
-        plan = sub_light_plan(t, q) if t["src"] == "local" and os.path.isfile(t["path"]) else None
+        plan = sub_light_plan(t, q) if t["src"] == "local" else None
         light = sub_light(t, *plan) if plan else None
         if light:
             return self.send_audio(*light)

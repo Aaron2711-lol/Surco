@@ -3,6 +3,7 @@ package surco.core
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 /** Contraseñas y tokens. Van en su propio archivo, que no debe entrar en las copias de seguridad del teléfono. */
@@ -21,15 +22,23 @@ class Secrets(private val file: File) {
     /** Cambia algo de lo guardado con ese nombre. */
     @Synchronized fun edit(name: String, how: JSONObject.() -> Unit) {
         all.put(name, get(name).apply(how))
-        val new = File(file.path + ".nuevo")
-        val done = try {
-            new.writeText(all.toString())
-            new.renameTo(file)
-        } catch (_: IOException) { // no hay espacio
-            false
-        }
-        if (!done) throw IOException(tr("No pude guardar el archivo."))
+        file.rewrite(all.toString())
     }
+}
+
+/** Cambia lo que dice un archivo: todo o nada, aunque se apague a la mitad. */
+internal fun File.rewrite(text: String) {
+    val new = File("$path.nuevo")
+    val done = try {
+        FileOutputStream(new).use {
+            it.write(text.toByteArray())
+            it.fd.sync()
+        }
+        new.renameTo(this)
+    } catch (_: IOException) { // no hay espacio
+        false
+    }
+    if (!done) throw IOException(tr("No pude guardar el archivo."))
 }
 
 /**

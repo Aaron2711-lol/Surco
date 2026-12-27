@@ -3,6 +3,7 @@ package surco.core
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -14,29 +15,43 @@ class FarSong(val id: String, val title: String, val artist: String, val album: 
 /** Una lista de la computadora: los identificadores de sus canciones. made: cuándo la hicieron. */
 class FarList(val id: String, val made: String, val name: String, val songs: List<String>)
 
-/** Surco en la computadora, por su «Servidor para otras apps»: la API de Subsonic. */
-class Pc(private val url: String, private val key: String, private val web: Web = Http) {
-    private fun call(method: String, vararg what: Pair<String, String>): JSONObject {
+/** Una lista o un disco de la computadora, sin abrirlo: cuántas canciones tiene y cuánto dura. */
+class FarPack(val id: String, val disc: Boolean, val title: String, val artist: String, val songs: Int, val seconds: Int)
+
+/** Surco en la computadora, por su «Servidor para otras apps»: la API de Subsonic. app: con qué nombre sale allá. */
+class Pc(private val url: String, private val key: String, private val web: Web = Http, private val app: String = "Surco Android") {
+    private fun <T> send(method: String, what: Array<out Pair<String, String>>, how: (String, ByteArray, Map<String, String>) -> T): T {
         val salt = ByteArray(8).also(SecureRandom()::nextBytes).hex()
         val token = MessageDigest.getInstance("MD5").digest((key + salt).toByteArray()).hex()
-        val form = listOf("u" to "surco", "t" to token, "s" to salt, "v" to "1.16.1", "c" to "Surco Android", "f" to "json") + what
-        val r = try {
-            web.ask("$url/rest/$method", form.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }.toByteArray(),
+        val form = listOf("u" to "surco", "t" to token, "s" to salt, "v" to "1.16.1", "c" to app, "f" to "json") + what
+        try {
+            return how("$url/rest/$method", form.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }.toByteArray(),
                 mapOf("Content-Type" to "application/x-www-form-urlencoded"))
         } catch (_: IOException) {
-            throw Trouble(tr("No encontré tu computadora. ¿Está encendida, con Surco abierto y en la misma red?"))
+            throw Away(nobody())
         }
+    }
+
+    private fun call(method: String, vararg what: Pair<String, String>) = read(send(method, what, web::ask))
+
+    /** Baja un archivo: completo o nada. */
+    private fun save(to: File, keep: () -> Boolean, method: String, vararg what: Pair<String, String>) {
+        val r = send(method, what) { url, body, headers -> web.fetch(url, body, headers, to, keep) }
+        if (r.code != 200 || r.text.isNotEmpty()) read(r)
+    }
+
+    private fun read(r: Reply): JSONObject {
         val o = try {
             JSONObject(r.text).getJSONObject("subsonic-response")
         } catch (_: JSONException) {
             JSONObject()
         }
-        if (o.optString("type") != "surco") throw Trouble(tr("En esa dirección no contestó Surco."))
+        if (o.optString("type") != "surco") throw Trouble(stranger())
         val e = o.optJSONObject("error") ?: return o
+        if (e.optInt("code") == 70) throw Gone(e.optString("message"))
         throw Trouble(if (r.code == 200 && e.optInt("code") in 40..44) tr("La contraseña no es la que dice tu computadora.") else e.optString("message"))
     }
 
-    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
     private fun JSONArray?.objects() = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 
     /** Toda su biblioteca. */
@@ -47,6 +62,40 @@ class Pc(private val url: String, private val key: String, private val web: Web 
                 it.optInt("playCount"), it.optString("starred").ifEmpty { null })
         }
     }
+
+    // ---------- lo que un reloj se puede llevar
+
+    fun packs() = call("getPlaylists").getJSONObject("playlists").optJSONArray("playlist").objects().map { it.pack(false) }
+
+    /** order: como los llama Subsonic: newest, frequent, alphabeticalByArtist… De cien en cien; skip: los que ya se vieron. */
+    fun discs(order: String, skip: Int = 0) =
+        call("getAlbumList2", "type" to order, "size" to "100", "offset" to "$skip").getJSONObject("albumList2").optJSONArray("album").objects().map { it.pack(true) }
+
+    /** Discos que digan eso en el título o en el artista. */
+    fun search(text: String) = call("search3", "query" to text, "artistCount" to "0", "songCount" to "0", "albumCount" to "50")
+        .getJSONObject("searchResult3").optJSONArray("album").objects().map { it.pack(true) }
+
+    private fun JSONObject.pack(disc: Boolean) = FarPack(getString("id"), disc, getString("name"), optString("artist"), optInt("songCount"), optInt("duration"))
+
+    /** Una lista o un disco con sus canciones, o nada si allá ya no está. */
+    fun open(id: String, disc: Boolean): Pack? {
+        val o = try {
+            call(if (disc) "getAlbum" else "getPlaylist", "id" to id).getJSONObject(if (disc) "album" else "playlist")
+        } catch (_: Gone) {
+            return null
+        }
+        val songs = o.optJSONArray(if (disc) "song" else "entry").objects().filter { FILE.matches(it.getString("id")) }.map {
+            // lo que ya viene comprimido se copia igual: volver a comprimirlo solo le quita calidad
+            val light = it.optString("suffix") in LIGHT && it.optInt("bitRate") in 1..200
+            Tune(it.getString("id"), it.optString("title"), it.optString("artist"), it.optString("coverArt").takeIf(FILE::matches) ?: "", it.optInt("duration"), light)
+        }
+        return Pack(o.getString("id"), disc, o.getString("name"), o.optString("artist"), songs)
+    }
+
+    /** Una canción, en Opus si la computadora puede convertirla. */
+    fun song(t: Tune, to: File, keep: () -> Boolean) = save(to, keep, "stream", "id" to t.id, "format" to if (t.light) "raw" else "opus", "maxBitRate" to "160")
+
+    fun cover(disc: String, to: File, keep: () -> Boolean) = save(to, keep, "getCoverArt", "id" to disc, "size" to "512")
 
     /** Buscar nada los da todos, de mil en mil. */
     private fun <T> all(kind: String, read: (JSONObject) -> T): List<T> {
@@ -96,5 +145,11 @@ class Pc(private val url: String, private val key: String, private val web: Web 
     private companion object {
         const val PAGE = 1000
         const val MANY = 5000
+        val FILE = Regex("[A-Za-z0-9_-]{1,64}") // con estos se nombran archivos: nada de rutas
+        val LIGHT = setOf("mp3", "m4a", "ogg", "opus", "aac")
     }
 }
+
+internal fun nobody() = tr("No encontré tu computadora. ¿Está encendida, con Surco abierto y en la misma red?")
+internal fun stranger() = tr("En esa dirección no contestó Surco.")
+internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

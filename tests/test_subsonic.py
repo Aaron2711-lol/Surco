@@ -202,6 +202,14 @@ class Files(Base):
             for m in ("stream", "download", "getCoverArt"):
                 self.assertEqual(self.call(m, id=i)["error"]["code"], 70)
 
+    def test_a_file_that_is_not_there(self):
+        """Una carpeta desconectada: la app tiene que entender que esa canción no se puede, y seguir con las demás."""
+        s = self.call("getAlbum", id=self.album()["id"])["album"]["song"][0]
+        os.rename(self.a, self.a + ".x")
+        self.addCleanup(os.rename, self.a + ".x", self.a)
+        for m, q in (("stream", {}), ("stream", {"format": "opus"}), ("stream", {"format": "raw"}), ("download", {})):
+            self.assertEqual(self.call(m, id=s["id"], **q)["error"]["code"], 70, (m, q))
+
     def test_cover_and_thumbnail(self):
         al = self.album()
         r = self.raw("getCoverArt", id=al["coverArt"])

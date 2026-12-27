@@ -289,6 +289,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 .mwarn{margin:14px 0 0;padding:0 0 0 18px;color:var(--mute);font-size:14px}
 .mdone{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .sbq{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:4px 0 16px}.sbq svg{width:172px;height:172px;border-radius:8px;flex:none}.sbq p{flex:1 1 200px;margin:0}
+.meet{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0 0}.meet p{margin:0 0 10px}.meet .btns+p{margin-top:18px}.meet .num{font:700 40px/1 "Courier Prime",monospace;letter-spacing:.12em}
 .sbd{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0}.sbd dt{color:var(--mute)}.sbd dd{margin:0;overflow-wrap:anywhere;user-select:all;font-weight:700}
 .mhist{list-style:none;margin:8px 0 0;padding:0;max-width:860px}
 .mhist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -666,7 +667,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
       <section class="addon">
        <label class="sw"><input type="checkbox" id="sbOn"><span aria-hidden="true"></span>Servidor para otras apps</label>
        <p>Escucha tu biblioteca desde el celular u otra computadora de tu red, con una app compatible con Subsonic. Funciona mientras Surco esté abierto. Pide contraseña. Puede cambiar tus listas y favoritos, pero no tus archivos de música.</p>
-       <div id="sbBody" hidden></div>
+       <div id="sbBody" hidden><div id="sbInfo"></div><div id="sbWatch" role="status"></div></div>
       </section>
     </section>
    </div>
@@ -1426,16 +1427,26 @@ $('#mtGo').addEventListener('click',()=>{metaOpen=null;metaDet=null;setView('met
 $('#rMeta').addEventListener('click',async()=>{const id=openAl.id;closeAlbum();metaNote=null;setView('meta');await metaDetail(id);const f=$('#meta .back');if(f)f.focus()});
 /* ---------- complemento: servidor para otras apps ---------- */
 let sub={enabled:false},subT;
-async function subLoad(){clearTimeout(subT);try{sub=await fetch('/api/subsonic').then(r=>r.json())}catch(e){return}subDraw();if(sub.enabled&&view==='set')subT=setTimeout(subLoad,5000)}
-function subDraw(){const b=$('#sbBody');$('#sbOn').checked=sub.enabled;b.hidden=!sub.enabled;if(!sub.enabled){b.innerHTML='';b.dataset.h='';return}
+async function subLoad(){clearTimeout(subT);try{sub=await fetch('/api/subsonic').then(r=>r.json())}catch(e){return}subDraw();if(sub.enabled&&view==='set')subT=setTimeout(subLoad,sub.meet.open?1000:5000)}
+/* se redibuja solo si cambió, y el teclado se queda en el mismo botón */
+function subPut(e,h){if(e.dataset.h===h)return;const f=e.contains(document.activeElement)?document.activeElement:null;e.innerHTML=h;e.dataset.h=h;
+ const n=f&&[...e.querySelectorAll('button')].find(x=>x.id===f.id&&x.dataset.meet===f.dataset.meet&&x.dataset.ask===f.dataset.ask);if(n)n.focus({preventScroll:true})}
+function subDraw(){$('#sbOn').checked=sub.enabled;$('#sbBody').hidden=!sub.enabled;if(!sub.enabled||sub.error)subPut($('#sbWatch'),'');if(!sub.enabled){subPut($('#sbInfo'),'');return}
  const h=sub.error?`<p class="note" role="alert">${esc(sub.error)}</p>`:`<div class="sbq">${sub.qr?`<svg viewBox="0 0 ${sub.qr[0]} ${sub.qr[0]}" role="img" aria-label="${tr('Código QR para conectar el celular')}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${sub.qr[0]}v${sub.qr[0]}H0z"/><path fill="#000" d="${sub.qr[1]}"/></svg>`:''}<p><b>${tr('Conecta tu celular')}</b><br>${tr('Escanea el código con la cámara. Se abre una página con estos datos, lista para copiarlos. El celular debe estar en la misma red.')}</p></div>
   <p>${tr('En la app, elige servidor <b>Subsonic</b> o <b>Navidrome</b> y escribe:')}</p>
   <dl class="sbd"><dt>${tr('Dirección')}</dt><dd>${esc(sub.url)}</dd><dt>${tr('Usuario')}</dt><dd>${esc(sub.user)}</dd><dt>${tr('Contraseña')}</dt><dd>${esc(sub.password)}</dd></dl>
   <div class="btns"><button class="btn ghost" id="sbNew">${tr('Cambiar contraseña')}</button></div>
   <p class="stats">${sub.clients.length?tr`Se han conectado: ${sub.clients.map(c=>`${esc(c.app)} (${esc(c.ip)}, ${new Date(c.last*1000).toLocaleTimeString(LOC,{timeStyle:'short'})})`).join(', ')}.`:tr('Todavía no se conecta ninguna app.')}</p>`;
- if(b.dataset.h!==h){b.innerHTML=h;b.dataset.h=h}}
+ subPut($('#sbInfo'),h);if(sub.error)return;
+ const m=sub.meet;subPut($('#sbWatch'),m.open?`<div class="meet">${m.asks.map(a=>`<p>${tr`¿Tu reloj, «${esc(a.name)}», enseña este número?`}</p><p class="num">${a.code}</p>
+  <div class="btns"><button class="btn" data-meet="yes" data-ask="${a.id}">${tr('Sí, conectarlo')}</button><button class="btn ghost" data-meet="no" data-ask="${a.id}">${tr('No')}</button></div>`).join('')||
+  `<p><b>${tr('Agregar un reloj')}</b><br>${tr('En tu reloj, abre Surco. Aquí va a salir el mismo número que veas allá.')}</p><div class="btns"><button class="btn ghost" data-meet="stop">${tr('Cancelar')}</button></div>`}</div>`:
+  `${m.done?`<p class="note">${tr`Listo: «${esc(m.done)}» ya está conectado.`}</p>`:''}<div class="btns"><button class="btn ghost" id="sbMeet">${tr('Agregar un reloj')}</button></div>`)}
 $('#sbOn').addEventListener('change',async e=>{const r=await api('/api/subsonic/config',{enabled:e.target.checked});if(r.error&&r.enabled===undefined){toast(r.error);return}sub=r;subDraw();subLoad();toast(sub.enabled?(sub.error||tr('Servidor encendido. Los datos para conectar tu app están abajo.')):tr('Servidor apagado: ninguna app puede conectarse.'))});
-$('#sbBody').addEventListener('click',async e=>{if(e.target.id!=='sbNew')return;sub=await api('/api/subsonic/newkey',{});subDraw();toast(tr('Contraseña nueva. Escríbela otra vez en tus apps.'))});
+$('#sbWatch').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.meet;
+ sub=await(a==='yes'||a==='no'?api('/api/subsonic/answer',{id:b.dataset.ask,ok:a==='yes'}):api('/api/subsonic/meet',{open:!a}));subLoad();
+ if(!document.activeElement||document.activeElement===document.body){const n=$('#sbWatch button');if(n)n.focus({preventScroll:true})}});
+$('#sbInfo').addEventListener('click',async e=>{if(e.target.id!=='sbNew')return;sub=await api('/api/subsonic/newkey',{});subDraw();toast(tr('Contraseña nueva. Escríbela otra vez en tus apps.'))});
 /* ---------- controles ---------- */
 /* el tema sigue al del sistema, salvo que se escoja aquí. Al abrir lo pone el script de la cabeza, antes de que se pinte nada */
 function setTheme(t){document.documentElement.dataset.theme=t;$$('#theme button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));try{localStorage.setItem('surco.theme',t)}catch(e){}}
