@@ -826,6 +826,7 @@ class Phone(Base):
         until("que se quite la que borraron allá", lambda: "De la computadora" not in phone())
         self.assertEqual(phone(), pc())
         self.page.tap("#setBtn")
+        self.page.wait("document.querySelector('#pcOn').checked")  # acaba de abrirse: el estado llega un momento después
         self.switch("#pcOn", False)
         self.page.wait("!document.querySelector('#pcBody').checkVisibility()")
 
@@ -903,36 +904,36 @@ class Phone(Base):
         self.assertNotIn("192.168.1.", got["url"])
 
     def test_33_a_full_phone(self):
-        """Sin nada de espacio, SQLite no guarda y ni siquiera abre: hay que decirlo, no cerrarse. Lo que suena sigue."""
+        """Sin nada de espacio, SQLite no guarda y a veces ni abre: hay que decirlo, no cerrarse. Lo que suena sigue."""
         if "redroid" not in sh("getprop ro.product.model"):
             self.skipTest("llena la memoria: solo en el celular virtual")
-
-        def fill():
-            for i in range(4):  # al verse sin espacio, Android tira lo que no necesita: hay que insistir
-                sh(f"fallocate -l {int(sh('df -k /data/local/tmp | tail -1').split()[3]) * 1024} /data/local/tmp/lleno{i}")
         said = "El teléfono está lleno"
         self.play("Faro largo")
-        try:
-            fill()
-            made, why = self.page.js("""(async()=>{const made=[];
-              for(let n=9001;n<9010;n++){ // las primeras todavía caben en lo que la base ya tenía apartado
-                const d=await new Promise(r=>{SurcoNative.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.n===n)r(m.data)});
-                  SurcoNative.postMessage(JSON.stringify({op:'post',n,path:'/api/playlists',body:{name:'Grande '+n,keys:Array.from({length:5000},(_,i)=>(i+'|').padEnd(600,'x'))}}))});
-                if(d.error)return[made,d.error];made.push(d.playlist.name)}
-              return[made,'']})()""")
-            self.assertIn(said, why)
-            self.sounds("Norte")
-            sh(f"am force-stop {APP}")
-            fill()
-            sh(f"am start -n {APP}/surco.app.MainActivity")
-            until("que lo diga", lambda: said in sh("dumpsys notification | grep -A3 'Toast Queue'"))
-        finally:
-            sh("rm -f /data/local/tmp/lleno*")
-        time.sleep(1)
+        self.addCleanup(sh, "rm -f /data/local/tmp/lleno*")
+        for i in range(4):  # al verse sin espacio, Android tira lo que no necesita: hay que insistir
+            sh(f"fallocate -l {int(sh('df -k /data/local/tmp | tail -1').split()[3]) * 1024} /data/local/tmp/lleno{i}")
+        made, why = self.page.js("""(async()=>{const made=[];
+          for(let n=9001;n<9010;n++){ // las primeras todavía caben en lo que la base ya tenía apartado
+            const d=await new Promise(r=>{SurcoNative.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.n===n)r(m.data)});
+              SurcoNative.postMessage(JSON.stringify({op:'post',n,path:'/api/playlists',body:{name:'Grande '+n,keys:Array.from({length:5000},(_,i)=>(i+'|').padEnd(600,'x'))}}))});
+            if(d.error)return[made,d.error];made.push(d.playlist.name)}
+          return[made,'']})()""")
+        self.assertIn(said, why)
+        self.sounds("Norte")
+        sh(f"rm -f /data/local/tmp/lleno*; am force-stop {APP}")
         self.launch()
         self.page.wait(self.has("Faro largo"), 20)
         self.assertEqual(self.page.js("fetch('/api/playlists').then(r=>r.json()).then(p=>p.filter(x=>x.name.startsWith('Grande ')).map(x=>[x.name,x.items.length]))"),
                          [[n, 5000] for n in made])  # enteras o nada
+        # que ni siquiera abra depende de en qué momento libera algo Android: se provoca quitándole la carpeta
+        base = f"/data/data/{APP}/databases"
+        self.addCleanup(sh, f"su 0 chmod 771 {base}")
+        sh(f"am force-stop {APP}; su 0 chmod 0 {base}; am start -n {APP}/surco.app.MainActivity")
+        until("que lo diga", lambda: said in sh("dumpsys notification | grep -A3 'Toast Queue'"))
+        sh(f"su 0 chmod 771 {base}")
+        time.sleep(1)
+        self.launch()
+        self.page.wait(self.has("Faro largo"), 20)
 
     def test_28_sleeping_when_the_song_ends(self):
         self.disc("Faro largo")
