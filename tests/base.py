@@ -3,10 +3,15 @@ import hashlib, json, os, struct, subprocess, sys, tempfile
 
 TMP = tempfile.mkdtemp(prefix="surco-test-")
 os.environ["XDG_DATA_HOME"] = os.environ["APPDATA"] = TMP
+if sys.platform == "darwin":
+    os.environ["HOME"] = TMP  # ahí los datos siempre van en la carpeta personal
 os.environ["LC_ALL"] = "es_MX.UTF-8"  # los textos que comprueban las pruebas están en español; el inglés, en test_english.py
 os.environ.pop("LANGUAGE", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import surco  # noqa: E402
+
+if not str(surco.DATA).startswith(TMP):  # alguien lo cargó antes: las pruebas borrarían las listas y los conteos de quien las corre
+    raise RuntimeError(f"Las pruebas usarían la biblioteca de verdad ({surco.DATA}). Hay que cargarlo con «from tests.base import surco».")
 
 UNI = "Canción ñandú 🎵 東京"
 KINDS = ("flac", "flac_nopad", "mp3", "mp3_v23", "mp3_notag", "aac_m4a", "alac_m4a", "m4a_moov_end",

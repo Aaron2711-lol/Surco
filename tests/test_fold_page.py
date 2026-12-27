@@ -1,7 +1,7 @@
 """La página en teléfonos que se doblan: la pantalla de afuera, abierto, a medio doblar y con las cámaras en una esquina.
 Las medidas son de plegables de varias marcas, sin las barras del sistema; ninguna regla depende del modelo."""
 import json, os, unittest
-import surco
+from tests.base import surco
 from tests.test_app_page import SIM
 from tests.test_page import PageBase
 
