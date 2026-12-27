@@ -1300,7 +1300,9 @@ class Outside(Base):
             for mode, more in ("threebutton", 48), ("gestural", 24):
                 sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar." + mode)
                 until("la barra " + mode, lambda: abs(bar("navigationBars") - (self.h - self.cut[1]) - more * k) < 3)
-                self.again(f"Math.abs(innerHeight-{(self.h - bar('statusBars') - bar('navigationBars')) / k})<1.5&&{self.BIG}")
+                for _ in range(2):  # recién encendido, Android puede rehacer la ventana dos veces
+                    time.sleep(1)
+                    self.again(f"Math.abs(innerHeight-{(self.h - bar('statusBars') - bar('navigationBars')) / k})<1.5&&{self.BIG}")
                 self.assertIsNone(self.page.js("document.documentElement.dataset.cam||null"))
                 self.assertEqual(self.under(), [])
         finally:
