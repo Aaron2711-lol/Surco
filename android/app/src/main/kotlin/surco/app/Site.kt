@@ -27,9 +27,16 @@ class Site(private val app: App, private val died: () -> Unit) : WebViewClient()
     }
 
     private fun file(path: String): WebResourceResponse? {
-        val name = if (path == "/") "index.html" else path.substring(1)
-        val type = TYPES[name.substringAfterLast('.')] ?: return null
-        return answer(type, app.assets.open(name), keep = path != "/")
+        if (path == "/") return answer("text/html", page().inputStream())
+        val type = TYPES[path.substringAfterLast('.')] ?: return null
+        return answer(type, app.assets.open(path.substring(1)), keep = true)
+    }
+
+    /** Igual que surco.py: en inglés, la página lleva sus textos adentro. */
+    private fun page(): ByteArray {
+        val page = app.assets.open("index.html").use { it.readBytes() }
+        val en = app.english ?: return page
+        return page.decodeToString().replaceFirst("<html lang=\"es\">", "<html lang=\"en\">").replaceFirst(SLOT, SLOT + en).toByteArray()
     }
 
     private fun answer(type: String, body: InputStream, keep: Boolean = false) = WebResourceResponse(type, "utf-8", 200, "OK",
@@ -56,7 +63,8 @@ class Site(private val app: App, private val died: () -> Unit) : WebViewClient()
     companion object {
         const val HOST = "appassets.androidplatform.net" // reservado para esto: nunca será un sitio de verdad
         const val ORIGIN = "https://$HOST"
-        private val TYPES = mapOf("html" to "text/html", "svg" to "image/svg+xml", "woff2" to "font/woff2", "txt" to "text/plain")
+        private const val SLOT = "<script id=\"en\" type=\"application/json\">"
+        private val TYPES = mapOf("svg" to "image/svg+xml", "woff2" to "font/woff2", "txt" to "text/plain")
 
         // La misma de surco.py
         private const val CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +

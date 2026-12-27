@@ -34,6 +34,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONException
 import org.json.JSONObject
 import surco.core.Wish
+import surco.core.tr
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -144,7 +145,7 @@ class MainActivity : Activity() {
         when {
             path == "/api/playlists/import" -> import(answer)
             list != null -> export(list, answer)
-            else -> work(answer) { app.api.post(path, body) ?: error("Esta parte todavía no está en el celular.") }
+            else -> work(answer) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en el celular.")) }
         }
     }
 
@@ -161,14 +162,14 @@ class MainActivity : Activity() {
 
     // ---------- listas: el archivo se elige con el selector de Android
     private fun import(answer: (JSONObject) -> Unit) = pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), answer) { uri ->
-        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it) } ?: throw IOException("No pude abrir el archivo.")
+        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it) } ?: throw IOException(tr("No pude abrir el archivo."))
     }
 
     private fun export(list: Long, answer: (JSONObject) -> Unit) = work(answer = { if (it.length() > 0) answer(it) }) {
         val (name, text) = app.api.export(list)
         app.main {
             pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/x-mpegurl").putExtra(Intent.EXTRA_TITLE, name), answer) { uri ->
-                contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: throw IOException("No pude guardar el archivo.")
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: throw IOException(tr("No pude guardar el archivo."))
                 JSONObject().put("path", nameOf(uri))
             }
         }
@@ -183,7 +184,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), 1)
         } catch (_: ActivityNotFoundException) {
             picked = null
-            answer(error("Este teléfono no tiene con qué elegir archivos."))
+            answer(error(tr("Este teléfono no tiene con qué elegir archivos.")))
         }
     }
 

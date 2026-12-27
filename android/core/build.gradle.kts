@@ -39,6 +39,9 @@ tasks.test {
     dependsOn(contract)
     systemProperty("surco.contrato", layout.buildDirectory.dir("contrato").get().asFile.path)
     inputs.dir(layout.buildDirectory.dir("contrato"))
+    val english = rootDir.parentFile.resolve("web/en.json")
+    inputs.file(english)
+    systemProperty("surco.ingles", english.path)
     maxHeapSize = "256m" // como la memoria de una app en un celular
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

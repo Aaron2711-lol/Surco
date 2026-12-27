@@ -149,7 +149,7 @@ fun assemble(songs: List<Song>, roots: List<String>, nameless: Set<String> = emp
             val pk = "${g.artist}|${g.title}|${t.title}".lowercase(Locale.ROOT)
             Track(trackIds.next(), pk, t.title, t.song.artist ?: "", t.track, t.disc, t.song)
         }
-        Disc(id, g.title, g.artist, most(g.tracks.map { it.song.genre }).ifEmpty { "Sin clasificar" }, most(g.tracks.map { it.year }),
+        Disc(id, shown(g.title), shown(g.artist), most(g.tracks.map { it.song.genre }).ifEmpty { tr("Sin clasificar") }, most(g.tracks.map { it.year }),
             g.tracks.firstOrNull { it.song.picLen > 0 }?.song, tracks)
     }
 }

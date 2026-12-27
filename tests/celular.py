@@ -13,6 +13,7 @@ from array import array
 from tests.base import surco, sample
 from tests.browser import Tab
 from tests.contrato import music
+from tests.test_english import READ, SPANISH
 from tests.test_meta import library
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -159,6 +160,7 @@ class Base(unittest.TestCase):
         if "Success" not in r.stdout:
             raise RuntimeError(r.stdout + r.stderr)
         sh(f"pm clear {APP}")
+        cls.speak("es-MX")
         sh(f"logcat -c")
 
     @classmethod
@@ -200,6 +202,21 @@ class Base(unittest.TestCase):
         self.assertEqual(crash, "")
 
     # ---------- ayudas
+    @staticmethod
+    def speak(lang):
+        """El idioma del teléfono, solo para la app."""
+        sh(f"cmd locale set-app-locales {APP} --locales {lang}")
+
+    def lang(self, want):
+        """Espera a que la página vuelva a cargar en ese idioma."""
+        def now():
+            try:
+                self.attach()
+                return self.page.js("document.documentElement.lang") == want and self.page.js("document.querySelectorAll('.spine[data-id]').length") >= len(self.want["albums"])
+            except (OSError, RuntimeError, TimeoutError, ValueError):
+                return False
+        until(f"la página en «{want}»", now, 25)
+
     @classmethod
     def launch(cls):
         sh(f"am start -W -n {APP}/surco.app.MainActivity")
@@ -678,6 +695,29 @@ class Phone(Base):
             sh("wm size reset; wm density reset")
         self.page.wait(f"{size}==={json.dumps(before)}")
 
+    def test_29_speaks_the_language_of_the_phone(self):
+        """Si no está en español, todo sale en inglés, también los nombres que Surco inventa. Cambiarlo no toca la música."""
+        self.play()
+        self.now("Norte")
+        pid = sh(f"pidof {APP}")
+        names = lambda: {x for a in self.page.js("fetch('/api/library').then(r=>r.json())")["albums"] for x in (a["artist"], a["genre"])}
+        self.assertLess({"Varios artistas", "Sin clasificar"}, names())
+        try:
+            self.speak("fr-FR")
+            self.lang("en")
+            self.sounds("Norte")
+            until("los nombres en inglés", lambda: {"Various artists", "Uncategorized"} < names())
+            self.page.tap("#setBtn")
+            self.page.wait("document.querySelector('#evenSay').textContent.length>20")
+            mine = {x for a in self.want["albums"] for t in a["tracks"] for x in (a["title"], a["artist"], a["genre"], t["title"], t["artist"])}
+            self.assertEqual([x for x in self.page.js(READ) if SPANISH.search(x) and not any(m in x for m in mine if m)], [])
+        finally:
+            self.speak("es-MX")
+        self.lang("es")
+        until("los nombres en español", lambda: {"Varios artistas", "Sin clasificar"} < names())
+        self.assertEqual(sh(f"pidof {APP}"), pid)
+        self.now("Norte")
+
     def test_28_sleeping_when_the_song_ends(self):
         self.disc("Faro largo")
         for blend in (False, True):
@@ -878,6 +918,17 @@ class Car(Base):
         self.assertEqual([r["title"][-3:] for r in rows], [f"{i:03}" for i in range(1, self.MANY + 1)])
         self.car(["toca", rows[-1]["id"]], ["espera", "500"])
         self.page.wait(f"document.querySelector('#bTitle').textContent.endsWith('{self.MANY}')")
+
+    def test_11_in_english(self):
+        """Las pestañas y la voz, con el teléfono en otro idioma."""
+        try:
+            self.speak("en-US")
+            until("las pestañas en inglés", lambda: [t["title"] for t in self.car(["abre", "surco"])[0]] == ["Playlists", "Albums", "Artists", "Genres"])
+            self.car(["di", "play the album faro largo by los faros"], ["espera", "500"])
+            self.sounds("Norte")
+        finally:
+            self.speak("es-MX")
+        until("las pestañas en español", lambda: self.car(["abre", "surco"])[0][0]["title"] == "Listas")
 
     def test_10_new_music_while_in_the_car(self):
         got = []

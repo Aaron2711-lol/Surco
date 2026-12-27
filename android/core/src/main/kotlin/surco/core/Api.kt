@@ -51,7 +51,7 @@ class Api(private val library: Library, private val store: Store, private val ve
     }
 
     private fun lyrics(id: String) =
-        library.shelf().tracks[id]?.let { library.lyrics(it).json() } ?: JSONObject().put("error", "No encontré esa pista.")
+        library.shelf().tracks[id]?.let { library.lyrics(it).json() } ?: JSONObject().put("error", tr("No encontré esa pista."))
 
     fun post(path: String, body: JSONObject): JSONObject? = try {
         when (path) {
@@ -83,18 +83,18 @@ class Api(private val library: Library, private val store: Store, private val ve
     private fun ok() = JSONObject().put("ok", true)
     private fun listed(p: Playlist?) = JSONObject().put("playlist", p?.json() ?: JSONObject.NULL)
     private fun name(body: JSONObject) = if (body.isNull("name")) "" else body.get("name").toString()
-    private fun position(x: Any?) = x as? Int ?: throw Refused(Store.BAD_POSITION)
+    private fun position(x: Any?) = x as? Int ?: throw Refused(tr("Posiciones no válidas."))
 
     private fun keys(body: JSONObject): List<String> {
-        val a = body.optJSONArray("keys") ?: throw Refused("Faltan las pistas.")
+        val a = body.optJSONArray("keys") ?: throw Refused(tr("Faltan las pistas."))
         return (0 until minOf(a.length(), 5000)).mapNotNull { a.opt(it) as? String }.filter { it.isNotBlank() }.map { it.cut(600) }
     }
 
     /** Importa una lista .m3u8. base: la carpeta donde estaba, si se sabe. */
     fun import(name: String, from: InputStream, base: String = ""): JSONObject {
         fun no(why: String) = JSONObject().put("error", why)
-        if (name.substringAfterLast('.').lowercase() !in setOf("m3u", "m3u8")) return no("Solo puedo importar archivos .m3u o .m3u8.")
-        val bytes = from.atMost(BIGGEST_LIST) ?: return no("El archivo es demasiado grande para ser una lista.")
+        if (name.substringAfterLast('.').lowercase() !in setOf("m3u", "m3u8")) return no(tr("Solo puedo importar archivos .m3u o .m3u8."))
+        val bytes = from.atMost(BIGGEST_LIST) ?: return no(tr("El archivo es demasiado grande para ser una lista."))
         val m = library.shelf().finder.match(decodeText(bytes), base)
         return listed(store.create(m.title.ifEmpty { stem(name) }, m.keys)).put("matched", m.keys.size)
             .put("total", m.keys.size + m.missing.size).put("missing", JSONArray(m.missing.take(100)))

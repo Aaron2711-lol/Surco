@@ -53,6 +53,7 @@ class Library(private val store: Store, private val files: Files, private val ch
     private var sources = emptyList<Found>() // los archivos de donde salieron
     private var busy = false
     private var again = false
+    @Volatile private var stale = false
 
     @Synchronized fun shelf() = shelf ?: build().also { shelf = it }
 
@@ -82,8 +83,12 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     fun lyrics(t: Track) = findLyrics(java.io.File(t.song.path))
 
-    fun rescan() {
-        thread(name = "escaneo") { scan() }
+    fun rescan() = thread(name = "escaneo") { scan() }
+
+    /** Cambió el idioma, y con él los nombres que Surco inventa: hay que armarla otra vez, aunque la música sea la misma. */
+    fun relabel(): Thread {
+        stale = true
+        return rescan()
     }
 
     /** Un escaneo a la vez. Si piden otro mientras tanto, se repite al terminar: algo pudo cambiar a la mitad. */
@@ -105,7 +110,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     private fun pass() {
         if (!files.allowed) return
-        status = Status(scanning = true, phase = "Buscando archivos", version = status.version)
+        status = Status(scanning = true, phase = tr("Buscando archivos"), version = status.version)
         changed()
         var error = ""
         var news = false
@@ -115,9 +120,10 @@ class Library(private val store: Store, private val files: Files, private val ch
             val todo = found.filter { known[it.path] != Stamp(it.mtime, it.size, it.media) }
             val present = found.mapTo(HashSet()) { it.path }
             val gone = known.keys.filter { it !in present && !files.away(it) }
-            status = status.copy(phase = "Leyendo etiquetas", found = found.size, total = todo.size)
+            status = status.copy(phase = tr("Leyendo etiquetas"), found = found.size, total = todo.size)
             val sheets = files.lists()
-            val music = todo.isNotEmpty() || gone.isNotEmpty()
+            val music = todo.isNotEmpty() || gone.isNotEmpty() || stale
+            stale = false
             news = music || synchronized(this) { lists != null && sources != sheets }
             val pool = Executors.newFixedThreadPool(READERS)
             try {

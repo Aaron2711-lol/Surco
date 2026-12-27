@@ -29,6 +29,7 @@ import com.google.common.util.concurrent.SettableFuture
 import surco.core.Choice
 import surco.core.Rack
 import surco.core.Wish
+import surco.core.tr
 import java.io.FileNotFoundException
 
 /** Qué puede hacer cada quien: el coche, el reloj, la notificación u otra app. */
@@ -117,7 +118,7 @@ class Manners(private val app: App) : MediaLibrarySession.Callback {
         app.work {
             app.library.shelf()
             app.main {
-                if (!app.engine.has) answer.setException(UnsupportedOperationException("No hay nada que seguir."))
+                if (!app.engine.has) answer.setException(UnsupportedOperationException())
                 else answer.set(MediaItemsWithStartPosition(app.engine.items(), app.engine.index, (app.engine.position * 1000).toLong()))
             }
         }
@@ -133,7 +134,7 @@ fun wish(text: String?, x: Bundle?): Wish {
         said(MediaStore.EXTRA_MEDIA_GENRE), said(MediaStore.EXTRA_MEDIA_PLAYLIST))
 }
 
-fun sorry(w: Wish) = "No encontré «${w.text.ifEmpty { w.title ?: w.album ?: w.artist ?: w.playlist ?: w.genre ?: "eso" }}» en tu música."
+fun sorry(w: Wish) = tr("No encontré «{0}» en tu música.", w.text.ifEmpty { w.title ?: w.album ?: w.artist ?: w.playlist ?: w.genre ?: tr("eso") })
 
 /** Las portadas para el coche y el sistema, que no pueden leer los archivos de la app. Solo para quien ya puede ver la biblioteca. */
 class CoverProvider : ContentProvider() {
@@ -144,7 +145,7 @@ class CoverProvider : ContentProvider() {
         val c = context!!
         val who = Binder.getCallingUid()
         if (who != Process.myUid() && who !in c.app.guests && c.checkCallingPermission(MEDIA_CONTENT_CONTROL) != PackageManager.PERMISSION_GRANTED)
-            throw SecurityException("Las portadas solo son para el coche y el sistema.")
+            throw SecurityException()
         val file = c.app.covers.get(uri.lastPathSegment ?: "") ?: throw FileNotFoundException()
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }

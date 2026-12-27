@@ -14,7 +14,9 @@
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/icono"
         android:label="@string/app"
-        android:theme="@style/Surco">
+        android:localeConfig="@xml/idiomas"
+        android:theme="@style/Surco"
+        tools:targetApi="33">
         <activity
             android:name=".MainActivity"
             android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"

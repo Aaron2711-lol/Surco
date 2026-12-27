@@ -73,9 +73,17 @@ def server_texts():
     return calls | set(re.findall(r"\{\{(.+?)\}\}", surco.SUB_PAGE)) | set(surco.UNNAMED)
 
 
+def app_code():
+    """El código de la app, sin comentarios."""
+    return {f: re.sub(r"/\*.*?\*/|(?<![:\"])//[^\n]*|@Deprecated\([^\n]*", "", read(f), flags=re.S)
+            for part in ("core", "app") for f in glob.glob(f"{REPO}/android/{part}/src/main/kotlin/**/*.kt", recursive=True)}
+
+
+APP_TEXT = re.compile(r'\btr\(\s*"((?:[^"\\]|\\.)*)"|\bmany\([^"]*"([^"]*)", "([^"]*)"')
+
+
 def app_texts():
-    return {m.replace('\\"', '"') for f in glob.glob(REPO + "/android/*/src/main/kotlin/**/*.kt", recursive=True)
-            for m in re.findall(r'\btr\(\s*"((?:[^"\\]|\\.)*)"', read(f))}
+    return {x.replace('\\"', '"') for src in app_code().values() for m in APP_TEXT.findall(src) for x in m if x}
 
 
 class Texts(unittest.TestCase):
@@ -102,6 +110,14 @@ class Texts(unittest.TestCase):
         left = [f"{n.lineno}: {n.value}" for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                 and id(n) not in skip and SPANISH.search(n.value) and " " in n.value.strip() and n.value not in surco.UNNAMED
                 and not re.search(r"SELECT|INSERT|UPDATE |DELETE|CREATE|[\\^]s|^#|<|^Surco/1\.0|^Blues,", n.value)]
+        self.assertEqual(left, [])
+
+    def test_the_app_does_not_forget_either(self):
+        """Lo mismo para Kotlin: un texto entre comillas con palabras en español tiene que ir en tr() o en many()."""
+        inside = {"Una etiqueta no mide $len bytes", "Sin portada", "varios artistas"}  # nadie los lee
+        left = [f"{os.path.basename(f)}: {s}" for f, src in app_code().items() for s in re.findall(r'"((?:[^"\\\n]|\\.)*)"', APP_TEXT.sub("", src))
+                if SPANISH.search(s) and " " in s.strip() and s not in surco.UNNAMED and s not in inside
+                and not re.search(r"SELECT|INSERT|DELETE|UPDATE |CREATE|^# |^<|\bTEXT\b|^Blues,|^Psychedelic,", s)]
         self.assertEqual(left, [])
 
 

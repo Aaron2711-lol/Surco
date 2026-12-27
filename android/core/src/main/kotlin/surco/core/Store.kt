@@ -94,7 +94,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
 
     fun playlist(id: Long): Playlist {
         val (name, created) = sql.query("SELECT name,created FROM playlists WHERE id=?", id) { it.text(0)!! to it.real(1) }.firstOrNull()
-            ?: throw Refused("Esa lista ya no existe.")
+            ?: throw Refused(tr("Esa lista ya no existe."))
         val items = sql.query("SELECT track_key FROM playlist_items WHERE playlist_id=? ORDER BY pos", id) { it.text(0)!! }
         return Playlist(id, name, created, items, id == favorites())
     }
@@ -107,13 +107,13 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     }
 
     fun create(name: String, keys: List<String>) = sql.atomic {
-        val id = sql.insert("INSERT INTO playlists(name,created) VALUES(?,?)", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { NO_NAME }, now())
+        val id = sql.insert("INSERT INTO playlists(name,created) VALUES(?,?)", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { tr("Lista sin nombre") }, now())
         fill(id, keys.distinct())
         playlist(id)
     }
 
     fun rename(id: Long, name: String) = change(id) {
-        sql.run("UPDATE playlists SET name=? WHERE id=?", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { NO_NAME }, id)
+        sql.run("UPDATE playlists SET name=? WHERE id=?", name.replace(Regex("\\s+"), " ").strip().cut(120).ifEmpty { tr("Lista sin nombre") }, id)
     }
 
     fun delete(id: Long) = change(id) {
@@ -129,12 +129,12 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     }
 
     fun remove(id: Long, positions: List<Int>) = change(id) { list ->
-        if (positions.any { it !in list.items.indices }) throw Refused(BAD_POSITION)
+        if (positions.any { it !in list.items.indices }) throw Refused(tr("Posiciones no válidas."))
         fill(id, list.items.filterIndexed { i, _ -> i !in positions })
     }
 
     fun move(id: Long, from: Int, to: Int) = change(id) { list ->
-        if (from !in list.items.indices || to !in list.items.indices) throw Refused(BAD_POSITION)
+        if (from !in list.items.indices || to !in list.items.indices) throw Refused(tr("Posiciones no válidas."))
         fill(id, list.items.toMutableList().apply { add(to, removeAt(from)) })
     }
 
@@ -142,7 +142,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
 
     /** Agrega o quita de favoritos. La lista se crea con la primera canción. */
     fun star(keys: List<String>, on: Boolean): Playlist? = sql.atomic {
-        val id = favorites() ?: if (!on) null else create("Favoritos", emptyList()).id.also {
+        val id = favorites() ?: if (!on) null else create(tr("Favoritos"), emptyList()).id.also {
             sql.run("DELETE FROM stars WHERE kind='list'")
             sql.run("INSERT INTO stars VALUES('list',?,?)", "$it", now())
         }
@@ -154,8 +154,6 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     }
 
     internal companion object {
-        const val NO_NAME = "Lista sin nombre"
-        const val BAD_POSITION = "Posiciones no válidas."
         val LOUDNESS = listOf("gain", "peak", "album_gain", "album_peak")
         val TABLES = listOf(
             "CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, media INTEGER, title TEXT, artist TEXT, albumartist TEXT, " +

@@ -15,6 +15,7 @@ import surco.core.AUDIO
 import surco.core.FileInput
 import surco.core.Files
 import surco.core.Found
+import surco.core.tr
 import java.io.IOException
 import java.io.RandomAccessFile
 
@@ -44,7 +45,7 @@ class PhoneFiles(private val context: Context) : Files {
                 // En Android/ guardan lo suyo otras apps: los audios de WhatsApp no son discos
                 if (path.substringAfterLast('.').lowercase() in endings && "/Android/" !in path) found += Found(path, c.getLong(1), c.getLong(2), c.getLong(3))
             }
-        } ?: throw IOException("Android no contestó qué música hay.")
+        } ?: throw IOException(tr("Android no contestó qué música hay."))
         return found
     }
 

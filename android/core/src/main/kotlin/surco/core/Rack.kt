@@ -85,7 +85,7 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
     // ---------- los renglones
     /** Lo que hay dentro de un renglón; null si ya no existe. */
     fun rows(id: String): List<Choice>? {
-        if (id == ROOT) return if (index().shelf.tracks.isEmpty()) listOf(NOTHING) else TABS.map { if (it.id == "discos") it.copy(pictures = index().shelf.discs.size <= MOST) else it }
+        if (id == ROOT) return if (index().shelf.tracks.isEmpty()) listOf(nothing()) else tabs().map { if (it.id == "discos") it.copy(pictures = index().shelf.discs.size <= MOST) else it }
         val from = id.substringAfter(':', "")
         if (id.startsWith("+")) return id.substring(1).substringBefore(':').toIntOrNull()?.let { inside(from)?.drop(maxOf(0, it))?.take(MOST) }
         val all = inside(id) ?: return null
@@ -93,10 +93,10 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         return when {
             head.size + all.size <= MOST -> head + all
             id == "discos" || id == "artistas" -> all.groupBy { letter(it.title) }.toSortedMap(compareBy({ it == "#" }, { it }))
-                .map { (letter, some) -> Choice("$id:$letter", letter, count(some.size, if (id == "discos") "disco" else "artista"), opens = true, pictures = id == "discos") }
+                .map { (letter, some) -> Choice("$id:$letter", letter, if (id == "discos") discs(some.size) else many(some.size, "1 artista", "{0} artistas"), opens = true, pictures = id == "discos") }
             else -> head + all.indices.step(MOST).map {
                 val some = all.subList(it, minOf(it + MOST, all.size))
-                Choice("+$it:$id", "${it + 1} a ${it + some.size}", "De «${some.first().title}» a «${some.last().title}»", opens = true, pictures = some[0].id.startsWith("disco:"))
+                Choice("+$it:$id", tr("{0} a {1}", it + 1, it + some.size), tr("De «{0}» a «{1}»", some.first().title, some.last().title), opens = true, pictures = some[0].id.startsWith("disco:"))
             }
         }
     }
@@ -106,11 +106,11 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         val key = id.substringAfter(':', "")
         fun of(all: List<Choice>) = if (':' in id) all.filter { letter(it.title) == key }.ifEmpty { null } else all
         return when (id.substringBefore(':')) {
-            NOTHING.id -> listOf(Choice("abrir", "Abre Surco en tu teléfono para buscarla"))
+            NOTHING -> listOf(Choice("abrir", tr("Abre Surco en tu teléfono para buscarla")))
             "listas" -> lists().filter { tracks(it).isNotEmpty() }.map(::row)
             "discos" -> of(sorted(x.shelf.discs.map(::row)))
             "artistas" -> of(sorted(x.artists.values.map(::row)))
-            "generos" -> sorted(x.genres.keys.map(::genre)).sortedBy { it.title == "Sin clasificar" }
+            "generos" -> sorted(x.genres.keys.map(::genre)).sortedBy { it.title == shown("Sin clasificar") }
             "artista" -> x.artists[key]?.let { a ->
                 a.discs.singleOrNull()?.takeIf { a.loose.isEmpty() }?.let { inside("disco:${it.id}") } ?: (a.discs.map(::row) + a.loose.map { row(it, id) })
             }
@@ -122,8 +122,8 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
 
     /** El renglón de arriba: todo eso, revuelto. */
     private fun mix(id: String) = when (id.substringBefore(':')) {
-        "listas" -> Choice("~:todo", "Todo en aleatorio", count(index().shelf.tracks.size, "canción"), plays = true)
-        "lista", "artista", "genero" -> Choice("~:$id", "Aleatorio", plays = true)
+        "listas" -> Choice("~:todo", tr("Todo en aleatorio"), songs(index().shelf.tracks.size), plays = true)
+        "lista", "artista", "genero" -> Choice("~:$id", tr("Aleatorio"), plays = true)
         else -> null
     }
 
@@ -138,14 +138,14 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
             "artista" -> x.artists[key]?.let(::row)
             "genero" -> if (key in x.genres) genre(key) else null
             "~" -> mix(if (key == "todo") "listas" else key)?.takeIf { songs(key) != null }
-            else -> if (id.startsWith(">")) songs(key)?.find { id.startsWith(">${it.id}:") }?.let { row(it, key) } else (TABS + NOTHING).find { it.id == id }
+            else -> if (id.startsWith(">")) songs(key)?.find { id.startsWith(">${it.id}:") }?.let { row(it, key) } else (tabs() + nothing()).find { it.id == id }
         }
     }
 
     private fun row(d: Disc) = Choice("disco:${d.id}", d.title, d.artist, opens = true, cover = d)
-    private fun row(p: Playlist) = tracks(p).let { Choice("lista:${p.id}", p.name, count(it.size, "canción"), opens = true, cover = it.firstOrNull()?.home) }
-    private fun row(a: Artist) = a.songs.let { Choice("artista:${a.key}", a.name, count(it.size, "canción"), opens = true, cover = it[0].home, pictures = true) }
-    private fun genre(key: String) = index().genres[key]!!.let { Choice("genero:$key", it[0].genre, count(it.size, "disco"), opens = true, cover = it[0], pictures = true) }
+    private fun row(p: Playlist) = tracks(p).let { Choice("lista:${p.id}", p.name, songs(it.size), opens = true, cover = it.firstOrNull()?.home) }
+    private fun row(a: Artist) = a.songs.let { Choice("artista:${a.key}", a.name, songs(it.size), opens = true, cover = it[0].home, pictures = true) }
+    private fun genre(key: String) = index().genres[key]!!.let { Choice("genero:$key", it[0].genre, discs(it.size), opens = true, cover = it[0], pictures = true) }
 
     private fun row(t: Track, from: String): Choice {
         val known = from.startsWith("disco:") && (t.artist.isEmpty() || nkey(t.artist) == nkey(t.home.artist)) // en su propio disco no hace falta decir de quién es
@@ -153,7 +153,10 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
     }
 
     private fun sorted(rows: List<Choice>) = rows.sortedWith(compareBy(Collator.getInstance(ES)) { it.title })
-    private fun count(n: Int, what: String) = "$n " + if (n == 1) what else what.replace("ción", "cione") + "s"
+    private fun songs(n: Int) = many(n, "1 canción", "{0} canciones")
+    private fun discs(n: Int) = many(n, "1 disco", "{0} discos")
+    private fun nothing() = Choice(NOTHING, tr("No hay música"), opens = true)
+    private fun tabs() = listOf(tr("Listas"), tr("Discos"), tr("Artistas"), tr("Géneros")).zip(TABS) { name, id -> Choice(id, name, opens = true) }
 
     /** La letra bajo la que va un título, sin contar el artículo: igual que en el estante. */
     private fun letter(s: String) =
@@ -199,7 +202,7 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         fun <T> some(group: String, all: List<Named<T>>, row: (T) -> Choice) = all.filter { it.has(want) }.sortedBy { it.short.length }.take(FOUND)
             .map { row(it.it).copy(group = group) }
         val x = index()
-        return some("Listas", byList(), ::row) + some("Artistas", x.byArtist, ::row) + some("Discos", x.byDisc, ::row) + some("Canciones", x.bySong) {
+        return some(tr("Listas"), byList(), ::row) + some(tr("Artistas"), x.byArtist, ::row) + some(tr("Discos"), x.byDisc, ::row) + some(tr("Canciones"), x.bySong) {
             row(it, "disco:${it.home.id}").copy(sub = it.artist.ifEmpty { it.home.artist })
         }
     }
@@ -241,7 +244,9 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
             }
         }
         for (i in rest.lastIndex - 1 downTo 1) if (rest[i] in OF) artist(rest.drop(i + 1))?.let { by -> closest(rest.take(i), only, by)?.let { return it } }
-        return closest(rest, only)
+        closest(rest, only)?.let { return it }
+        val bare = rest.dropWhile { it in SMALL } // «some rock»
+        return closest(bare, only) ?: if (bare.size > 1 && bare.last() in KINDS) closest(bare.dropLast(1), KINDS[bare.last()]) else null // «my night drive playlist»
     }
 
     private fun artist(want: List<String>) = index().byArtist.let { all -> all.find { it.short == want.joinToString("") } ?: all.near(want) }?.it
@@ -269,17 +274,22 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         const val MOST = 200 // los renglones que el coche enseña de una vez: Media3 corta sin avisar lo que pase de 256 KB
         const val LONGEST = 500 // para más de un día de música
         private const val FOUND = 20
-        private val TABS = listOf("listas" to "Listas", "discos" to "Discos", "artistas" to "Artistas", "generos" to "Géneros").map { Choice(it.first, it.second, opens = true) }
-        val PAGES = listOf(ROOT) + TABS.map { it.id } // lo que ya no es cierto cuando cambia la biblioteca
-        private val NOTHING = Choice("nada", "No hay música", opens = true)
+        private val TABS = listOf("listas", "discos", "artistas", "generos")
+        val PAGES = listOf(ROOT) + TABS // lo que ya no es cierto cuando cambia la biblioteca
+        private const val NOTHING = "nada"
         private val ARTICLE = Regex("^(the|el|la|los|las)\\s+", RegexOption.IGNORE_CASE)
-        private val VERBS = setOf("pon", "ponme", "toca", "tocame", "reproduce", "reproducir", "quiero", "escuchar", "oir", "play")
-        private val SMALL = setOf("a", "el", "la", "los", "las", "un", "una", "mi", "mis")
-        private val OF = setOf("de", "del")
+
+        // La voz, en los dos idiomas esté como esté el teléfono: el asistente tiene el suyo
+        private val VERBS = setOf("pon", "ponme", "toca", "tocame", "reproduce", "reproducir", "quiero", "escuchar", "oir", "play", "i", "want", "to", "listen", "hear", "start")
+        private val SMALL = setOf("a", "el", "la", "los", "las", "un", "una", "mi", "mis", "the", "an", "my", "some")
+        private val OF = setOf("de", "del", "by", "from", "of")
         private val KINDS = mapOf(
             "artista" to Kind.ARTIST, "grupo" to Kind.ARTIST, "banda" to Kind.ARTIST, "cantante" to Kind.ARTIST, "lista" to Kind.LIST, "playlist" to Kind.LIST,
             "disco" to Kind.DISC, "album" to Kind.DISC, "cancion" to Kind.SONG, "rola" to Kind.SONG, "tema" to Kind.SONG, "pista" to Kind.SONG, "genero" to Kind.GENRE,
             "musica" to null, "canciones" to null, "rolas" to null, "temas" to null, "discos" to null, "algo" to null,
+            "artist" to Kind.ARTIST, "band" to Kind.ARTIST, "group" to Kind.ARTIST, "singer" to Kind.ARTIST, "list" to Kind.LIST, "record" to Kind.DISC,
+            "song" to Kind.SONG, "track" to Kind.SONG, "genre" to Kind.GENRE,
+            "music" to null, "songs" to null, "tracks" to null, "albums" to null, "records" to null, "something" to null, "anything" to null,
         )
     }
 }

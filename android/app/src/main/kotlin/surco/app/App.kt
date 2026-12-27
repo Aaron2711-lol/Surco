@@ -2,6 +2,7 @@ package surco.app
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -10,6 +11,7 @@ import android.os.SystemClock
 import org.json.JSONObject
 import surco.core.Api
 import surco.core.Disc
+import surco.core.English
 import surco.core.Library
 import surco.core.Rack
 import surco.core.Remote
@@ -99,8 +101,27 @@ class App : Application() {
     /** Fuera del hilo principal, de uno en uno y en orden. */
     fun work(what: () -> Unit) = worker.execute(what)
 
+    /** Los textos en inglés, si el teléfono no está en español. Lo deciden los recursos de Android: así dicen lo mismo que la página y el coche. */
+    @Volatile var english: String? = null
+        private set
+
+    /** ¿Cambió el idioma? */
+    private fun speak(): Boolean {
+        val was = english
+        english = if (getString(R.string.idioma) == "es") null else was ?: assets.open("en.json").use { it.readBytes().decodeToString() }
+        if (was == english) return false
+        English.use(english)
+        return true
+    }
+
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        if (speak()) library.relabel()
+    }
+
     override fun onCreate() {
         super.onCreate()
+        speak()
         work { library.shelf() } // que ya esté armada cuando la pidan
         files.watch(handler) { library.rescan() }
     }
