@@ -73,6 +73,28 @@ Todos los mensajes son JSON en texto.
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
 | `{ev:"complementos"}` | Cambió cómo va un complemento: la página lo vuelve a preguntar |
 | `{ev:"conectar", url}` | Abrieron un enlace `surco://dirección/#contraseña`. La página pone los datos en el formulario; conectarse lo decide el usuario |
+| `{ev:"pantalla", pliegue, camaras}` | Por dónde se dobla el teléfono, `{eje, de, a, separa}`, y qué tapan las cámaras de afuera, `[x, y, ancho, alto]`: en píxeles de la pantalla, contados desde la esquina de la página. `null` si no hay. Se manda al saludar y cuando cambia |
+
+## Teléfonos que se doblan
+
+Ninguna regla mira el modelo: solo el tamaño de la página, por dónde se dobla y qué tapan las cámaras.
+
+- **La pantalla de afuera** (hasta 600×500 dp). Con algo puesto, el reproductor la ocupa completa; «Ver el estante» o «atrás» lo bajan.
+- **Las cámaras en una esquina de abajo.** Si Android le deja a la app esa franja, los controles van junto a ellas (`Screen.kt`). Si pone ahí su barra, la página termina arriba.
+- **A medio doblar, como laptop.** Lo que se ve queda arriba del doblez y lo que se toca, abajo.
+- **Abierto, como libro.** El disco de un lado y sus pistas del otro, partidos en el doblez; con una bisagra, nada queda debajo de ella.
+
+El tamaño lo sabe la página. El doblez y las cámaras no: la app los pregunta (`androidx.window` y `DisplayCutout`) y se los dice en `pantalla`. Al doblarlo la ventana no se rehace, y la música ni se entera.
+
+Android no abre cualquier app en la pantalla de afuera. En un Samsung hay que agregarla con Good Lock (MultiStar); en un Motorola, permitirla en los ajustes de esa pantalla.
+
+`tests/test_fold_page.py` prueba la página con medidas de varias marcas. En un celular virtual se simula así, con `flat` o `half-opened` al final:
+
+```bash
+adb shell "settings put global display_features 'fold-[0,1260,1080,1260]-half-opened'"
+```
+
+Lo usan `test_34` y `test_35` de `tests/celular.py`; se omiten si ese Android no tiene la tabla de posturas (`config_device_state_postures`; a redroid hay que ponérsela con un paquete de recursos, `0:3`). La clase `Outside` pide un celular con la pantalla chica y las cámaras en una esquina.
 
 ## En inglés
 

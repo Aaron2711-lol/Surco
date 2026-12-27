@@ -7,6 +7,8 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Insets
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,17 +27,27 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import androidx.core.util.Consumer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONException
 import org.json.JSONObject
+import surco.core.Area
+import surco.core.Fold
 import surco.core.Wish
+import surco.core.corner
+import surco.core.screen
 import surco.core.tr
 import java.io.IOException
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** La ventana: la página de siempre en un WebView. El contrato con ella está en android/README.md. */
@@ -56,9 +68,8 @@ class MainActivity : Activity() {
         setContentView(frame)
         @Suppress("DEPRECATION") // desde Android 15 siempre es así; antes hay que pedirlo
         window.setDecorFitsSystemWindows(false)
-        frame.setOnApplyWindowInsetsListener { v, insets -> // la página no debe quedar debajo de la hora, los botones, la cámara ni el teclado
-            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            v.setPadding(i.left, i.top, i.right, i.bottom)
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            fit(insets)
             WindowInsets.CONSUMED
         }
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
@@ -150,6 +161,7 @@ class MainActivity : Activity() {
             "salir" -> moveTaskToBack(true)
             "hola" -> {
                 app.page = { s: String -> to.postMessage(s) }.also { talk = it }
+                tellScreen()
                 app.remote.receive(m)
                 app.usb?.tell()
                 app.tellTaste()
@@ -243,6 +255,35 @@ class MainActivity : Activity() {
     /** Los botones de unos audífonos con cable: si pasan por el WebView, él también los reparte y «siguiente» salta dos. */
     override fun dispatchKeyEvent(e: KeyEvent) = e.keyCode !in MEDIA_KEYS && super.dispatchKeyEvent(e)
 
+    // ---------- por dónde se dobla el teléfono y qué tapan sus cámaras: la página no tiene cómo saberlo
+    private var bend: Fold? = null
+    private var cameras: Area? = null
+    private val folds by lazy { WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this)) }
+    private val folded = Consumer<WindowLayoutInfo> { info ->
+        val size = windowManager.currentWindowMetrics.bounds
+        bend = info.displayFeatures.filterIsInstance<FoldingFeature>().map {
+            val upright = it.orientation == FoldingFeature.Orientation.VERTICAL
+            if (upright) Fold(true, it.bounds.left, it.bounds.right, it.isSeparating) else Fold(false, it.bounds.top, it.bounds.bottom, it.isSeparating)
+        }.minByOrNull { abs(it.from + it.to - if (it.upright) size.width() else size.height()) } // si son dos, el de más al centro
+        tellScreen()
+    }
+
+    /** La página no debe quedar debajo de la hora, los botones, la cámara ni el teclado; solo junto a las cámaras de afuera, si ahí cabe algo. */
+    private fun fit(insets: WindowInsets) {
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+        val all = Insets.max(bars, insets.getInsets(WindowInsets.Type.displayCutout()))
+        val size = windowManager.currentWindowMetrics.bounds
+        val cut = insets.displayCutout?.boundingRectBottom ?: Rect()
+        cameras = corner(Area(cut.left - all.left, cut.top - all.top, cut.width(), cut.height()),
+            size.width() - all.left - all.right, size.height() - all.top - bars.bottom, resources.displayMetrics.density)
+        frame.setPadding(all.left, all.top, all.right, if (cameras == null) all.bottom else bars.bottom)
+        tellScreen()
+    }
+
+    private fun tellScreen() {
+        if (app.page === talk) talk?.invoke(screen(bend, cameras, frame.paddingLeft, frame.paddingTop))
+    }
+
     // ---------- «atrás», ir y venir, girar y cambiar de tema
     private fun back() {
         if (app.page == null) moveTaskToBack(true) else app.remote.say("atras")
@@ -255,6 +296,7 @@ class MainActivity : Activity() {
         super.onStart()
         // Mientras la ventana esté a la vista, el reproductor existe. Al sonar, se queda solo.
         player = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
+        folds.addWindowLayoutInfoListener(this, mainExecutor, folded)
         app.remote.tell()
         refresh()
         app.partner.wake()
@@ -264,6 +306,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         player?.let(MediaController::releaseFuture)
         player = null
+        folds.removeWindowLayoutInfoListener(folded)
         super.onStop()
     }
 
@@ -276,6 +319,7 @@ class MainActivity : Activity() {
         super.onConfigurationChanged(new)
         val w = web ?: return recreate() // el aviso de abajo no sabe cambiar de tema
         w.settings.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
+        frame.requestApplyInsets()
         paint()
     }
 

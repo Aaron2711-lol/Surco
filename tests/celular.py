@@ -132,6 +132,17 @@ def key(name):
     sh(f"input keyevent KEYCODE_{name}")
 
 
+def bar(kind):
+    """Lo que mide una barra de Android, en píxeles: statusBars (la hora) o navigationBars (los botones)."""
+    m = re.search(rf"type={kind} frame=\[\d+,(\d+)\]\[\d+,(\d+)\] visible=true", sh("dumpsys window displays"))
+    return int(m[2]) - int(m[1]) if m else 0
+
+
+def front():
+    """La ventana que está al frente."""
+    return sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity:'")
+
+
 def here():
     """Con qué dirección ve el celular a esta computadora."""
     return re.search(r"default via (\S+)", sh("ip route show table all"))[1]
@@ -229,7 +240,7 @@ class Base(unittest.TestCase):
         self.launch()
         if not self.id().endswith("permission"):
             self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 30)
-            self.page.js("{while(!document.querySelector('#rec').hidden)document.querySelector('#rClose').click();document.querySelector('#shelf').dispatchEvent(new Event('scroll'));document.querySelector('#view [data-v=shelf]').click()}")
+            self.page.js("{while(!document.querySelector('#rec').hidden)document.querySelector('#rClose').click();if(document.body.classList.contains('big'))document.querySelector('#bSmall').click();document.querySelector('#shelf').dispatchEvent(new Event('scroll'));document.querySelector('#view [data-v=shelf]').click()}")
         if TASTE:
             want = json.loads(TASTE)
             self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'sonido',...{TASTE}}}))")
@@ -248,15 +259,18 @@ class Base(unittest.TestCase):
         """El idioma del teléfono, solo para la app."""
         sh(f"cmd locale set-app-locales {APP} --locales {lang}")
 
-    def lang(self, want):
-        """Espera a que la página vuelva a cargar en ese idioma."""
+    def again(self, expr):
+        """Android rehízo la ventana, y la página vuelve a cargar: espera a que la nueva lo cumpla."""
         def now():
             try:
                 self.attach()
-                return self.page.js("document.documentElement.lang") == want and self.page.js("document.querySelectorAll('.spine[data-id]').length") >= len(self.want["albums"])
+                return self.page.js(expr)
             except (OSError, RuntimeError, TimeoutError, ValueError):
                 return False
-        until(f"la página en «{want}»", now, 25)
+        until("en la página nueva, " + expr, now, 40)
+
+    def lang(self, want):
+        self.again(f"document.documentElement.lang==='{want}'&&document.querySelectorAll('.spine[data-id]').length>={len(self.want['albums'])}")
 
     @classmethod
     def launch(cls):
@@ -457,7 +471,6 @@ class Phone(Base):
         self.now("Norte")
         key("BACK")
         self.page.wait("document.querySelector('#rec').hidden")
-        front = lambda: sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity:'")
         self.assertIn(APP, front())
         for _ in range(3):  # la portada asomada también se cierra con «atrás»
             key("BACK")
@@ -744,6 +757,67 @@ class Phone(Base):
             sh("wm size reset; wm density reset")
         self.page.wait(f"{size}==={json.dumps(before)}")
 
+    def bend(self, *how):
+        """Dobla el celular. Sin nada, lo deja como siempre."""
+        if how and not sh("cmd overlay lookup android android:array/config_device_state_postures"):
+            self.skipTest("este Android no sabe en qué postura está, y no avisa de ningún doblez")
+        kind, area, state = how or (0, 0, 0)
+        sh(f"settings put global display_features '{kind}-[{area}]-{state}'" if how else "settings delete global display_features")
+
+    def box(self, sel):
+        return self.page.js(f"(r=>[r.left,r.top,r.right,r.bottom])(document.querySelector({json.dumps(sel)}).getBoundingClientRect())")
+
+    def test_34_half_folded_like_a_laptop(self):
+        """Android dice por dónde se dobla: lo que se ve queda arriba del doblez y lo que se toca, abajo. La música ni se entera."""
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rClose")
+        big = "document.body.classList.contains('big')"
+        try:
+            self.bend("fold", "0,1260,1080,1260", "half-opened")
+            self.page.wait(big)
+            line = (1260 - bar("statusBars")) / self.page.js("devicePixelRatio")
+            self.assertLessEqual(self.box("#bCover")[3], line)
+            self.assertGreater(self.box("#bCover")[3], line * .6)
+            self.assertGreaterEqual(self.box("#bTitle")[1], line)
+            self.page.tap("#bLyr")
+            self.page.wait("!document.querySelector('#lyr').hidden")
+            self.assertAlmostEqual(self.box("#lyr")[3], line, delta=1)
+            self.page.tap("#bPlay")
+            self.now("Norte", playing=False)
+            self.page.tap("#bPlay")
+            self.now("Norte")
+            self.page.tap("#bLyr")
+            self.bend("fold", "0,1260,1080,1260", "flat")
+            self.page.wait(f"!{big}")
+        finally:
+            self.bend()
+        self.now("Norte")
+
+    def test_35_open_like_a_book(self):
+        """El disco de un lado del doblez y las pistas del otro. Con una bisagra que tapa, nada queda debajo."""
+        self.page.js("window.same=1")
+        self.play()
+        self.now("Norte")
+        try:
+            sh("wm size 1812x2176")
+            self.bend("fold", "906,0,906,2176", "half-opened")
+            self.page.wait("innerWidth>600&&document.documentElement.dataset.fold==='v'")
+            line = 906 / self.page.js("devicePixelRatio")
+            self.assertAlmostEqual(self.box(".stage")[2], line, delta=1)
+            self.assertAlmostEqual(self.box(".notes")[0], line, delta=1)
+            self.bend("hinge", "870,0,942,2176", "flat")
+            self.page.wait("document.documentElement.dataset.hinge==='1'")
+            self.assertAlmostEqual(self.box(".stage")[2], 870 / 2.625, delta=1)
+            self.assertAlmostEqual(self.box(".notes")[0], 942 / 2.625, delta=1)
+            self.assertGreaterEqual(self.box("#bCover")[0], 942 / 2.625)
+        finally:
+            self.bend()
+            sh("wm size reset")
+        self.page.wait("innerWidth<600&&!document.documentElement.dataset.fold")
+        self.assertEqual(self.page.js("window.same"), 1)
+        self.now("Norte")
+
     def test_29_speaks_the_language_of_the_phone(self):
         """Si no está en español, todo sale en inglés, también los nombres que Surco inventa. Cambiarlo no toca la música."""
         self.play()
@@ -982,6 +1056,102 @@ class Phone(Base):
 
 
 @unittest.skipUnless(CONNECTED and os.path.exists(CAR), "hace falta un celular conectado por adb y construir android/coche")
+class Outside(Base):
+    """La pantalla de afuera de un teléfono que se dobla, que llega hasta las cámaras. Se omite si el celular no es así."""
+    BIG = "document.body.classList.contains('big')"
+
+    @classmethod
+    def setUpClass(cls):
+        size = re.search(r"Physical size: (\d+)x(\d+)", sh("wm size"))
+        cut = re.search(r"Bounds=\[.*Rect\((\d+), (\d+) - (\d+), (\d+)\)\]", sh("dumpsys window displays | grep mDisplayCutout="))
+        cls.w, cls.h = int(size[1]), int(size[2])
+        cls.cut = [int(x) for x in cut.groups()] if cut else [0] * 4
+        if max(cls.w, cls.h) > 1300 or not cls.cut[2]:
+            raise unittest.SkipTest("hace falta un celular con la pantalla chica y las cámaras en una esquina de abajo")
+        cls.free = not bar("navigationBars")  # si Android no pone ahí su barra de abajo, la franja junto a las cámaras es de la app
+        super().setUpClass()
+
+    def player(self):
+        """El reproductor a pantalla completa. Se abre solo, salvo si antes alguien lo cerró."""
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rClose")
+        if not self.page.js(self.BIG):
+            self.page.tap("#bTitle")
+        self.page.wait(self.BIG)
+
+    def under(self):
+        """Lo que se puede tocar y quedó debajo de las cámaras, o fuera de la pantalla."""
+        k, top = self.page.js("devicePixelRatio"), bar("statusBars")
+        x, y, X, Y = self.cut
+        return self.page.js(f"""[...document.querySelectorAll('button,input')].filter(e=>e.checkVisibility({{visibilityProperty:true}})&&!e.closest('[inert]')).map(e=>[e.id||e.textContent,e.getBoundingClientRect()])
+            .filter(([n,r])=>r.right>{x / k}+.5&&r.left<{X / k}-.5&&r.bottom>{(y - top) / k}+.5&&r.top<{(Y - top) / k}-.5).map(x=>x[0])""")
+
+    def test_01_the_controls_go_next_to_the_cameras(self):
+        if not self.free:
+            self.skipTest("aquí Android pone su barra junto a las cámaras")
+        self.player()
+        self.assertEqual(self.page.js("document.documentElement.dataset.cam"), "r tight")
+        k, top = self.page.js("devicePixelRatio"), bar("statusBars")
+        self.assertAlmostEqual(self.page.js("innerHeight"), (self.h - top) / k, delta=1)  # llega hasta abajo
+        middle = "(r=>(r.top+r.bottom)/2)(document.querySelector('#bPlay').getBoundingClientRect())"
+        self.assertGreater(self.page.js(middle), (self.cut[1] - top) / k)
+        self.assertEqual(self.under(), [])
+        self.page.tap("#bNext")
+        self.now("Sur")
+        self.page.tap("#bSmall")
+        self.page.wait(f"!{self.BIG}")
+        self.assertGreater(self.page.js(middle), (self.cut[1] - top) / k)
+        self.assertEqual(self.under(), [])
+        key("BACK")  # ya no hay nada que cerrar
+        until("salir de la app", lambda: APP not in front())
+        self.launch()
+        self.now("Sur")
+
+    def test_02_the_page_ends_where_the_bar_of_android_begins(self):
+        """Con la barra de Android en esa franja, de gestos o de botones, la página termina arriba de ella."""
+        if self.free:
+            self.skipTest("aquí Android no tiene barra de abajo")
+        self.player()
+        k = self.page.js("devicePixelRatio")
+        try:
+            for mode, more in ("threebutton", 48), ("gestural", 24):
+                sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar." + mode)
+                until("la barra " + mode, lambda: abs(bar("navigationBars") - (self.h - self.cut[1]) - more * k) < 3)
+                self.again(f"Math.abs(innerHeight-{(self.h - bar('statusBars') - bar('navigationBars')) / k})<1.5&&{self.BIG}")
+                self.assertIsNone(self.page.js("document.documentElement.dataset.cam||null"))
+                self.assertEqual(self.under(), [])
+        finally:
+            sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
+
+    def test_03_searching(self):
+        """Con el teclado abierto se ve lo que se escribe, y al cerrarlo todo vuelve a su lugar."""
+        before = self.page.js("innerHeight")
+        self.page.tap("#findBtn")
+        self.page.tap("#q")
+        self.page.wait("document.activeElement.id==='q'")
+        sh("input text verano")
+        self.page.wait("document.querySelectorAll('.spine[data-id]').length===1")
+        self.page.wait(f"innerHeight<{before}")  # el teclado
+        self.assertGreater(self.page.js("document.querySelector('#q').getBoundingClientRect().height"), 40)
+        self.page.js("{const q=document.querySelector('#q');q.value='';q.dispatchEvent(new Event('input'));q.blur()}")
+        key("BACK")
+        self.page.wait(f"innerHeight==={before}")
+        self.assertEqual(self.page.js("document.documentElement.dataset.cam||''"), "r tight" if self.free else "")
+
+    def test_04_turned(self):
+        """De lado o de cabeza, las cámaras quedan en otra orilla: se les deja su franja."""
+        self.player()
+        try:
+            for turn, side in (1, self.h), (3, self.h), (2, self.w):
+                sh(f"wm user-rotation lock {turn}")
+                wide = (side - (self.h - self.cut[1] if turn % 2 else 0)) / self.page.js("devicePixelRatio")
+                self.page.wait(f"Math.abs(innerWidth-{wide})<1.5&&{self.BIG}&&!document.documentElement.dataset.cam")
+        finally:
+            sh("wm user-rotation lock 0")
+        self.page.wait("(document.documentElement.dataset.cam||'')===" + ("'r tight'" if self.free else "''"))
+
+
 class Car(Base):
     """Lo que ve y puede hacer un coche con Android Auto. Este es android/coche, que habla igual; el de verdad lo pone Google."""
     MANY = 230
