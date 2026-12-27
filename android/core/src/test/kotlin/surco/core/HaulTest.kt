@@ -238,6 +238,21 @@ class HaulTest {
         assertEquals(emptyList(), crate.heard())
     }
 
+    /** Se avisa de cien en cien: si se corta a la mitad, las que ya se contaron no se vuelven a contar. */
+    @Test fun aCutWhileTellingWhatWasHeard() {
+        make("Correr", "Uno")
+        add("Correr")
+        repeat(150) { crate.heard(crate.packs[0].songs[0].id) }
+        val times = AtomicInteger()
+        val cut = object : Web by Http {
+            override fun ask(url: String, body: ByteArray?, headers: Map<String, String>) =
+                if ("scrobble" in url && times.getAndIncrement() > 0) throw IOException("se cortó") else Http.ask(url, body, headers)
+        }
+        assertTrue(haul(cut).run().isNotEmpty())
+        haul().run()
+        assertEquals(150, plays("Uno"))
+    }
+
     @Test fun droppedWhileItWasComing() {
         make("Correr", "Uno", "Tres")
         add("Correr")

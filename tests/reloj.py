@@ -51,6 +51,8 @@ class Base(unittest.TestCase):
         cls.lib = json.loads(surco.build_library()["json"])
         cls.key = {t["title"]: t["pk"] for t in surco.build_library()["tracks"].values()}
         cls.discs = {a["title"]: a["id"] for a in cls.lib["albums"]}
+        for p in surco.pl_all():  # las de otro grupo de pruebas: con dos del mismo nombre no se sabe cuál tocó
+            surco.pl_action(p["id"], "delete", {})
         cls.jog = surco.pl_create("Para correr", [cls.key[t] for t in ("Norte", "Sol", "Uno")])["id"]
         surco.pl_create("Vacía", [])
         cls.serve(True)
@@ -122,8 +124,8 @@ class Base(unittest.TestCase):
         return [f for f in self.crate()[1] if not f.endswith(".parte")]
 
     def turn(self, steps):
-        """Gira el bisel; con números negativos, como las manecillas. Antes de Android 14 no se puede simular: arrastra."""
-        if sdk() >= 34:
+        """Gira el bisel; con números negativos, como las manecillas. Antes de Android 15 no se puede simular: arrastra."""
+        if sdk() >= 35:
             sh(f"input rotaryencoder scroll --axis SCROLL,{steps}")
         else:
             w = int(re.search(r"(\d+)x\d+$", sh("wm size"))[1])
@@ -277,7 +279,7 @@ class Music(Base):
         key("WAKEUP")
 
     def test_volume_with_the_bezel(self):
-        if sdk() < 34:
+        if sdk() < 35:
             self.skipTest("este Android no sabe simular el bisel")
         self.bring("Faro largo")
         self.tap("Faro largo")
@@ -363,8 +365,8 @@ class Music(Base):
         surco.pl_action(self.jog, "add", {"keys": [self.key["Dos"]]})
         try:
             until("que termine", lambda: "Loader" not in sh(f"dumpsys activity services {APP} | grep ServiceRecord"))
-            # la vuelta de cada día, sin que nadie la pida; Android no hace caso si justo estaba en una
-            until("la nueva", lambda: sh(f"cmd jobscheduler run -f {APP} 1") is not None and len(self.songs()) == 4, 60)
+            sh(f"cmd jobscheduler run -f {APP} 1")  # la vuelta de cada día, sin que nadie la pida
+            until("la nueva", lambda: len(self.songs()) == 4, 60)
         finally:
             surco.pl_action(self.jog, "remove", {"positions": [3]})
 

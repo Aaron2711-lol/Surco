@@ -31,6 +31,13 @@ class Crate(private val dir: File) {
 
     /** Lo último que se agregó, arriba. */
     @Volatile var packs: List<Pack> = emptyList()
+        private set(p) {
+            if (p !== field) tunes = p.flatMap { it.songs }.associateBy { it.id }
+            field = p
+        }
+
+    /** Las canciones de todos, en el orden en que se ven. */
+    @Volatile var tunes: Map<String, Tune> = emptyMap()
         private set
 
     /** Cuántos bytes de música lleva. */
@@ -89,12 +96,10 @@ class Crate(private val dir: File) {
     @Synchronized fun sweep() = clean(true)
 
     private fun clean(parts: Boolean) {
-        val songs = packs.flatMap { it.songs }
         fun tidy(where: File, used: Set<String>) = where.listFiles().orEmpty().forEach { if (it.name.removeSuffix(PART) !in used || parts && it.name.endsWith(PART)) it.delete() }
-        val mine = songs.mapTo(HashSet()) { it.id }
-        tidy(music, mine)
-        tidy(covers, songs.mapTo(HashSet()) { it.disc })
-        here.keys.retainAll(mine)
+        tidy(music, tunes.keys)
+        tidy(covers, tunes.values.mapTo(HashSet()) { it.disc })
+        here.keys.retainAll(tunes.keys)
     }
 
     fun file(song: String) = File(music, song)
@@ -102,16 +107,15 @@ class Crate(private val dir: File) {
 
     /** Se terminó de bajar. Si mientras tanto la quitaron, sobra. */
     @Synchronized fun arrived(song: String) {
-        if (packs.any { p -> p.songs.any { it.id == song } }) here[song] = file(song).length() else file(song).delete()
+        if (song in tunes) here[song] = file(song).length() else file(song).delete()
     }
 
-    /** Las canciones que faltan, en el orden en que se ven. */
-    @Synchronized fun missing() = packs.flatMap { it.songs }.distinctBy { it.id }.filter { it.id !in here }
+    @Synchronized fun missing() = tunes.values.filter { it.id !in here }
 
     fun cover(disc: String) = File(covers, disc)
 
     /** Los discos a los que les falta su portada. */
-    @Synchronized fun bare() = packs.flatMap { it.songs }.map { it.disc }.distinct().filter { it.isNotEmpty() && !cover(it).exists() }
+    @Synchronized fun bare() = tunes.values.map { it.disc }.distinct().filter { it.isNotEmpty() && !cover(it).exists() }
 
     /** El color de la portada de un disco, si ya se sabe. */
     @Synchronized fun color(disc: String) = colors[disc]

@@ -120,7 +120,7 @@ class Watch : Application() {
 
     /** Lo que está sonando, o lo último que sonó. */
     internal fun current() = player?.currentMediaItem?.mediaId?.let(::tune)
-    internal fun tune(id: String) = crate.packs.firstNotNullOfOrNull { p -> p.songs.find { it.id == id } }
+    internal fun tune(id: String) = crate.tunes[id]
 
     // ---------- bajar
     /** ¿Se está bajando algo? */

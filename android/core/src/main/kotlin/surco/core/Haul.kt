@@ -21,10 +21,9 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
     fun run(): String {
         try {
             crate.sweep()
-            val heard = crate.heard()
-            if (heard.isNotEmpty()) {
-                pc.played(heard)
-                crate.sent(heard.size)
+            for (some in crate.heard().chunked(100)) { // así, si se corta, lo que ya se contó no se cuenta otra vez
+                pc.played(some)
+                crate.sent(some.size)
             }
             refresh(crate.packs)
         } catch (e: Exception) { // también si el reloj está lleno

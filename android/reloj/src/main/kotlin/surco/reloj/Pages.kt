@@ -101,8 +101,8 @@ class Home : Page() {
             add(Row(Kind.BAND, it.title, if (watch.player?.isPlaying == true) tr("Sonando ahora") else tr("En pausa"), intArrayOf(watch.color(it)), key = "sonando") { go(Table::class.java) })
         }
         addAll(news())
-        val all = crate.packs.flatMap { it.songs }.distinctBy { it.id }
-        if (all.count { crate.has(it.id) } > 1) add(Row(Kind.BAND, tr("Todo al azar"), songs(all.count { crate.has(it.id) })) { watch.play(all.shuffled()); go(Table::class.java) })
+        val here = crate.tunes.keys.count(crate::has)
+        if (here > 1) add(Row(Kind.BAND, tr("Todo al azar"), songs(here)) { watch.play(crate.tunes.values.shuffled()); go(Table::class.java) })
         crate.packs.mapTo(this, ::spine)
         if (crate.packs.isEmpty()) add(Row(Kind.NOTE, sub = tr("Todavía no llevas música.")))
         add(Row(Kind.BAND, tr("Agregar música")) { go(Shop::class.java) })
