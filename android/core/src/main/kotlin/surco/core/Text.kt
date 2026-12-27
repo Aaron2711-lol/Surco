@@ -65,3 +65,18 @@ fun normGenre(g: String): String {
 
 /** Un nombre de archivo que acepta cualquier sistema. */
 fun safeName(s: String) = s.replace(FORBIDDEN, "_").trim(' ', '.', '_').cut(80).ifEmpty { "lista" }
+
+private const val CHIP = 14
+private val ASIDE = Regex("\\s*(\\([^)]*\\)|\\[[^\\]]*\\])\\s*")
+
+/**
+ * Un título para la barra de estado. Ahí caben unas diez letras, y si Android no alcanza a poner ni la mitad del texto, no pone ninguna:
+ * mejor uno corto, sin lo que va entre paréntesis y que acabe donde acaba una palabra.
+ */
+fun chip(title: String): String {
+    if (title.length <= CHIP) return title
+    val main = title.replace(ASIDE, " ").substringBefore(" - ").strip().ifEmpty { title }
+    val cut = main.cut(CHIP)
+    if (cut == main || main[cut.length] == ' ') return cut
+    return cut.substringBeforeLast(' ').strip().takeIf { it.length >= CHIP / 2 } ?: cut
+}

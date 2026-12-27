@@ -7,7 +7,7 @@ la tenga vacía, como uno virtual. SURCO_APK: la app a instalar. ANDROID_SERIAL:
 SURCO_SONIDO: con qué arreglos correr todas, por ejemplo {"parejo":true}; deben salir igual.
 
 Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantalla apagada, «atrás», listas y volver a abrir."""
-import base64, functools, glob, json, math, os, random, re, shlex, shutil, socket, subprocess, tempfile, threading, time, unittest, urllib.request
+import base64, functools, glob, json, math, os, random, re, shlex, shutil, socket, struct, subprocess, tempfile, threading, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from array import array
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -106,8 +106,8 @@ class WebView(Tab):
 
 
 def windows():
-    """Los textos y botones que se ven, también los del sistema: {texto: (x, y)}."""
-    sh("uiautomator dump /data/local/tmp/ventana.xml")
+    """Los textos y botones que se ven, también los del sistema: {texto: (x, y)}. Si algo no deja de moverse (la cortina, con música), nada."""
+    sh("rm -f /data/local/tmp/ventana.xml; uiautomator dump /data/local/tmp/ventana.xml")
     try:
         root = ET.fromstring(sh("cat /data/local/tmp/ventana.xml"))
     except ET.ParseError:
@@ -129,6 +129,20 @@ def press(*labels):
     except AssertionError as e:
         raise AssertionError(f"{e}\nSe veía, en {len(seen)} intentos: {[list(w)[:30] for w in seen[-2:]]}") from None
     sh(f"input tap {x} {y}")
+
+
+def red():
+    """Dónde está la portada de mentiras, que es toda roja: (x, y)."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], stdout=subprocess.PIPE).stdout
+    w, h = struct.unpack("<2I", raw[:8])
+    row = lambda y: raw[len(raw) - (h - y) * w * 4:][:w * 4]
+    seen = [(x, y) for y in range(0, h, 16) for x in range(0, w, 16) for r, g, b in [row(y)[x * 4:x * 4 + 3]] if r > 240 and g < 20 and b < 20]
+    return seen[len(seen) // 2] if seen else None
+
+
+def drag(x, y, to):
+    """Un dedo que arrastra de lado. «input swipe» va tan rápido que la cortina no lo nota."""
+    sh(";".join([f"input motionevent DOWN {x} {y}", *(f"input motionevent MOVE {x + (to - x) * i // 9} {y}" for i in range(1, 10)), f"input motionevent UP {to} {y}"]))
 
 
 def pick(name):
@@ -661,6 +675,101 @@ class Phone(Base):
         self.assertGreater(self.box(".stage")[2], 700)
         self.assertEqual(self.page.js("window.same"), 1)
         self.now("Norte")
+
+    @staticmethod
+    def live():
+        """La notificación en vivo, como la tiene Android: título, artista, lo que va junto a la hora, y si la subió ahí. None si no está."""
+        for r in sh("dumpsys notification --noredact").split("NotificationRecord(")[1:]:
+            if f"pkg={APP}" in r.split("\n")[0] and "channel=isla" in r.split("\n")[0]:
+                text = [re.search(rf"android\.{k}=\w+ \((.*)\)", r) for k in ("title", "text", "shortCriticalText")]
+                return *(m and m[1] for m in text), "PROMOTED_ONGOING" in r.split("\n")[0]
+
+    def test_47_next_to_the_clock(self):
+        """La canción en la barra de estado, desde Android 16: hay que encenderla, y solo está mientras suena."""
+        self.page.tap("#setBtn")
+        if sdk() < 36:
+            time.sleep(.5)
+            self.assertFalse(self.page.js("document.querySelector('#isle').checkVisibility()"))
+            self.skipTest("las notificaciones en vivo son desde Android 16")
+        self.page.wait("document.querySelector('#isle').checkVisibility()")
+        self.assertFalse(self.page.js("document.querySelector('#isleOn').checked"))
+        self.page.tap("#view [data-v=shelf]")
+        self.play()
+        self.now("Norte")
+        self.assertIsNone(self.live())  # viene apagada
+        self.page.js("document.querySelector('#rClose').click()")
+        self.page.tap("#setBtn")
+        # sin permiso para notificaciones no se puede: lo dice, y lleva a donde se da
+        self.addCleanup(self.switch, "#isleOn", False)
+        self.switch("#isleOn", True)
+        press("don’t allow", "don't allow", "no permitir")
+        self.page.wait("document.querySelector('#isleSay').textContent.includes('Falta que le permitas')")
+        self.assertIsNone(self.live())
+        self.page.tap("#isleSet")
+        until("los ajustes", lambda: "com.android.settings" in front())
+        sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+        # el primer Android 16 no deja subir ninguna; los que siguen, sí, y el usuario lo cambia en los ajustes. Aquí, por la consola
+        uid = re.search(r"\bappId=(\d+)", sh(f"dumpsys package {APP}"))[1]
+        up = lambda yes: sh(f"service call notification 161 s16 {APP} i32 {uid} i32 {int(yes)} i32 1")  # setCanBePromoted
+        up(False)
+        self.launch()
+        self.page.wait("document.querySelector('#isleSay').textContent.includes('Quizá solo la veas entre tus notificaciones')")
+        self.assertEqual(until("la notificación", self.live), ("Norte", "Los Faros", "Norte", False))
+        self.page.tap("#isleSet")
+        until("los ajustes", lambda: "com.android.settings" in front())
+        up(True)
+        self.assertEqual(self.live(), ("Norte", "Los Faros", "Norte", True))
+        self.launch()
+        self.page.wait("!document.querySelector('#isleBody').checkVisibility()")
+        self.assertEqual(self.live(), ("Norte", "Los Faros", "Norte", True))
+        # sus botones son los de la música
+        adb("install", "-r", CAR, check=True)
+        Car.trust(True)
+        self.addCleanup(Car.trust, False)
+        tap = lambda name: self.assertEqual(Car.ask(["oprime", name, {"canal": "isla"}]), [None])
+        tap("Siguiente")
+        self.sounds("Sur")
+        until("la que sigue", lambda: self.live() == ("Sur", "Los Faros", "Sur", True))
+        self.seek(700)
+        until("que avance", lambda: session()[2] > 27)
+        tap("Anterior")
+        until("que empiece otra vez", lambda: session()[2] < 15)
+        tap("Pausar")
+        self.sounds("Sur", playing=False)
+        until("que se quite", lambda: self.live() is None)
+        # y vuelve con la música
+        self.seek(0)
+        sh("cmd media_session dispatch play")
+        until("que vuelva", lambda: self.live() == ("Sur", "Los Faros", "Sur", True))
+        # Android tira los avisos que pasan de cinco por segundo: al saltar rápido, que no se quede con otro título
+        sh("for i in 1 2 3 4 5 6; do cmd media_session dispatch previous; cmd media_session dispatch next; done; cmd media_session dispatch previous")
+        self.sounds("Norte")
+        until("lo que suena", lambda: self.live() == ("Norte", "Los Faros", "Norte", True))
+        # si la quitan con el dedo, no vuelve con cada canción: hasta que la música empiece otra vez
+        sh("cmd statusbar expand-notifications")
+        self.addCleanup(sh, "cmd statusbar collapse")
+        until("la cortina", lambda: "NotificationShade" in sh("dumpsys window | grep mCurrentFocus"))
+        time.sleep(1)
+        drag(200, until("la portada", red)[1], 1070)
+        until("que se quite", lambda: self.live() is None)
+        sh("cmd statusbar collapse; cmd media_session dispatch next")
+        self.sounds("Sur")
+        time.sleep(3)
+        self.assertIsNone(self.live())
+        sh("cmd media_session dispatch pause")
+        self.sounds("Sur", playing=False)
+        sh("cmd media_session dispatch play")
+        until("que vuelva", lambda: self.live() == ("Sur", "Los Faros", "Sur", True))
+        self.switch("#isleOn", False)
+        until("que se quite", lambda: self.live() is None)
+        self.sounds("Sur")
+        # al cerrarse la app no se queda ahí, y al abrirla sigue encendida
+        self.switch("#isleOn", True)
+        until("que vuelva", self.live)
+        sh(f"am force-stop {APP}")
+        until("que se quite", lambda: self.live() is None)
+        self.launch()
+        self.page.wait("document.querySelector('#isleOn').checked")
 
     def test_15_damaged_file_is_skipped(self):
         """Un archivo que no suena se avisa y la música sigue con la que viene."""

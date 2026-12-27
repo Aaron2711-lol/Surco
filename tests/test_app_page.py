@@ -525,6 +525,30 @@ class App(PageBase):
         self.assertEqual(self.ops("post")[-1]["body"], {"enabled": False})
         self.assertFalse(shown("#pcBody"))  # cada uno por su lado
 
+    def test_next_to_the_clock(self):
+        """La canción en la barra de estado: el interruptor sale solo si ese Android puede, y dice qué falta."""
+        shown = lambda sel: self.b.js(f"document.querySelector('{sel}').checkVisibility()")
+        says = lambda text: self.b.wait(f"document.querySelector('#isleSay').textContent==={json.dumps(text)}")
+        self.tuned()
+        self.assertFalse(shown("#isle"))
+        self.send({"ev": "isla", "on": False, "estado": "lista"})
+        self.b.wait("document.querySelector('#isle').checkVisibility()")
+        self.assertFalse(self.b.js("document.querySelector('#isleOn').checked") or shown("#isleBody"))
+        self.b.js("document.querySelector('#isleOn').click()")
+        self.assertEqual(self.ops("isla"), [{"op": "isla", "on": True}])
+        self.send({"ev": "isla", "on": True, "estado": "permiso"})
+        says("Falta que le permitas a Surco mandar notificaciones.")
+        self.b.tap("#isleSet")
+        self.assertEqual(self.ops("isla")[1:], [{"op": "isla", "ajustes": True}])
+        self.send({"ev": "isla", "on": True, "estado": "ajustes"})
+        says("Quizá solo la veas entre tus notificaciones: Android no deja que Surco la suba junto a la hora. Si este dispositivo puede, la opción está en sus ajustes.")
+        self.assertTrue(shown("#isleSet"))
+        self.send({"ev": "isla", "on": True, "estado": "lista"})
+        self.b.wait("!document.querySelector('#isleBody').checkVisibility()")
+        self.assertTrue(self.b.js("document.querySelector('#isleOn').checked"))
+        self.b.js("document.querySelector('#isleOn').click()")
+        self.assertEqual(self.ops("isla")[-1], {"op": "isla", "on": False})
+
     def test_a_link_only_fills_the_form(self):
         """El botón de la página del código QR abre la app con los datos puestos. Conectarse lo decide el usuario."""
         self.send({"ev": "conectar", "url": "http://192.168.1.71:4533/#ab%20c"})

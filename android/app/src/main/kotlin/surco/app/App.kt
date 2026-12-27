@@ -91,6 +91,9 @@ class App : Application() {
     /** La salida USB exacta; antes de Android 14 no existe. */
     val usb by lazy { if (Build.VERSION.SDK_INT >= 34) Usb(this) else null }
 
+    /** La canción junto a la hora; antes de Android 16 no existe. */
+    val isle by lazy { if (Build.VERSION.SDK_INT >= 36) Isle(this) else null }
+
     /** Le manda un mensaje a la página, si hay una abierta. */
     var page: ((String) -> Unit)? = null
 

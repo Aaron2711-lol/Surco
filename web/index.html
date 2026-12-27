@@ -612,6 +612,11 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
         <div class="btns" id="lbBtns"><button class="btn ghost" id="lbEdit">Cambiar de cuenta</button></div>
        </div>
       </section>
+      <section class="addon" id="isle" hidden>
+       <label class="sw"><input type="checkbox" id="isleOn"><span aria-hidden="true"></span>Canción junto a la hora</label>
+       <p>Mientras suena algo, el título va arriba, en la barra de estado. Hay marcas que ya enseñan ahí la música por su cuenta: si la ves dos veces, apaga esto.</p>
+       <div id="isleBody" hidden><p class="stats" id="isleSay" role="status"></p><div class="btns"><button class="btn ghost" id="isleSet">Abrir los ajustes</button></div></div>
+      </section>
      </section>
      <section class="about"><h3>Acerca de Surco</h3>
       <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: los modifica únicamente si apruebas un cambio en un complemento.</p>
@@ -985,7 +990,7 @@ if(APP){document.body.classList.add('inapp');
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
   else if(m.ev==='pantalla')pose(m);else if(m.ev==='ahorro')root.toggleAttribute('data-calm',m.on);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
-  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);else if(m.ev==='isla')isle(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
 /* cómo suena: arreglado o tal cual. La cuenta la lleva la app, que al encender una cosa apaga la contraria; aquí solo se pide y se avisa */
@@ -1048,6 +1053,11 @@ $('#lbOn').addEventListener('change',e=>{lb.edit=false;lb.set('config',{enabled:
 $('#lbForm').addEventListener('submit',e=>{e.preventDefault();lb.set('config',{token:e.target.token.value.trim()})});
 $('#lbEdit').addEventListener('click',()=>{lb.edit=true;lb.now(lb.st);$('#lbForm').token.focus()});
 const addons=()=>{pc.load();lb.load()};
+/* la canción en la barra de estado, desde Android 16: la app la manda y pide el permiso; aquí se enciende y se dice qué falta */
+function isle(m){const miss={permiso:tr('Falta que le permitas a Surco mandar notificaciones.'),ajustes:tr('Quizá solo la veas entre tus notificaciones: Android no deja que Surco la suba junto a la hora. Si este dispositivo puede, la opción está en sus ajustes.')}[m.estado];
+ $('#isle').hidden=false;$('#isleOn').checked=m.on;$('#isleBody').hidden=!miss;$('#isleSay').textContent=miss||''}
+$('#isleOn').addEventListener('change',e=>appSend({op:'isla',on:e.target.checked}));
+$('#isleSet').addEventListener('click',()=>appSend({op:'isla',ajustes:true}));
 if(APP){$('#appAdd').hidden=$('#appLic').hidden=false;
  $('#appLic').addEventListener('toggle',async()=>{const p=$('#appLic pre');if(p.textContent)return; /* los avisos del código y las letras de otros */
   p.textContent=(await Promise.all(['/licencias.txt','/fonts/OFL-Archivo.txt','/fonts/OFL-CourierPrime.txt'].map(u=>fetch(u).then(r=>r.text())))).join('\n\n\n')})}

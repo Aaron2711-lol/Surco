@@ -23,8 +23,16 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
-/** No oye nada. Pero a quien puede leer las notificaciones, Android le confía los controles de la música, como al coche. */
-class Oidos : NotificationListenerService()
+/** A quien puede leer las notificaciones, Android le confía los controles de la música, como al coche. Y puede oprimir sus botones, como un reloj. */
+class Oidos : NotificationListenerService() {
+    override fun onListenerConnected() {
+        here.complete(this)
+    }
+
+    companion object {
+        val here = CompletableFuture<Oidos>()
+    }
+}
 
 /**
  * Hace lo que le pidan, en orden, y contesta en JSON:
@@ -73,9 +81,17 @@ class Coche : Instrumentation() {
         "sigue" -> car.transportControls.play().let { null }
         "espera" -> Thread.sleep(x.toLong()).let { null }
         "quejas" -> complaints
+        "oprime" -> press(x, more!!.getString("canal")).let { null }
         "portada" -> context.contentResolver.openInputStream(Uri.parse(x))!!.use(BitmapFactory::decodeStream).let { JSONArray(listOf(it.width, it.height)) }
         "auto" -> declared()
         else -> error("¿$what?")
+    }
+
+    /** Un botón de una notificación de la app. */
+    private fun press(button: String, channel: String) {
+        NotificationListenerService.requestRebind(ComponentName(context, Oidos::class.java)) // al empezar, Android cierra lo que hubiera de esta app
+        val n = Oidos.here.get(15, TimeUnit.SECONDS).activeNotifications.single { it.packageName == app && it.notification.channelId == channel }
+        n.notification.actions.single { "${it.title}" == button }.actionIntent.send()
     }
 
     private fun open(id: String, skip: Int): JSONArray {

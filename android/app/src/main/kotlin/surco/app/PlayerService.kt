@@ -32,17 +32,19 @@ class PlayerService : MediaLibraryService() {
             // Para mezclar, la canción que sigue tiene que estar lista varios segundos antes. Lo normal en Media3 es cargar cuando queda uno
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMsForLocalPlayback(20_000, 50_000, 1000, 1000).build())
             .build()
-        session = MediaLibrarySession.Builder(this, player, Manners(app))
+        val session = MediaLibrarySession.Builder(this, player, Manners(app))
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setBitmapLoader(CacheBitmapLoader(CoverLoader(app)))
             .build()
+        this.session = session
         app.remote // que recuerde la cola antes de recibir el reproductor
         app.engine.attach(player)
-        app.car = { for (id in Rack.PAGES) session?.notifyChildrenChanged(id, Int.MAX_VALUE, null) }
+        app.isle?.attach(session)
+        app.car = { for (id in Rack.PAGES) session.notifyChildrenChanged(id, Int.MAX_VALUE, null) }
         player.addListener(object : Player.Listener {
             /** Si la quitaron de las recientes con el coche conectado, el servicio sigue pero ya no tenía notificación: sin ella Android la calla. */
             override fun onIsPlayingChanged(playing: Boolean) {
-                if (playing) session?.let(::addSession)
+                if (playing) addSession(session)
             }
         })
     }
@@ -61,6 +63,7 @@ class PlayerService : MediaLibraryService() {
 
     override fun onDestroy() {
         app.engine.detach()
+        app.isle?.detach()
         app.car = null
         session?.run {
             player.release()

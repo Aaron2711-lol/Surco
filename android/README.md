@@ -46,6 +46,7 @@ Todos los mensajes son JSON en texto.
 | `{op:"permiso"}` | Pedir permiso para leer la música. Cuando el usuario decide, la app manda `biblioteca` |
 | `{op:"sonido", exacta?, parejo?, mezcla?}` | Cómo quiere el sonido el usuario: la salida USB exacta, el volumen parejo, y cuántos segundos mezclar entre canciones (0: nada). Trae solo lo que cambió. La app contesta con `sonido` y `salida` |
 | `{op:"dormir", v, min?, fin?}` | Temporizador: pausar en `min` minutos, o al terminar la pista (`fin`). Sin ninguno de los dos, quitarlo |
+| `{op:"isla", on?, ajustes?}` | La canción junto a la hora: encenderla o apagarla (`on`), o abrir los ajustes de Android donde se permite lo que falte. La app contesta con `isla` |
 | `{op:"salir"}` | Se tocó «atrás» y no había nada que cerrar en la página |
 
 - `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app solo lo usa para saber si suena un disco completo.
@@ -70,6 +71,7 @@ Todos los mensajes son JSON en texto.
 | `{ev:"muda"}` | Android no pudo abrir la salida de audio. No es culpa de la pista: la música se pausa en vez de saltársela |
 | `{ev:"apagada"}` | Android no pudo abrir la salida USB exacta, y la app la apagó |
 | `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
+| `{ev:"isla", on, estado}` | Si el usuario encendió la canción junto a la hora, y qué falta para que se vea: `"permiso"` (el de mandar notificaciones), `"ajustes"` (Android no la deja subir) o nada (`"lista"`). Se manda al saludar, al cambiarla y al volver a la app. Antes de Android 16 no se manda, y la página no muestra el interruptor |
 | `{ev:"sonido", parejo, mezcla, medidas, pistas}` | Cómo quedó el sonido, y cuántas de las pistas traen su volumen medido. Se manda al saludar, al cambiarlo y cuando cambia la biblioteca |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
 | `{ev:"ahorro", on}` | El teléfono está ahorrando batería: el disco y las barritas se quedan quietos. Se manda al saludar, al volver a la app y cuando cambia |
@@ -95,7 +97,6 @@ La página decide por el tamaño y la forma de la ventana, así que lo mismo val
 
 - **De pie** (600 dp de ancho o más, y claramente más alta que ancha): los discos siguen en la repisa de abajo y el estante se recorre hacia abajo; la letra va debajo del disco, donde están las pistas.
 - **Acostada**, el diseño de la computadora, con el panel a la izquierda. Si tiene poco alto (hasta 640 dp, las de 8 pulgadas), el del celular acostado.
-
 - **Un teléfono ancho** (de 3:5 en adelante: los de 16:10, o la pantalla de afuera de los que se abren como pasaporte), igual que uno acostado, tiene poco alto: la portada se achica y los datos del disco van en un renglón, para que se alcancen a ver las pistas.
 
 Los textos no dicen «teléfono», salvo los del coche. `tests/test_tablet_page.py` prueba la página con medidas de 8, 11 y 14 pulgadas, y `test_46` de `tests/celular.py`, la app. En un celular virtual, `adb shell "wm size 1600x2560; wm density 320"` la vuelve una de 11; `wm size reset; wm density reset` la regresa.
@@ -125,6 +126,7 @@ Lo usan `test_34` y `test_35` de `tests/celular.py`; se omiten si ese Android no
 
 Hace falta Android 11 y el WebView de 2024 o más nuevo (123), que se actualiza en Play Store aunque el teléfono ya no reciba Android. Con uno más viejo, la app lo dice en vez de abrirse a medias. Lo que no hay en los de antes:
 
+- Canción junto a la hora: desde Android 16.
 - Salida USB exacta: desde Android 14.
 - Otro idioma solo para Surco: desde Android 13.
 - El Android 11 no avisa cuando llega una lista suelta. La app se entera igual, porque ahí escucha todos los archivos y no solo la música.
@@ -206,7 +208,7 @@ Android Auto es de Google y no se puede instalar en un celular virtual cualquier
 
 ## Complementos
 
-Vienen apagados y son lo único que usa la red: la página no puede salir a ella (`blockNetworkLoads`). Todo pasa por `Web.kt`, que sin cifrar solo habla con direcciones de la casa. Las contraseñas van en `noBackupFilesDir`, que Android no copia a la nube ni a otro teléfono.
+Vienen apagados. Los dos primeros son lo único que usa la red: la página no puede salir a ella (`blockNetworkLoads`). Todo pasa por `Web.kt`, que sin cifrar solo habla con direcciones de la casa. Las contraseñas van en `noBackupFilesDir`, que Android no copia a la nube ni a otro teléfono.
 
 ### Sincronizar con la computadora
 
@@ -229,6 +231,19 @@ Apunta lo que se oye en la cuenta del usuario (`Listens.kt`), con las reglas de 
 - Solo va lo que dicen las etiquetas. Lo que Surco deduce de las carpetas no se manda, y sin artista tampoco.
 
 Las pruebas usan un servicio de mentiras que contesta lo que dice la documentación.
+
+### Canción junto a la hora
+
+Una «notificación en vivo», desde Android 16 (`Isle.kt`): mientras suena algo, el título va en la barra de estado. Viene apagada porque hay marcas que ya enseñan ahí la música por su cuenta.
+
+- La notificación de los controles, que pone Media3, no puede subir: Android no acepta las de ese estilo. Esta va aparte y solo está mientras suena. Sus botones hacen lo mismo que los de unos audífonos.
+- Para que Android la suba hace falta el permiso `POST_PROMOTED_NOTIFICATIONS`, un título, `setOngoing` y el extra `android.requestPromotedOngoing`. El primer Android 16 pide además que sea «de color», y los que siguen, que no lo sea: `hasPromotableCharacteristics()` dice cuál de los dos es.
+- Ahí caben unas diez letras. `chip` (`core/Text.kt`) quita lo que va entre paréntesis y corta el título donde acaba una palabra.
+- El usuario tiene que permitirle a Surco mandar notificaciones; los controles de siempre no lo necesitan. Si Android no la deja subir, se manda igual: se ve entre las demás, y sube en cuanto lo permitan.
+- Android tira los avisos que pasan de cinco por segundo, y saltando canciones rápido se perdía el último. Por eso, segundo y medio después de cada uno se comprueba que Android tenga ese.
+- Si la quitan con el dedo, no vuelve hasta que la música empiece otra vez.
+
+El primer Android 16 no sube ninguna de fábrica; `test_47` de `tests/celular.py` lo permite por la consola y mira que quede marcada (`PROMOTED_ONGOING` en `dumpsys notification`). Cómo se ve junto a la hora depende del teléfono.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.
 

@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /> <!-- la salida USB exacta -->
     <uses-permission android:name="android.permission.INTERNET" /> <!-- solo los complementos, que vienen apagados; la página no sale a la red -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" /> <!-- la canción junto a la hora, que viene apagada; los controles no lo necesitan -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" /> <!-- lo pide Media3 para transmisiones por red -->
 
     <application

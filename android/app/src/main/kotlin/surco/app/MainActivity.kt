@@ -1,5 +1,6 @@
 package surco.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.SearchManager
@@ -31,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.core.util.Consumer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -168,6 +170,7 @@ class MainActivity : Activity() {
             }
             "permiso" -> ask()
             "sonido" -> app.tune(m)
+            "isla" -> app.isle?.let { if (m.optBoolean("ajustes")) allow(it) else turn(it, m.optBoolean("on")) }
             "salir" -> moveTaskToBack(true)
             "hola" -> {
                 app.page = { s: String -> to.postMessage(s) }.also { talk = it }
@@ -176,6 +179,7 @@ class MainActivity : Activity() {
                 app.remote.receive(m)
                 app.usb?.tell()
                 app.tellTaste()
+                app.isle?.tell()
                 fill()
             }
             else -> app.remote.receive(m)
@@ -261,6 +265,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        if (code != 1) return // el de las notificaciones lo ve onResume
         refused = !app.files.allowed
         refresh()
     }
@@ -269,6 +274,25 @@ class MainActivity : Activity() {
     private fun refresh() {
         app.library.rescan()
         app.remote.say("biblioteca")
+    }
+
+    // ---------- la canción junto a la hora
+    @RequiresApi(36)
+    private fun turn(isle: Isle, on: Boolean) {
+        isle.on = on
+        if (on && !isle.allowed) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        isle.tell()
+    }
+
+    /** Adonde se enciende lo que falte. No todos los teléfonos tienen la pantalla de las notificaciones en vivo. */
+    @RequiresApi(36)
+    private fun allow(isle: Isle) {
+        val open = { where: String -> startActivity(Intent(where).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+        try {
+            open(if (isle.allowed) Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        } catch (_: ActivityNotFoundException) {
+            open(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }
     }
 
     /** Los botones de unos audífonos con cable: si pasan por el WebView, él también los reparte y «siguiente» salta dos. */
@@ -332,6 +356,12 @@ class MainActivity : Activity() {
         refresh()
         app.partner.wake()
         app.listens.wake()
+    }
+
+    /** También después de contestar lo del permiso, y de los ajustes si se abrieron en media pantalla. */
+    override fun onResume() {
+        super.onResume()
+        app.isle?.tell()
     }
 
     override fun onStop() {
