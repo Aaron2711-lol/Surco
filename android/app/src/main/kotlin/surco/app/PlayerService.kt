@@ -15,8 +15,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.SettableFuture
 import surco.core.Rack
 import java.io.IOException
 
@@ -77,9 +75,6 @@ class PlayerService : MediaLibraryService() {
         override fun supportsMimeType(mimeType: String) = true
         override fun decodeBitmap(data: ByteArray) = later { BitmapFactory.decodeByteArray(data, 0, data.size) }
         override fun loadBitmap(uri: Uri) = later { app.covers.get(uri.lastPathSegment ?: "")?.let { BitmapFactory.decodeFile(it.path) } }
-
-        private fun later(make: () -> Bitmap?): ListenableFuture<Bitmap> = SettableFuture.create<Bitmap>().also { answer ->
-            app.work { make()?.let(answer::set) ?: answer.setException(IOException("Sin portada")) }
-        }
+        private fun later(make: () -> Bitmap?) = app.later { make() ?: throw IOException("Sin portada") }
     }
 }

@@ -51,21 +51,21 @@ class Manners(private val app: App) : MediaLibrarySession.Callback {
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
         Futures.immediateFuture(LibraryResult.ofItem(item(Choice(Rack.ROOT, "Surco", opens = true)), null)) // sin tocar la biblioteca: el coche espera poco
 
-    override fun onGetItem(session: MediaLibrarySession, browser: ControllerInfo, id: String): ListenableFuture<LibraryResult<MediaItem>> = later {
+    override fun onGetItem(session: MediaLibrarySession, browser: ControllerInfo, id: String): ListenableFuture<LibraryResult<MediaItem>> = app.later {
         app.rack.item(id)?.let { LibraryResult.ofItem(item(it), null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
     }
 
     override fun onGetChildren(session: MediaLibrarySession, browser: ControllerInfo, id: String, page: Int, size: Int, params: LibraryParams?) =
-        later { list(app.rack.rows(id), page, size, params) }
+        app.later { list(app.rack.rows(id), page, size, params) }
 
-    override fun onSearch(session: MediaLibrarySession, browser: ControllerInfo, text: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> = later {
+    override fun onSearch(session: MediaLibrarySession, browser: ControllerInfo, text: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> = app.later {
         val n = app.rack.find(text).size
         app.main { session.notifySearchResultChanged(browser, text, n, params) }
         LibraryResult.ofVoid()
     }
 
     override fun onGetSearchResult(session: MediaLibrarySession, browser: ControllerInfo, text: String, page: Int, size: Int, params: LibraryParams?) =
-        later { list(app.rack.find(text), page, size, params) }
+        app.later { list(app.rack.find(text), page, size, params) }
 
     private fun list(rows: List<Choice>?, page: Int, size: Int, params: LibraryParams?): LibraryResult<ImmutableList<MediaItem>> =
         if (rows == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
@@ -78,17 +78,6 @@ class Manners(private val app: App) : MediaLibrarySession.Callback {
                 if (c.group.isNotEmpty()) putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, c.group)
             }).build(),
     ).build()
-
-    /** Con la biblioteca se trabaja fuera del hilo principal. */
-    private fun <T> later(make: () -> T): ListenableFuture<T> = SettableFuture.create<T>().also { answer ->
-        app.work {
-            try {
-                answer.set(make())
-            } catch (e: Exception) {
-                answer.setException(e)
-            }
-        }
-    }
 
     // ---------- lo que suena
     /** Tocaron un renglón o pidieron algo hablando. Media3 pone la cola que se le conteste. */

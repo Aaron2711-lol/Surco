@@ -130,6 +130,19 @@ class FaceTest {
         assertEquals(9, library.shelf().discs.count { it.cover != null })
     }
 
+    /** Si Android no contestó ni qué música hay, tampoco es de fiar lo que diga de las imágenes. Se pregunta en el siguiente escaneo. */
+    @Test fun aFailedScanDoesNotAsk() {
+        put("Con/1.mp3")
+        library.scan()
+        image("Con")
+        phone.broken = true
+        library.rescan(anew = true).join()
+        assertEquals(1, phone.looked.get())
+        phone.broken = false
+        library.scan()
+        assertEquals("Con/1.mp3", covers()["Con"])
+    }
+
     @Test fun aFailureIsNotAnAnswer() {
         put("Con/1.mp3")
         image("Con")

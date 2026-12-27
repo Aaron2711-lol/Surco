@@ -2,6 +2,7 @@ package surco.app
 
 import android.media.AudioFormat
 import android.net.Uri
+import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
 import androidx.media3.common.Format
@@ -70,7 +71,7 @@ private class Alacs(private val file: Extractor) : Extractor {
             alac = a
             out.format(if (a == null) format else format.buildUpon().setSampleMimeType(MimeTypes.AUDIO_RAW).setCodecs(null).setInitializationData(null)
                 .setMaxInputSize(a.out.size).setPcmEncoding(Util.getPcmEncoding(a.bytes * 8)).setSampleRate(a.rate).setChannelCount(a.channels)
-                .setChannelMask(MASKS[a.channels] ?: Format.NO_VALUE).build())
+                .setChannelMask(speakers(a.channels)).build())
         }
 
         override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
@@ -112,10 +113,12 @@ private class Alacs(private val file: Extractor) : Extractor {
     }
 
     private companion object {
-        /** Con cuatro y con ocho canales, los de ALAC no son los que Android supone. */
-        val MASKS = mapOf(
-            4 to (AudioFormat.CHANNEL_OUT_STEREO or AudioFormat.CHANNEL_OUT_FRONT_CENTER or AudioFormat.CHANNEL_OUT_BACK_CENTER),
-            8 to (AudioFormat.CHANNEL_OUT_5POINT1 or AudioFormat.CHANNEL_OUT_FRONT_LEFT_OF_CENTER or AudioFormat.CHANNEL_OUT_FRONT_RIGHT_OF_CENTER),
-        )
+        /** Con cuatro y con ocho canales, los de ALAC no son los que Android supone. Las bocinas de junto al centro no las acepta antes del 12L. */
+        fun speakers(channels: Int) = when {
+            channels == 4 -> AudioFormat.CHANNEL_OUT_STEREO or AudioFormat.CHANNEL_OUT_FRONT_CENTER or AudioFormat.CHANNEL_OUT_BACK_CENTER
+            channels == 8 && Build.VERSION.SDK_INT >= 32 ->
+                AudioFormat.CHANNEL_OUT_5POINT1 or AudioFormat.CHANNEL_OUT_FRONT_LEFT_OF_CENTER or AudioFormat.CHANNEL_OUT_FRONT_RIGHT_OF_CENTER
+            else -> Format.NO_VALUE // los que él suponga
+        }
     }
 }

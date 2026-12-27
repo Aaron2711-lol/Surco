@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 class ListFilesTest {
     private val root = createTempDirectory("surco").toFile().also { it.deleteOnExit() }
     private val store = Store(JdbcSql())
-    private val library = Library(store, Folder(root))
+    private val phone = Folder(root)
+    private val library = Library(store, phone)
     private val api = Api(library, store, "1")
     private val file = File(root, "Listas/01 - Viaje.m3u8")
     private fun lists() = JSONArray(api.get("/api/playlists")).let { a -> List(a.length()) { a.getJSONObject(it) } }
@@ -88,5 +89,29 @@ class ListFilesTest {
         })
         File(root, "Listas/02 - Otra.m3u8").writeText(two)
         assertEquals(listOf("02 - Otra"), library.lists().map { it.name })
+    }
+
+    /** Pasa cuando Android reinicia su servicio de archivos: las propias siguen ahí, y las otras vuelven en cuanto conteste. */
+    @Test fun androidDoesNotAnswer() {
+        store.create("Mía", emptyList())
+        phone.broken = true
+        assertEquals(listOf("Mía"), lists().map { it.getString("name") })
+        phone.broken = false
+        assertEquals(listOf("Mía", "01 - Viaje"), lists().map { it.getString("name") }) // sin esperar a otro escaneo
+        library.scan()
+        assertEquals(2, library.status.version) // la página ya había oído que no había ninguna: que vuelva a preguntar
+        library.scan()
+        assertEquals(2, library.status.version)
+    }
+
+    @Test fun aFailedScanDoesNotForgetWhatThePageKnows() {
+        lists()
+        phone.broken = true
+        library.scan()
+        assertEquals(1, library.status.version)
+        phone.broken = false
+        file.writeText(two)
+        library.scan()
+        assertEquals(2, library.status.version)
     }
 }

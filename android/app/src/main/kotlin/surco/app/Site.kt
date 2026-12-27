@@ -2,6 +2,7 @@ package surco.app
 
 import android.content.Intent
 import android.content.ActivityNotFoundException
+import android.util.Log
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -22,6 +23,9 @@ class Site(private val app: App, private val died: () -> Unit) : WebViewClient()
                 else -> file(path)
             } ?: missing()
         } catch (_: IOException) {
+            missing()
+        } catch (e: RuntimeException) { // de aquí no puede salir un error: cerraría la app, y con ella la música
+            Log.e("Surco", path, e)
             missing()
         }
     }

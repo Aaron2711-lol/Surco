@@ -97,6 +97,16 @@ adb shell "settings put global display_features 'fold-[0,1260,1080,1260]-half-op
 
 Lo usan `test_34` y `test_35` de `tests/celular.py`; se omiten si ese Android no tiene la tabla de posturas (`config_device_state_postures`; a redroid hay que ponérsela con un paquete de recursos, `0:3`). La clase `Outside` pide un celular con la pantalla chica y las cámaras en una esquina.
 
+## Teléfonos que ya no se actualizan
+
+Hace falta Android 11 y el WebView de 2024 o más nuevo (123), que se actualiza en Play Store aunque el teléfono ya no reciba Android. Con uno más viejo, la app lo dice en vez de abrirse a medias. Lo que no hay en los de antes:
+
+- Salida USB exacta: desde Android 14.
+- Otro idioma solo para Surco: desde Android 13.
+- El Android 11 no avisa cuando llega una lista suelta. La app se entera igual, porque ahí escucha todos los archivos y no solo la música.
+
+Cuando Android enciende, o cuando le falta memoria, su servicio de archivos se reinicia, y por unos segundos cualquier pregunta sobre la música termina en un error. La app se queda con lo que ya sabía y vuelve a preguntar cuando Android avisa (`test_41` de `tests/celular.py`). **Nada que le pregunte a MediaStore puede dejar salir ese error.**
+
 ## ALAC
 
 Android no trae con qué leer el formato sin pérdida de Apple, así que la app lleva su propio decodificador: `Alac.kt`, en el núcleo, adaptado del que publicó Apple. Entiende 16, 20, 24 y 32 bits, y hasta ocho canales.
@@ -114,6 +124,7 @@ La de un disco es la primera que traiga adentro una de sus pistas, reducida a 80
 - Solo archivos `.jpg` y `.png`.
 - No busca entre lo que está suelto en Download o en Music.
 - No ve la de la carpeta de arriba, si el disco está partido en «CD 1» y «CD 2».
+- Si cambian la imagen por otra, sigue prestando la de antes: Android guarda la suya en `Music/.thumbnails`.
 
 La app pregunta una vez por carpeta, después de cada escaneo y sin detener nada (`Library.look`), y `cover` ya le llega a la página sabiendo si hay. Donde no había, pregunta otra vez en una semana o con «Volver a escanear».
 

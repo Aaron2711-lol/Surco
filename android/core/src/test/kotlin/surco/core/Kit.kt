@@ -65,8 +65,10 @@ class Folder(private val root: File) : Files {
             .map { Found(it.path, it.lastModified(), it.length(), it.path.hashCode().toLong()) }.toList()
     }
 
-    override fun lists() = root.walk().filter { it.isFile && it.extension in setOf("m3u", "m3u8") }.sorted()
-        .map { Found(it.path, it.lastModified(), it.length(), 0) }.toList()
+    override fun lists(): List<Found> {
+        if (broken) throw IllegalStateException("se cayó MediaStore")
+        return root.walk().filter { it.isFile && it.extension in setOf("m3u", "m3u8") }.sorted().map { Found(it.path, it.lastModified(), it.length(), 0) }.toList()
+    }
 
     override fun open(path: String): FileInput {
         opened.incrementAndGet()

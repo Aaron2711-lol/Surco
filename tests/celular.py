@@ -7,7 +7,7 @@ la tenga vacía, como uno virtual. SURCO_APK: la app a instalar. ANDROID_SERIAL:
 SURCO_SONIDO: con qué arreglos correr todas, por ejemplo {"parejo":true}; deben salir igual.
 
 Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantalla apagada, «atrás», listas y volver a abrir."""
-import base64, glob, json, math, os, random, re, shlex, shutil, socket, subprocess, tempfile, threading, time, unittest, urllib.request
+import base64, functools, glob, json, math, os, random, re, shlex, shutil, socket, subprocess, tempfile, threading, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from array import array
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.environ.get("SURCO_APK") or os.path.join(REPO, "android/app/build/outputs/apk/debug/app-debug.apk")
 TASTE = os.environ.get("SURCO_SONIDO")
 CAR = os.path.join(REPO, "android/coche/build/outputs/apk/debug/coche-debug.apk")
-APP, MUSIC, MARK = "io.github.aaron2711_lol.surco.prueba", "/sdcard/Music", ".musica-inventada"
+APP, MUSIC, MARK = "io.github.aaron2711_lol.surco.prueba", "/storage/emulated/0/Music", ".musica-inventada"
 
 
 def adb(*args, **kw):
@@ -30,6 +30,22 @@ def adb(*args, **kw):
 
 def sh(cmd):
     return adb("shell", cmd).stdout.replace("\r", "").strip()
+
+
+@functools.cache
+def sdk():
+    """La versión de Android, como la cuenta Android: 30 es el 11, y 35 el 15."""
+    return int(sh("getprop ro.build.version.sdk"))
+
+
+def permission():
+    """El de leer la música, que cambió de nombre en Android 13."""
+    return "android.permission.READ_" + ("MEDIA_AUDIO" if sdk() >= 33 else "EXTERNAL_STORAGE")
+
+
+def rotate(n):
+    """Deja el celular de pie (0), de lado (1, 3) o de cabeza (2)."""
+    sh(f"wm {'' if sdk() >= 31 else 'set-'}user-rotation lock {n}")
 
 
 def until(what, fn, timeout=15):
@@ -115,17 +131,26 @@ def press(*labels):
     sh(f"input tap {x} {y}")
 
 
+def pick(name):
+    """Escoge un archivo en el selector de Android. El de redroid 11 no hace caso de los toques, con ninguna app, pero sí del teclado."""
+    press(name.lower())
+    time.sleep(1)
+    if sdk() < 31 and "documentsui" in front():
+        key("DPAD_DOWN")
+        key("ENTER")
+
+
 def session():
     """Lo que Android cree que está sonando: (estado, título, segundo)."""
     d = sh("dumpsys media_session").split(f"package={APP}", 1)
     if len(d) < 2:
         return None, None, None
-    st = re.search(r"state=PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+).*?speed=([\d.]+), updated=(\d+)", d[1])
+    st = re.search(r"state=PlaybackState \{state=(?:\w+\()?(\d+)\)?, position=(-?\d+).*?speed=([\d.]+), updated=(\d+)", d[1])
     title = re.search(r"description=([^,\n]*)", d[1])
     if not st:
         return None, title and title[1], None
     since = float(sh("cat /proc/uptime").split()[0]) - int(st[4]) / 1000  # Android guarda la posición del último aviso
-    return st[1], title and title[1], int(st[2]) / 1000 + since * float(st[3])
+    return {"0": "NONE", "1": "STOPPED", "2": "PAUSED", "3": "PLAYING"}.get(st[1], st[1]), title and title[1], int(st[2]) / 1000 + since * float(st[3])
 
 
 def key(name):
@@ -134,7 +159,8 @@ def key(name):
 
 def bar(kind):
     """Lo que mide una barra de Android, en píxeles: statusBars (la hora) o navigationBars (los botones)."""
-    m = re.search(rf"type={kind} frame=\[\d+,(\d+)\]\[\d+,(\d+)\] visible=true", sh("dumpsys window displays"))
+    old = {"statusBars": "ITYPE_STATUS_BAR", "navigationBars": "ITYPE_NAVIGATION_BAR"}[kind]  # como se llamaban antes de Android 14
+    m = re.search(rf"type=(?:{kind}|{old}) frame=\[\d+,(\d+)\]\[\d+,(\d+)\] visible=true", sh("dumpsys window displays"))
     return int(m[2]) - int(m[1]) if m else 0
 
 
@@ -203,7 +229,8 @@ class Base(unittest.TestCase):
         library(cls.music)
         cls.want = json.loads(surco.build_library()["json"])
         sh(f"rm -rf {MUSIC}/* {MUSIC}/{MARK}; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; "
-           "settings put global animator_duration_scale 0; svc power stayon true; wm user-rotation lock 0; cmd uimode night no")
+           "settings put global animator_duration_scale 0; svc power stayon true; cmd uimode night no")
+        rotate(0)
         adb("push", cls.music + "/.", MUSIC, check=True)
         cls.scan_media()
         r = adb("install", "-r", APK)
@@ -235,8 +262,8 @@ class Base(unittest.TestCase):
         key("WAKEUP")
         sh("wm dismiss-keyguard")
         if not self.id().endswith("permission"):
-            if "granted=true" not in sh(f"dumpsys package {APP} | grep -A1 'android.permission.READ_MEDIA_AUDIO'"):
-                sh(f"pm grant {APP} android.permission.READ_MEDIA_AUDIO")
+            if "granted=true" not in sh(f"dumpsys package {APP} | grep -A1 '{permission()}'"):
+                sh(f"pm grant {APP} {permission()}")
         self.launch()
         if not self.id().endswith("permission"):
             self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 30)
@@ -252,12 +279,17 @@ class Base(unittest.TestCase):
         crash = sh(f"logcat -d -b crash | grep -A12 'Process: {APP}'")
         sh("logcat -c -b crash")
         self.assertEqual(crash, "")
+        self.assertEqual([x for x in sh("logcat -d -v raw -s Surco:E").split("\n") if x and not x.startswith("---")], [])  # los que la app se guardó
+        sh("logcat -c")
 
     # ---------- ayudas
     @staticmethod
     def speak(lang):
-        """El idioma del teléfono, solo para la app."""
-        sh(f"cmd locale set-app-locales {APP} --locales {lang}")
+        """El idioma del teléfono, solo para la app. Antes de Android 13 no se podía: el teléfono entero tiene que estar ya en español."""
+        if sdk() >= 33:
+            sh(f"cmd locale set-app-locales {APP} --locales {lang}")
+        elif sh("getprop persist.sys.locale") != lang:
+            raise unittest.SkipTest(f"antes de Android 13 una app no puede tener su propio idioma, y el teléfono no está en {lang}")
 
     def again(self, expr):
         """Android rehízo la ventana, y la página vuelve a cargar: espera a que la nueva lo cumpla."""
@@ -528,7 +560,7 @@ class Phone(Base):
         self.now("Norte")
         self.page.js("window.misma=1")
         for turn, wide in ((1, True), (0, False)):
-            sh(f"wm user-rotation lock {turn}")
+            rotate(turn)
             self.page.wait(f"(innerWidth>innerHeight)==={json.dumps(wide)}")
         self.assertEqual(self.page.js("window.misma"), 1)
         self.now("Norte")
@@ -601,7 +633,7 @@ class Phone(Base):
         self.page.tap("#bPlay")
         self.now("Norte", playing=False)
         key("HOME")
-        sh(f"am stop-app {APP}")
+        sh(f"am stop-app {APP} >/dev/null 2>&1 || su 0 kill $(pidof {APP})")  # los Android de antes no tienen esa orden
         until("que Android cierre la app", lambda: not sh(f"pidof {APP}"))
         time.sleep(1.5)  # Android tarda un momento en saber que ya no está
         key("MEDIA_PLAY")
@@ -628,7 +660,7 @@ class Phone(Base):
 
     def test_18_permission_taken_away(self):
         """Android la retira sola si la app pasa meses sin abrirse."""
-        sh(f"pm revoke {APP} android.permission.READ_MEDIA_AUDIO")
+        sh(f"pm revoke {APP} {permission()}")
         self.launch()
         self.page.wait("!document.querySelector('#drop').hidden")
         self.assertIn("permiso", self.page.text("#drop p"))
@@ -652,19 +684,19 @@ class Phone(Base):
         self.page.tap('#lists [data-act="export"]')
         press("save", "guardar")
         self.page.wait("document.querySelector('#toast').textContent.includes('Lista exportada')")
-        f = until("el archivo", lambda: sh(f"find /sdcard/ -name '{name}*.m3u8'"))
+        f = until("el archivo", lambda: sh(f"find /storage/emulated/0/ -name '{name}*.m3u8'"))
         try:
             text = sh(f"cat '{f}'")
             self.assertIn(f"#PLAYLIST:{name}", text)
             self.assertIn("/storage/emulated/0/Music/Los Faros/Faro largo/1 Norte.flac", text)
             self.page.tap("#lists [data-back]")
             self.page.tap("#impF button")
-            press(os.path.basename(f).lower())
+            pick(os.path.basename(f))
             self.page.wait(f"fetch('/api/playlists').then(r=>r.json()).then(l=>l.filter(x=>x.name==={json.dumps(name)}&&x.items.length===4).length===2)")
             self.page.wait("document.querySelector('#lists .note')?.textContent.includes('4 de 4 pistas')")
             self.page.tap("#lists [data-back]")
             self.page.tap("#impF button")  # y arrepentirse no deja nada colgado
-            until("el selector", lambda: "Files in Downloads" in windows())
+            until("el selector", lambda: {"files in downloads", "archivos en descargas"} & {t.lower() for t in windows()})
             key("BACK")
             self.page.wait("document.querySelector('#impF button')?.disabled===false")
         finally:
@@ -716,7 +748,7 @@ class Phone(Base):
 
     def test_24_lists_already_on_the_phone(self):
         """Un .m3u8 que llega al teléfono aparece solo, sigue a su archivo y no se puede tocar hasta hacerle una copia."""
-        here = "/sdcard/Music/Listas/Del teléfono.m3u8"
+        here = f"{MUSIC}/Listas/Del teléfono.m3u8"
         lists = "[...document.querySelectorAll('.crate[data-pl]')].filter(e=>e.textContent.includes('Del teléfono')).map(e=>e.querySelector('.cmeta').textContent.split(' · ')[0])"
         rows = ["#EXTM3U", "../Los Faros/Faro largo/2 Sur.flac", "../Los Faros/Faro largo/1 Norte.flac", "../Nadie/Nada/1 No está.flac"]
         def send(text):
@@ -727,7 +759,7 @@ class Phone(Base):
             sh(f"content call --uri content://media --method scan_file --arg '{here}'")  # como cuando llega un solo archivo
         self.page.tap('#view [data-v="lists"]')
         self.page.js("document.querySelector('#lists [data-back]')?.click()")
-        sh("mkdir -p /sdcard/Music/Listas")
+        sh(f"mkdir -p {MUSIC}/Listas")
         try:
             send("\n".join(rows[:2]))
             self.page.wait(f"{lists}.join()==='1 pista'")
@@ -742,7 +774,7 @@ class Phone(Base):
             self.page.tap("#bCover")
             self.page.wait("document.querySelector('#rTlh').textContent==='Lista · Del teléfono'")  # la cola todavía sabe de dónde salió
         finally:
-            sh("rm -rf /sdcard/Music/Listas")
+            sh(f"rm -rf {MUSIC}/Listas")
             self.scan_media()
         self.page.tap("#rClose")
         self.page.tap('#view [data-v="lists"]')
@@ -750,13 +782,14 @@ class Phone(Base):
 
     def test_25_a_huge_file_that_is_not_a_list(self):
         """En el selector es fácil tocar un video: se rechaza sin leerlo entero, que no cabe en la memoria."""
-        f = "/sdcard/Download/Video enorme.mp4"
-        sh(f"mkdir -p /sdcard/Download; truncate -s 3G '{f}'; content call --uri content://media --method scan_file --arg '{f}'")
+        f = "/storage/emulated/0/Download/Video enorme.mp4"
+        # con 2 GB o más se cae el servicio de archivos del Android 11 de redroid, que hace la memoria compartida de otro modo
+        sh(f"mkdir -p /storage/emulated/0/Download; truncate -s 1900M '{f}'; content call --uri content://media --method scan_file --arg '{f}'")
         try:
             self.page.tap('#view [data-v="lists"]')
             self.page.js("document.querySelector('#lists [data-back]')?.click()")
             self.page.tap("#impF button")
-            press("video enorme.mp4")
+            pick("Video enorme.mp4")
             self.page.wait("document.querySelector('#toast').textContent.includes('Solo puedo importar')")
         finally:
             sh(f"rm -f '{f}'")
@@ -922,6 +955,45 @@ class Phone(Base):
         for title in titles[2:]:
             self.now(title)
         self.sounds("Final", playing=False)
+
+    def test_41_android_restarts_its_file_service(self):
+        """Pasa cuando le falta memoria y al encender el teléfono: mientras vuelve no sabe qué música hay. La app espera, sin cerrarse ni perder nada."""
+        self.new_list("Para siempre")
+        for _ in range(5):
+            sh(f"am force-stop {APP}; su 0 pkill -9 -f 'providers[.]media[.]module'")  # se lleva también a esta consola
+            sh(f"am start -n {APP}/surco.app.MainActivity")
+            self.again("fetch('/api/playlists').then(r=>r.json()).then(l=>l.some(x=>x.name==='Para siempre'))")
+            self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 30)
+            self.assertEqual(sh(f"logcat -d -b crash | grep 'Process: {APP}'"), "")
+        self.page.wait("fetch('/api/status').then(r=>r.json()).then(s=>!s.scanning&&!s.error)", 30)  # cuando Android vuelve, se escanea otra vez solo
+
+    def test_42_a_file_that_does_not_open(self):
+        """El selector lo enseña, pero ya no está, o es de la nube y no hay internet. El texto de Android sería «open failed: ENOENT»."""
+        name = "Ya no está.m3u8"
+        sh(f"mkdir -p /storage/emulated/0/Download; echo '#EXTM3U' > '/storage/emulated/0/Download/{name}'; "
+           f"content call --uri content://media --method scan_file --arg '/storage/emulated/0/Download/{name}'")
+        try:
+            self.page.tap('#view [data-v="lists"]')
+            self.page.js("document.querySelector('#lists [data-back]')?.click()")
+            self.page.tap("#impF button")
+            until("el archivo en el selector", lambda: name in windows())
+            sh(f"su 0 rm '/data/media/0/Download/{name}'")  # por debajo, para que Android no se entere
+            pick(name)
+            self.page.wait("document.querySelector('#toast').textContent==='No pude abrir el archivo.'")
+        finally:
+            self.scan_media()
+
+    def test_43_android_empties_the_cache(self):
+        """Lo hace cuando falta espacio, o si el usuario lo pide en los ajustes, y sin cerrar la app. Las portadas se vuelven a hacer."""
+        cover = "fetch('/api/library').then(r=>r.json()).then(d=>fetch('/cover/'+d.albums.find(a=>a.title==='Marea alta'&&a.cover).id+'?'+Math.random())).then(r=>r.status)"
+        pid = sh(f"pidof {APP}")
+        self.assertEqual(self.page.js(cover), 200)
+        sh(f"su 0 rm -rf /data/data/{APP}/cache/portadas")
+        self.play("Marea alta")  # la pide la notificación
+        self.now("Uno")
+        until("la portada otra vez", lambda: sh(f"su 0 ls /data/data/{APP}/cache/portadas").endswith(".jpg"))
+        self.assertEqual(self.page.js(cover), 200)
+        self.assertEqual(sh(f"pidof {APP}"), pid)
 
     def test_40_licenses(self):
         self.page.tap("#setBtn")
@@ -1254,11 +1326,11 @@ class Outside(Base):
         self.player()
         try:
             for turn, side in (1, self.h), (3, self.h), (2, self.w):
-                sh(f"wm user-rotation lock {turn}")
+                rotate(turn)
                 wide = (side - (self.h - self.cut[1] if turn % 2 else 0)) / self.page.js("devicePixelRatio")
                 self.page.wait(f"Math.abs(innerWidth-{wide})<1.5&&{self.BIG}&&!document.documentElement.dataset.cam")
         finally:
-            sh("wm user-rotation lock 0")
+            rotate(0)
         self.page.wait("(document.documentElement.dataset.cam||'')===" + ("'r tight'" if self.free else "''"))
 
 
@@ -1429,6 +1501,8 @@ class Car(Base):
 
     def test_12_the_language_does_not_leave_with_the_window(self):
         """Android olvida el idioma que la app tiene para ella sola en cuanto no le queda una ventana, y le avisa que cambió al del teléfono."""
+        if sdk() < 33:
+            self.skipTest("antes de Android 13 una app no puede tener su propio idioma")
         self.assertNotIn("es", sh("settings get system system_locales; getprop persist.sys.locale; getprop ro.product.locale"))
         self.play("Faro largo")
         self.now("Norte")

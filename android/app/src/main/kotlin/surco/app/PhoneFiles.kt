@@ -43,7 +43,11 @@ class PhoneFiles(private val context: Context) : Files {
 
     private fun find(where: Uri, which: String, endings: Set<String>): List<Found> {
         val found = ArrayList<Found>()
-        val rows = context.contentResolver.query(where, arrayOf(FileColumns.DATA, FileColumns.DATE_MODIFIED, FileColumns.SIZE, FileColumns._ID), which, null, FileColumns.DATA)
+        val rows = try {
+            context.contentResolver.query(where, arrayOf(FileColumns.DATA, FileColumns.DATE_MODIFIED, FileColumns.SIZE, FileColumns._ID), which, null, FileColumns.DATA)
+        } catch (_: RuntimeException) { // recién encendido, o al reiniciar su servicio de archivos, Android todavía no sabe qué hay
+            null
+        }
         rows?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0) ?: continue
@@ -75,7 +79,9 @@ class PhoneFiles(private val context: Context) : Files {
             }
         }
         @Suppress("DEPRECATION")
-        for (what in listOf(ALL, MediaStore.Audio.Playlists.getContentUri(MediaStore.VOLUME_EXTERNAL))) context.contentResolver.registerContentObserver(what, true, eye)
+        val lists = if (Build.VERSION.SDK_INT > 30) MediaStore.Audio.Playlists.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            else MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL) // el 11 no avisa aparte de las listas: hay que oírlo todo
+        for (what in listOf(ALL, lists)) context.contentResolver.registerContentObserver(what, true, eye)
     }
 
     companion object {

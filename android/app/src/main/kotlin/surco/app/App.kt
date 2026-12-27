@@ -11,6 +11,8 @@ import android.os.Handler
 import android.os.LocaleList
 import android.os.Looper
 import android.os.SystemClock
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import org.json.JSONObject
 import surco.core.Api
 import surco.core.Disc
@@ -145,6 +147,17 @@ class App : Application() {
 
     /** Fuera del hilo principal, de uno en uno y en orden. */
     fun work(what: () -> Unit) = worker.execute(what)
+
+    /** Lo mismo, para contestarle a Android cuando esté. Un error también se contesta: suelto en ese hilo cerraría la app. */
+    fun <T> later(make: () -> T): ListenableFuture<T> = SettableFuture.create<T>().also { answer ->
+        work {
+            try {
+                answer.set(make())
+            } catch (e: Exception) {
+                answer.setException(e)
+            }
+        }
+    }
 
     /** Los textos en inglés, si el teléfono no está en español. Lo deciden los recursos de Android: así dicen lo mismo que la página y el coche. */
     @Volatile var english: String? = null

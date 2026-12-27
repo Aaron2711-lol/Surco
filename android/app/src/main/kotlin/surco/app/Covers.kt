@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /** Las portadas, ya reducidas y guardadas: las que traen adentro los archivos de alta resolución pesan varios megas. */
 class Covers(private val app: App) {
-    private val dir = File(app.cacheDir, "portadas").apply { mkdirs() }
+    private val dir = File(app.cacheDir, "portadas")
     private val locks = Array(8) { Any() } // que dos pedidos de la misma no la hagan dos veces
 
     /** null si el disco no tiene portada o no se pudo leer. */
@@ -21,6 +21,7 @@ class Covers(private val app: App) {
         synchronized(locks[file.hashCode() and 7]) {
             if (file.exists()) return file
             val small = (if (song.picLen > 0) picture(app.files, song)?.let(::shrink) else app.files.image(song, SIDE)?.let(::fit)) ?: return null
+            dir.mkdirs() // Android vacía la caché cuando le falta espacio, con la app abierta y sin avisar
             val new = File.createTempFile("nueva", null, dir)
             if (new.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 88, it) } && new.renameTo(file)) return file
             new.delete() // no hubo espacio: a medias se quedaría así para siempre

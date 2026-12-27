@@ -97,8 +97,13 @@ class Library(private val store: Store, private val files: Files, private val ch
     }
 
     /** Las listas .m3u8 del teléfono. No se guardan: son lo que diga cada archivo. */
-    @Synchronized fun lists() = lists ?: run {
-        sources = sheets()
+    @Synchronized fun lists(): List<Playlist> = lists ?: run {
+        sources = try {
+            sheets()
+        } catch (_: Exception) { // Android no contestó: por ahora ninguna, y en cuanto conteste hay que avisar
+            stale = true
+            return emptyList()
+        }
         sources.mapNotNull(::list).distinctBy { it.name to it.items }.also { lists = it } // un respaldo no cuenta como otra
     }
 
@@ -187,7 +192,7 @@ class Library(private val store: Store, private val files: Files, private val ch
             }
         } catch (e: Exception) {
             error = e.message ?: e.toString()
-            synchronized(this) { // lo que sí se alcanzó a guardar se verá al armarla de nuevo
+            if (news) synchronized(this) { // lo que sí se alcanzó a guardar se verá al armarla de nuevo
                 shelf = null
                 lists = null
             }
@@ -201,7 +206,7 @@ class Library(private val store: Store, private val files: Files, private val ch
      * lo que encuentra se enseña por partes, y si piden otro escaneo lo que falta queda para después.
      */
     private fun look() {
-        if (!files.allowed) return
+        if (!files.allowed || status.error.isNotEmpty()) return
         val all = anew
         anew = false
         try {

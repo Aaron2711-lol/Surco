@@ -196,18 +196,26 @@ class MainActivity : Activity() {
 
     // ---------- listas: el archivo se elige con el selector de Android
     private fun import(answer: (JSONObject) -> Unit) = pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), answer) { uri ->
-        contentResolver.openInputStream(uri)?.use { app.api.import(nameOf(uri), it) } ?: throw IOException(tr("No pude abrir el archivo."))
+        val (name, file) = reach(tr("No pude abrir el archivo.")) { nameOf(uri) to contentResolver.openInputStream(uri)!! }
+        file.use { app.api.import(name, it) }
     }
 
     private fun export(list: Long, answer: (JSONObject) -> Unit) = work(answer = { if (it.length() > 0) answer(it) }) {
         val (name, text) = app.api.export(list)
         app.main {
             pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/x-mpegurl").putExtra(Intent.EXTRA_TITLE, name), answer) { uri ->
-                contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: throw IOException(tr("No pude guardar el archivo."))
+                reach(tr("No pude guardar el archivo.")) { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
                 JSONObject().put("path", nameOf(uri))
             }
         }
         JSONObject()
+    }
+
+    /** El archivo puede ser de la nube y no haber internet, o ya no estar. Lo que dice Android está en inglés y es para programadores. */
+    private fun <T> reach(why: String, what: () -> T) = try {
+        what()
+    } catch (e: Exception) {
+        throw IOException(why, e)
     }
 
     private fun pick(intent: Intent, answer: (JSONObject) -> Unit, use: (Uri) -> JSONObject) {
