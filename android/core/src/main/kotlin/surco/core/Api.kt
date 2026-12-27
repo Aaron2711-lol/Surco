@@ -37,7 +37,11 @@ class Api(private val library: Library, private val store: Store, private val ve
         "/api/subsonic" -> off().toString()
         "/api/sync" -> partner?.json()?.toString()
         "/api/listenbrainz" -> listens?.json()?.toString()
-        else -> if (path.startsWith("/api/lyrics/")) lyrics(path.substring(12)).toString() else null
+        else -> when {
+            path.startsWith("/api/lyrics/") -> lyrics(path.substring(12)).toString()
+            "$path/".startsWith("/api/folders/") -> library.folders(path.substring(12)).toString()
+            else -> null
+        }
     }
 
     /** Las propias y las que están en archivos del teléfono. Si se llaman igual se ve la propia: es una copia para editarla, o ya se exportó. */
@@ -51,6 +55,7 @@ class Api(private val library: Library, private val store: Store, private val ve
     private fun status() = library.status.let { s ->
         JSONObject().put("scanning", s.scanning).put("phase", s.phase).put("done", s.done).put("total", s.total).put("found", s.found)
             .put("version", s.version).put("error", s.error).put("dirs", JSONArray()).put("ffmpeg", true).put("m3u_dir", "").put("permiso", library.allowed)
+            .put("apagadas", library.off)
     }
 
     private fun lyrics(id: String) =
@@ -65,6 +70,7 @@ class Api(private val library: Library, private val store: Store, private val ve
                 store.paint(c.keys().asSequence().map { it to c.optString(it) }.filter { COLOR.matches(it.second) }.toMap())
             }
             "/api/playlists" -> listed(store.create(name(body), if (body.has("keys")) keys(body) else emptyList()))
+            "/api/folders" -> ok().also { library.choose(body.optString("path"), body.optBoolean("on", true)) }
             "/api/sync/config" -> partner?.set(body)
             "/api/sync/now" -> partner?.run { start(); json() }
             "/api/listenbrainz/config" -> listens?.set(body)

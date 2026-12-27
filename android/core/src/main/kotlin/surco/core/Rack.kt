@@ -71,7 +71,7 @@ private class Index(val shelf: Shelf) {
     }
 }
 
-private val ES = Locale.forLanguageTag("es")
+internal val ES = Locale.forLanguageTag("es")
 
 /**
  * La biblioteca como la enseña el coche: pestañas y renglones. También busca, y entiende lo que se pide hablando.

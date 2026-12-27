@@ -12,6 +12,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import surco.core.Engine
 import surco.core.Saved
+import surco.core.Track
 
 /**
  * El reproductor. El de Media3 vive en PlayerService, que Android crea y quita cuando le conviene; por eso la cola también queda
@@ -63,7 +64,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
 
     /** ¿Hay una cola, aunque la app estuviera cerrada? */
     val has get() = ids.isNotEmpty()
-    fun items() = ids.map(::item)
+    fun items() = items(ids)
 
     private fun load(p: ExoPlayer) {
         p.setMediaItems(items(), i, (t * 1000).toLong())
@@ -90,11 +91,12 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
             this.i = i
             return
         }
+        val new = items(ids)
         val now = p.currentMediaItemIndex
         p.removeMediaItems(now + 1, p.mediaItemCount)
         p.removeMediaItems(0, now)
-        p.addMediaItems(0, ids.subList(0, i).map(::item))
-        p.addMediaItems(ids.subList(i + 1, ids.size).map(::item))
+        p.addMediaItems(0, new.subList(0, i))
+        p.addMediaItems(new.subList(i + 1, new.size))
     }
 
     override fun play() {
@@ -126,12 +128,18 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         live?.let { it.seekTo(if (it.currentPosition > 0) it.currentPosition - 1 else 1) }
     }
 
-    private fun item(id: String): MediaItem {
-        val t = app.library.shelf().tracks[id]
+    /** Las que ya no están en la biblioteca se quedan como estaban en la cola: quizá solo apagaron su carpeta. */
+    private fun items(ids: List<String>): List<MediaItem> {
+        val tracks = app.library.shelf().tracks
+        val old by lazy { player?.let { p -> List(p.mediaItemCount, p::getMediaItemAt).associateBy { it.mediaId } } ?: emptyMap() }
+        return ids.map { id -> tracks[id].let { if (it == null) old[id] ?: item(id, null) else item(id, it) } }
+    }
+
+    private fun item(id: String, t: Track?): MediaItem {
         val info = MediaMetadata.Builder().setIsPlayable(true).setIsBrowsable(false).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
         if (t != null) info.setTitle(t.title).setArtist(t.artist.ifEmpty { t.home.artist }).setAlbumTitle(t.home.title).setAlbumArtist(t.home.artist)
             .setTrackNumber(t.track).setDiscNumber(t.disc).setArtworkUri(app.art(t.home))
-        // Si ya no está en la biblioteca, el número 0 falla y se pasa a la que sigue
+        // El número 0 falla, y se pasa a la que sigue
         return MediaItem.Builder().setMediaId(id).setUri(ContentUris.withAppendedId(PhoneFiles.ALL, t?.song?.media ?: 0)).setMediaMetadata(info.build()).build()
     }
 

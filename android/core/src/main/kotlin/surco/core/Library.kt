@@ -41,7 +41,7 @@ infix fun Track.leadsTo(next: Track) = home === next.home && home.tracks.indexOf
 /** Una pista con lo que le faltaba deducido de los nombres de sus carpetas. */
 private class Placed(val song: Song, val title: String, val track: Int, val disc: Int, val year: String?, val album: String, val guess: String?, val dir: String)
 
-private fun parent(path: String) = path.substringBeforeLast('/', "")
+internal fun parent(path: String) = path.substringBeforeLast('/', "")
 private fun name(path: String) = path.substringAfterLast('/')
 
 private fun place(s: Song, nameless: Set<String>): Placed {

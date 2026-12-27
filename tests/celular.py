@@ -818,6 +818,41 @@ class Phone(Base):
         self.assertEqual(self.page.js("window.same"), 1)
         self.now("Norte")
 
+    def test_36_folders_that_count(self):
+        """Apagar una carpeta quita sus discos y nada más: lo que suena sigue, y al prenderla todo vuelve como estaba."""
+        ids = "[...document.querySelectorAll('.spine[data-id]')].map(e=>e.dataset.id).sort().join()"
+        rows = "Object.fromEntries([...document.querySelectorAll('#tree li>div')].map(e=>[e.querySelector('input').dataset.dir.split('/0/')[1],[e.querySelector('input').checked,e.querySelector('small').textContent]]))"
+        every, left = self.page.js(ids), len(self.want["albums"]) - 3
+        n = sum(len(a["tracks"]) for a in self.want["albums"])
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rClose")
+        self.page.tap("#setBtn")
+        self.page.tap('#tree [data-in$="/Music"]')
+        self.page.wait("!!document.querySelector('#tree [data-dir$=\"/Los Faros\"]')")
+        self.assertEqual(self.page.js(rows)["Music"], [True, f"{n} canciones"])
+        try:
+            self.page.tap('#tree [data-dir$="/Los Faros"]+span')
+            self.page.wait(f"{ids}.split(',').length==={left}")
+            self.page.wait(f"{rows}['Music/Los Faros'][0]===false")
+            self.assertEqual(self.page.js(rows)["Music/Los Faros"], [False, "11 canciones"])
+            self.assertEqual(self.page.js(rows)["Music"], [True, f"{n - 11} de {n} canciones"])
+            self.now("Norte")
+            self.page.tap("#bNext")
+            self.now("Sur")
+            sh(f"am force-stop {APP}")
+            self.launch()
+            self.page.wait(f"{ids}.split(',').length==={left}", 30)
+            self.page.tap("#setBtn")
+            self.page.tap('#tree [data-in$="/Music"]')
+        finally:
+            self.page.js("SurcoNative.postMessage(JSON.stringify({op:'post',n:1e6,path:'/api/folders',body:{path:document.querySelector('#tree input').dataset.dir,on:true}}))")
+        self.page.wait(f"{ids}==={json.dumps(every)}")
+        self.page.wait(f"{rows}['Music/Los Faros'][0]")
+        self.page.tap('#view [data-v="shelf"]')
+        self.play()
+        self.now("Norte")
+
     def test_29_speaks_the_language_of_the_phone(self):
         """Si no está en español, todo sale en inglés, también los nombres que Surco inventa. Cambiarlo no toca la música."""
         self.play()

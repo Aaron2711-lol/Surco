@@ -18,6 +18,8 @@ interface Files {
     fun open(path: String): FileInput
     /** ¿Esta ruta vive en una memoria que ahora no está puesta? Lo que ya se sabía de ella se conserva. */
     fun away(path: String): Boolean
+    /** Las memorias que están puestas: dónde empieza cada una y cómo la llama Android. */
+    val volumes: Map<String, String>
     /** Las carpetas donde vive la música. */
     val roots: List<String>
     /** Carpetas que no tienen un nombre que diga algo, como la raíz de la memoria. */
@@ -48,6 +50,8 @@ class Library(private val store: Store, private val files: Files, private val ch
         private set
     val allowed get() = files.allowed
 
+    @Volatile private var folders = Folders.read(store.kept(FOLDERS))
+    @Volatile private var dirs: Map<String, Int>? = null // cuántas canciones hay directo en cada carpeta, cuenten o no
     private var shelf: Shelf? = null
     private var lists: List<Playlist>? = null
     private var sources = emptyList<Found>() // los archivos de donde salieron
@@ -61,7 +65,28 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     @Synchronized fun shelf() = shelf ?: build().also { shelf = it }
 
-    private fun build() = Shelf(assemble(store.songs(), files.roots, files.nameless))
+    private fun build() = Shelf(assemble(store.songs().filter { counts(it.path) }, files.roots, files.nameless))
+
+    // ---------- qué carpetas cuentan
+    private fun counts(path: String) = folders.on(parent(path))
+    private fun sheets() = files.lists().filter { counts(it.path) }
+    private fun tally(found: List<Found>) = found.groupingBy { parent(it.path) }.eachCount().also { dirs = it }
+
+    /** Las carpetas con música que hay dentro de una, un nivel a la vez; con "", las primeras. */
+    fun folders(top: String) = folders.inside(top, dirs ?: tally(files.list()), files.volumes)
+
+    /** Cuántas canciones hay en las carpetas apagadas. */
+    val off get() = dirs?.entries?.sumOf { (dir, n) -> if (folders.on(dir)) 0 else n } ?: 0
+
+    /** Que una carpeta cuente o no, con todo lo que tiene adentro. Ni los archivos ni lo que ya se sabía de ellos se borran. */
+    fun choose(dir: String, on: Boolean): Thread {
+        if (files.volumes.keys.none { "$dir/".startsWith("$it/") }) throw Refused(tr("No existe la carpeta: {0}", dir))
+        synchronized(turn) {
+            folders = folders.set(dir, on)
+            store.keep(FOLDERS, folders.json())
+        }
+        return relabel()
+    }
 
     fun json(): String {
         val version = status.version
@@ -70,7 +95,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     /** Las listas .m3u8 del teléfono. No se guardan: son lo que diga cada archivo. */
     @Synchronized fun lists() = lists ?: run {
-        sources = files.lists()
+        sources = sheets()
         sources.mapNotNull(::list).distinctBy { it.name to it.items }.also { lists = it } // un respaldo no cuenta como otra
     }
 
@@ -89,7 +114,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     fun rescan() = thread(name = "escaneo") { scan() }
 
-    /** Cambió el idioma, y con él los nombres que Surco inventa: hay que armarla otra vez, aunque la música sea la misma. */
+    /** Hay que armarla otra vez aunque la música sea la misma: cambió el idioma, y con él los nombres que Surco inventa, o qué carpetas cuentan. */
     fun relabel(): Thread {
         stale = true
         return rescan()
@@ -125,13 +150,15 @@ class Library(private val store: Store, private val files: Files, private val ch
         var error = ""
         var news = false
         try {
-            val found = files.list()
+            val all = files.list()
+            tally(all)
+            val found = all.filter { counts(it.path) }
             val known = store.known()
             val todo = found.filter { known[it.path] != Stamp(it.mtime, it.size, it.media) }
-            val present = found.mapTo(HashSet()) { it.path }
+            val present = all.mapTo(HashSet()) { it.path }
             val gone = known.keys.filter { it !in present && !files.away(it) }
             say { copy(phase = tr("Leyendo etiquetas"), found = found.size, total = todo.size) }
-            val sheets = files.lists()
+            val sheets = sheets()
             val music = todo.isNotEmpty() || gone.isNotEmpty() || stale
             stale = false
             news = music || synchronized(this) { lists != null && sources != sheets }
@@ -170,5 +197,6 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     private companion object {
         const val READERS = 4
+        const val FOLDERS = "carpetas"
     }
 }

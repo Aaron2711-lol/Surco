@@ -73,6 +73,7 @@ class Folder(private val root: File) : Files {
 
     private fun gone(path: String) = away.let { it != null && path.startsWith(it) }
     override fun away(path: String) = gone(path)
+    override var volumes = mapOf(root.path to "Memoria")
     override val roots get() = listOf(root.path)
 }
 

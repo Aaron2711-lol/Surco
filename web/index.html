@@ -260,6 +260,9 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .settings h3{font:700 20px/1.2 Archivo,sans-serif;margin:0 0 4px}
 .settings section{margin-bottom:36px}.settings section>p,.m3u p{color:var(--mute);font-size:14px;margin:0 0 12px;max-width:62ch}
 .settings .addon{margin-bottom:0}.settings .addon>p{margin:10px 0 0}.settings .dirs{margin:0}.settings section>.btns,.m3u .btns{margin-top:12px}
+.tree,.tree ul{list-style:none;margin:0;padding:0}.tree ul{margin-left:22px;padding-left:12px;border-left:1px solid var(--line)}
+.tree div{display:flex;align-items:center;gap:8px}.tree .sw{flex:1;min-width:0;min-height:56px}.tree b{min-width:0;overflow-wrap:anywhere}
+.tree small{display:block;margin-top:3px;font-size:13px;font-weight:400;color:var(--mute)}.tree .round{border:0}.tree [aria-expanded=true] svg{transform:rotate(180deg)}
 .setgrid>div{display:contents}.setgrid{display:grid;max-width:1080px}.setgrid .about{order:1}
 @container (min-width:800px){.setgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:0 56px}.setgrid>div{display:block}
  .inapp .setgrid{display:block}.inapp .setgrid>div{columns:2;column-gap:56px}.inapp .setgrid>div>section{break-inside:avoid}}
@@ -552,6 +555,10 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
        <label class="sw"><input type="checkbox" id="usbOn"><span aria-hidden="true"></span>USB bit-perfect</label>
        <p class="stats" id="usbSay" role="status"></p>
       </div>
+     </section>
+     <section id="appDirs" hidden><h3>Carpetas de música</h3>
+      <p>Apaga las que no quieras ver en Surco. Tus archivos no se tocan.</p>
+      <ul class="tree" id="tree"></ul>
      </section>
      <section id="appAdd" hidden><h3>Complementos</h3>
       <p>Surco funciona sin internet. Los complementos son opcionales y vienen apagados.</p>
@@ -951,7 +958,7 @@ if(APP){document.body.classList.add('inapp');
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
   else if(m.ev==='pantalla')pose(m);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
-  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
 /* cómo suena: arreglado o tal cual. La cuenta la lleva la app, que al encender una cosa apaga la contraria; aquí solo se pide y se avisa */
@@ -978,6 +985,17 @@ if(APP){$('#sleepBtn').hidden=$('#sleepSay').hidden=false;napSay();setInterval((
 $('#sleepBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Pausar la música en')},
  ...[[15,tr('15 minutos')],[30,tr('30 minutos')],[45,tr('45 minutos')],[60,tr('1 hora')],[90,tr('Hora y media')]].map(([min,label])=>({label,fn:()=>appDo('dormir',{min})})),
  {label:tr('Al terminar la canción'),fn:()=>appDo('dormir',{fin:true})},...napAt?[{label:tr('No pausar'),fn:()=>appDo('dormir')}]:[]]));
+/* qué carpetas del teléfono cuentan como música: un nivel a la vez. La cuenta la lleva la app */
+const tree=$('#tree'),treeOpen=new Set;let treeN=0;
+async function treeIn(path=''){const rows=await fetch('/api/folders'+path.split('/').map(encodeURIComponent).join('/')).then(r=>r.json());
+ return(await Promise.all(rows.map(async f=>{const open=f.more&&treeOpen.has(f.path),name=esc(f.name),p=esc(f.path);
+  return `<li><div><label class="sw"><input type="checkbox" data-dir="${p}"${f.on?' checked':''}><span aria-hidden="true"></span><b>${name} <small>${f.on&&f.on<f.n?tr`${num(f.on)} de ${num(f.n)} canciones`:many(f.n,'1 canción','{0} canciones')}</small></b></label>
+   ${f.more?`<button class="round" data-in="${p}" aria-expanded="${open}" aria-label="${tr`Carpetas dentro de ${name}`}"><svg width="12" height="8" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>`:''}</div>${open?`<ul>${await treeIn(f.path)}</ul>`:''}</li>`}))).join('')}
+async function drawTree(){const n=++treeN;let html;try{html=await treeIn()}catch(e){return}
+ if(n!==treeN||html===tree.html)return;const a=document.activeElement,key=tree.contains(a)&&(a.dataset.dir?'dir':'in'),at=key&&a.dataset[key];
+ $('#appDirs').hidden=!html;tree.innerHTML=tree.html=html;if(at)tree.querySelector(`[data-${key}="${CSS.escape(at)}"]`)?.focus({preventScroll:true})}
+tree.addEventListener('change',async e=>{const c=e.target,r=await api('/api/folders',{path:c.dataset.dir,on:c.checked});if(r.error)toast(r.error);tree.html='';drawTree()});
+tree.addEventListener('click',e=>{const b=e.target.closest('[data-in]');if(!b)return;const p=b.dataset.in;if(!treeOpen.delete(p))treeOpen.add(p);drawTree()});
 /* complementos del celular. Los lleva la app: aquí se piden los datos y se dice cómo van. draw recibe también cómo estaba antes */
 const addon=(path,draw)=>{const a={st:{},edit:false,now(s){const was=a.st;a.st=s;draw(s,a,was)},
  async load(){try{a.now(await fetch(path).then(r=>r.json()))}catch(e){}},
@@ -1193,9 +1211,11 @@ function emptyShelf(){$('#drop').hidden=false;if(!albums.length)$('#stats').text
 /* en el celular no se eligen carpetas: puede faltar el permiso o no haber música */
 function appDrop(s){const el=$('#drop');if(s.permiso!==false&&(albums.length||s.scanning)){el.hidden=true;return}
  const html=s.permiso===false?`<h2>${tr('¿Dónde vive tu música?')}</h2><p>${tr('En este teléfono. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.')}</p><div class="btns"><button class="btn" data-allow>${tr('Dar permiso')}</button></div>`
+  :s.apagadas?`<h2>${tr('Tu música está apagada')}</h2><p>${tr('Apagaste todas las carpetas donde hay canciones.')}</p><div class="btns"><button class="btn" data-dirs>${tr('Elegir carpetas')}</button></div>`
   :`<h2>${tr('No encontré música')}</h2><p>${tr('Copia tus discos a este teléfono, por ejemplo a la carpeta Music, y vuelve a escanear.')}</p><div class="btns"><button class="btn" data-scan>${tr('Volver a escanear')}</button></div>`;
  if(html!==el.html)el.firstElementChild.innerHTML=el.html=html;emptyShelf()}
-if(APP)$('#drop').addEventListener('click',e=>{if(e.target.closest('[data-allow]'))appSend({op:'permiso'});else if(e.target.closest('[data-scan]'))$('#rescan').click()});
+if(APP)$('#drop').addEventListener('click',e=>{if(e.target.closest('[data-allow]'))appSend({op:'permiso'});else if(e.target.closest('[data-scan]'))$('#rescan').click();
+ else if(e.target.closest('[data-dirs]')){setView('set');drawTree().then(()=>$('#appDirs').scrollIntoView())}});
 let polling=false;
 /* espiral de Arquímedes de afuera hacia adentro; la misma del título */
 function spiralD(turns,rOut,rIn){let d='';const n=turns*90;for(let i=0;i<=n;i++){const a=i/90*2*Math.PI-Math.PI/2,r=rOut-(rOut-rIn)*i/n;d+=(i?'L':'M')+(60+r*Math.cos(a)).toFixed(2)+' '+(60+r*Math.sin(a)).toFixed(2)}return d}
@@ -1386,7 +1406,7 @@ setTheme(document.documentElement.dataset.theme||'');
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>{const on=x.dataset.s===m;x.setAttribute('aria-pressed',on);if(on)$('#sortBtn span').textContent=x.textContent});try{localStorage.setItem('surco.sort',m)}catch(e){}}
 /* la configuración es una vista más, pero no se queda guardada, y al salir se vuelve a donde se estaba */
 let before='shelf';
-function drawSet(){if(APP){addons();return}drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
+function drawSet(){if(APP){addons();drawTree();return}drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
  $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();
  $('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();
  $('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled;

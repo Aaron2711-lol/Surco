@@ -23,12 +23,13 @@ import java.io.RandomAccessFile
 class PhoneFiles(private val context: Context) : Files {
     override val allowed get() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    /** La raíz de cada memoria que está puesta: la del teléfono y, si hay, la tarjeta. */
-    private fun volumes() = context.getSystemService(StorageManager::class.java).storageVolumes.mapNotNull { it.directory?.path }
+    /** La del teléfono y, si hay, la tarjeta. */
+    override val volumes get() = context.getSystemService(StorageManager::class.java).storageVolumes
+        .mapNotNull { v -> v.directory?.path?.let { it to v.getDescription(context) } }.toMap()
 
-    override val roots get() = volumes().flatMap { listOf("$it/Music", it) }
-    override val nameless get() = volumes().toSet()
-    override fun away(path: String) = volumes().none { path.startsWith("$it/") }
+    override val roots get() = volumes.keys.flatMap { listOf("$it/Music", it) }
+    override val nameless get() = volumes.keys
+    override fun away(path: String) = volumes.keys.none { path.startsWith("$it/") }
 
     override fun list() = find(ALL, "${Media.IS_MUSIC}!=0", AUDIO)
 

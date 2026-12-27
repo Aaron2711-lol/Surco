@@ -67,7 +67,7 @@ class ApiTest {
             check(got.keySet().map { same("$path $it", off.getJSONObject(path).opt(it), got.get(it)) })
         }
         val status = get("/api/status") as JSONObject
-        assertEquals(off.getJSONObject("/api/status").keySet() + "permiso", status.keySet())
+        assertEquals(off.getJSONObject("/api/status").keySet() + "permiso" + "apagadas", status.keySet())
         assertEquals(20, status.getInt("found"))
         assertTrue(status.getBoolean("permiso") && status.getBoolean("ffmpeg") && !status.getBoolean("scanning"))
     }

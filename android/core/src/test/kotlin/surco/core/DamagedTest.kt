@@ -43,15 +43,7 @@ class DamagedTest {
         val tags = FileInput(RandomAccessFile(f, "r")).use { readTags(it, ext) }
         val song = song(Found(f.path, 1, f.length(), 1), tags)
         assemble(listOf(song), listOf(f.parent), emptySet())
-        val files = object : Files {
-            override val allowed = true
-            override fun list() = emptyList<Found>()
-            override fun lists() = emptyList<Found>()
-            override fun open(path: String) = FileInput(RandomAccessFile(path, "r"))
-            override fun away(path: String) = false
-            override val roots = listOf(f.parent)
-        }
-        picture(files, song)
+        picture(Folder(f.parentFile), song)
         findLyrics(f)
     }
 }

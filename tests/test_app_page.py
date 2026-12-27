@@ -59,7 +59,7 @@ class App(PageBase):
         self.assertTrue(self.b.js(shown.format("'#sleepBtn'")))
         self.tuned()
         check("#theme", "#dirs", "#m3u", "#updOn", "#relOn", "#lnOn", "#mtOn", "#sbOn", "#settings [data-pickdir]")
-        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Complementos", "Acerca de Surco"])
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Complementos", "Acerca de Surco"])  # sin música en el teléfono no hay carpetas que escoger
 
     def test_the_app_chooses_the_files(self):
         """En el celular no se escriben rutas: importar y exportar abren el selector de Android."""
@@ -344,6 +344,59 @@ class App(PageBase):
         says({"estado": "lista", "bits": 24, "hz": 96000, "dac": "<b>x</b>"}, "«<b>x</b>»")
         self.assertFalse(self.b.js("document.querySelector('#usbOn').checked"))
 
+    # lo que se ve de cada carpeta, y si está prendida
+    TREE = "[...document.querySelectorAll('#tree li>div')].map(e=>(e.querySelector('input').checked?'':'✗ ')+e.innerText.replace(/\\s+/g,' ').trim())"
+
+    def tree(self, *want):
+        self.b.wait(f"{self.TREE}.join('|')==={json.dumps('|'.join(want))}")
+
+    def test_folders(self):
+        """Qué carpetas del teléfono cuentan como música: un nivel a la vez, y con un interruptor cada una."""
+        self.b.js("app.dirs={'/storage/emulated/0/Music/Rock/Uno':8,'/storage/emulated/0/Music/Rock/<i>Dos & más #1?':1002,'/storage/emulated/0/Download':1}")
+        self.b.tap("#setBtn")
+        self.tree("Music 1,010 canciones", "Download 1 canción")
+        self.assertEqual(self.b.js("document.querySelectorAll('#tree [data-in]').length"), 1)  # Download no tiene nada más adentro
+        self.b.tap('#tree [data-in$="/Music"]')
+        self.tree("Music 1,010 canciones", "Rock 1,010 canciones", "Download 1 canción")
+        self.b.tap('#tree [data-in$="/Rock"]')
+        self.tree("Music 1,010 canciones", "Rock 1,010 canciones", "Uno 8 canciones", "<i>Dos & más #1? 1,002 canciones", "Download 1 canción")
+        self.b.tap('#tree [data-dir$="más #1?"]+span')
+        self.tree("Music 8 de 1,010 canciones", "Rock 8 de 1,010 canciones", "Uno 8 canciones", "✗ <i>Dos & más #1? 1,002 canciones", "Download 1 canción")
+        self.assertEqual([m["body"] for m in self.ops("post") if m["path"] == "/api/folders"], [{"path": "/storage/emulated/0/Music/Rock/<i>Dos & más #1?", "on": False}])
+        self.b.tap('#tree [data-in$="/Music"]')  # se cierra, y lo de adentro se recuerda
+        self.tree("Music 8 de 1,010 canciones", "Download 1 canción")
+        self.b.tap('#tree [data-dir$="/Music"]+span')  # una a medias se apaga completa, y luego se prende completa
+        self.tree("✗ Music 1,010 canciones", "Download 1 canción")
+        self.b.tap('#tree [data-dir$="/Music"]+span')
+        self.tree("Music 1,010 canciones", "Download 1 canción")
+        self.b.js("app.dirs['/storage/emulated/0/Nueva']=3")
+        self.send({"ev": "biblioteca"})
+        self.tree("Music 1,010 canciones", "Download 1 canción", "Nueva 3 canciones")
+
+    def test_folders_with_a_keyboard(self):
+        """La lista se vuelve a dibujar, pero no se pierde dónde iba uno."""
+        self.b.js("app.dirs={'/storage/emulated/0/Music/Rock':8,'/storage/emulated/0/Download':1}")
+        self.b.tap("#setBtn")
+        self.tree("Music 8 canciones", "Download 1 canción")
+        self.b.js("document.querySelector('#tree [data-in]').focus()")
+        self.b.key("Enter", vk=13, text="\r")
+        self.tree("Music 8 canciones", "Rock 8 canciones", "Download 1 canción")
+        self.assertEqual(self.b.js("[document.activeElement.dataset.in,document.activeElement.getAttribute('aria-expanded'),document.activeElement.getAttribute('aria-label')]"),
+                         ["/storage/emulated/0/Music", "true", "Carpetas dentro de Music"])
+        self.b.js("document.querySelector('#tree [data-dir$=\"/Rock\"]').focus()")
+        self.b.key(" ", vk=32, text=" ")
+        self.tree("✗ Music 8 canciones", "✗ Rock 8 canciones", "Download 1 canción")
+        self.assertEqual(self.b.js("document.activeElement.dataset.dir"), "/storage/emulated/0/Music/Rock")
+
+    def test_a_folder_that_is_gone(self):
+        self.b.js("app.dirs={'/storage/emulated/0/Music':8}")
+        self.b.tap("#setBtn")
+        self.tree("Music 8 canciones")
+        self.b.js("document.querySelector('#tree input').dataset.dir='/no/está'")
+        self.b.tap("#tree .sw span")
+        self.b.wait("document.querySelector('#toast').textContent==='No existe la carpeta: /no/está'")
+        self.tree("Music 8 canciones")  # el interruptor dice cómo quedó, no lo que se quiso
+
     def test_connecting_with_the_computer(self):
         say, body = "document.querySelector('#pcSay').textContent", "document.querySelector('#pcBody').checkVisibility()"
         shown = lambda sel: self.b.js(f"document.querySelector('{sel}').checkVisibility()")
@@ -477,7 +530,7 @@ class App(PageBase):
 class NewPhone(PageBase):
     """El primer arranque: todavía no hay discos que mostrar."""
     init = SIM + """app.status={scanning:false,phase:'',done:0,total:0,found:0,version:0,error:'',dirs:[],ffmpeg:true,m3u_dir:'',permiso:false};"""
-    ops, send = App.ops, App.send
+    ops, send, tree, TREE = App.ops, App.send, App.tree, App.TREE
 
     def load(self):
         self.b.open(self.base + "/", ready="!document.querySelector('#drop').hidden")
@@ -507,6 +560,14 @@ class NewPhone(PageBase):
         self.b.tap("#drop button")
         self.b.wait("app.ops('post').length===1")
         self.assertEqual(self.ops("post")[0]["path"], "/api/rescan")
+
+    def test_every_folder_is_off(self):
+        self.b.js("app.dirs={'/storage/emulated/0/Music':8}")
+        self.status(permiso=True, apagadas=8)
+        self.b.wait("document.querySelector('#drop').innerText.includes('Tu música está apagada')")
+        self.b.tap("#drop [data-dirs]")
+        self.tree("Music 8 canciones")
+        self.assertTrue(self.b.js("document.querySelector('#appDirs').checkVisibility()"))
 
     def test_permission_taken_away_later(self):
         """La biblioteca sigue ahí, pero nada puede sonar: hay que decirlo."""
