@@ -97,6 +97,16 @@ adb shell "settings put global display_features 'fold-[0,1260,1080,1260]-half-op
 
 Lo usan `test_34` y `test_35` de `tests/celular.py`; se omiten si ese Android no tiene la tabla de posturas (`config_device_state_postures`; a redroid hay que ponérsela con un paquete de recursos, `0:3`). La clase `Outside` pide un celular con la pantalla chica y las cámaras en una esquina.
 
+## Portadas
+
+La de un disco es la primera que traiga adentro una de sus pistas, reducida a 800 píxeles. Si ninguna la trae, la imagen de su carpeta. Con el permiso de música una app no puede abrir imágenes, pero Android sí, y la presta como miniatura de la pista (`loadThumbnail`); así no hace falta pedir otro permiso. Sus límites, comprobados:
+
+- Solo archivos `.jpg` y `.png`.
+- No busca entre lo que está suelto en Download o en Music.
+- No ve la de la carpeta de arriba, si el disco está partido en «CD 1» y «CD 2».
+
+La app pregunta una vez por carpeta, después de cada escaneo y sin detener nada (`Library.look`), y `cover` ya le llega a la página sabiendo si hay. Donde no había, pregunta otra vez en una semana o con «Volver a escanear».
+
 ## En inglés
 
 Los textos van en español en el código, y `web/en.json` trae cada uno en inglés: el mismo archivo para la página, `surco.py` y la app (`English.kt`). El idioma sale del recurso `idioma`, que solo dice `es` en `values-es`; con el teléfono en cualquier otro, todo va en inglés, también la voz del coche. Si cambia con la app abierta, la página se vuelve a cargar y la música sigue. Desde Android 13 se puede escoger solo para Surco en los ajustes del teléfono. Ese se pregunta aparte (`LocaleManager`): cuando no queda una ventana, Android lo olvida, y el coche cambiaría de idioma a media canción.

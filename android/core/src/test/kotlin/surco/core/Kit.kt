@@ -56,6 +56,8 @@ class Folder(private val root: File) : Files {
     var broken = false
     var away: String? = null
     val opened = AtomicInteger()
+    val looked = AtomicInteger()
+    var looking: () -> Unit = {}
 
     override fun list(): List<Found> {
         if (broken) throw IllegalStateException("se cayó MediaStore")
@@ -69,6 +71,13 @@ class Folder(private val root: File) : Files {
     override fun open(path: String): FileInput {
         opened.incrementAndGet()
         return FileInput(RandomAccessFile(path, "r"))
+    }
+
+    /** Como Android: en la carpeta de la pista, y nada más archivos .jpg y .png. */
+    override fun pictured(s: Song): Boolean {
+        looked.incrementAndGet()
+        looking()
+        return File(s.path).parentFile.listFiles()!!.any { it.extension.lowercase() in setOf("jpg", "png") }
     }
 
     private fun gone(path: String) = away.let { it != null && path.startsWith(it) }

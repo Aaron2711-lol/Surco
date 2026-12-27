@@ -28,7 +28,7 @@ class Track(val id: String, val pk: String, val title: String, val artist: Strin
     lateinit var home: Disc internal set
 }
 
-/** cover: la primera pista que trae la portada adentro. */
+/** cover: la primera pista que trae la portada adentro; si ninguna la trae (picLen = 0), una que está en la carpeta donde Android encontró una imagen. */
 class Disc(val id: String, val title: String, val artist: String, val genre: String, val year: String, val cover: Song?, val tracks: List<Track>) {
     init {
         for (t in tracks) t.home = this
@@ -125,8 +125,9 @@ private fun relative(path: String, roots: List<String>): String {
 /**
  * Arma los discos igual que assemble() de surco.py: con los mismos identificadores y las mismas claves.
  * nameless: carpetas cuyo nombre no dice nada (la raíz de la memoria se llama «0»), y no deben dar nombre a un disco.
+ * pictured: carpetas donde hay una imagen que sirve de portada.
  */
-fun assemble(songs: List<Song>, roots: List<String>, nameless: Set<String> = emptySet()): List<Disc> {
+fun assemble(songs: List<Song>, roots: List<String>, nameless: Set<String> = emptySet(), pictured: Set<String> = emptySet()): List<Disc> {
     class Group(val title: String, val artist: String, val tracks: List<Placed>)
     val groups = songs.map { place(it, nameless) }.groupBy { "${it.dir}|${it.album}".lowercase(Locale.ROOT) }.values.map { g ->
         val t = g.sortedWith(compareBy({ if (it.disc > 0) it.disc else 1 }, { if (it.track > 0) it.track else 999 }, { it.song.path }))
@@ -150,7 +151,7 @@ fun assemble(songs: List<Song>, roots: List<String>, nameless: Set<String> = emp
             Track(trackIds.next(), pk, t.title, t.song.artist ?: "", t.track, t.disc, t.song)
         }
         Disc(id, shown(g.title), shown(g.artist), most(g.tracks.map { it.song.genre }).ifEmpty { tr("Sin clasificar") }, most(g.tracks.map { it.year }),
-            g.tracks.firstOrNull { it.song.picLen > 0 }?.song, tracks)
+            (g.tracks.firstOrNull { it.song.picLen > 0 } ?: g.tracks.firstOrNull { parent(it.song.path) in pictured })?.song, tracks)
     }
 }
 

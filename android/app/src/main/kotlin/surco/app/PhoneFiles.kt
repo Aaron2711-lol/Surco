@@ -1,9 +1,11 @@
 package surco.app
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -11,10 +13,12 @@ import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media
 import android.provider.MediaStore.Files.FileColumns
+import android.util.Size
 import surco.core.AUDIO
 import surco.core.FileInput
 import surco.core.Files
 import surco.core.Found
+import surco.core.Song
 import surco.core.tr
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -51,6 +55,15 @@ class PhoneFiles(private val context: Context) : Files {
     }
 
     override fun open(path: String) = FileInput(RandomAccessFile(path, "r"))
+
+    /** La imagen que está junto a una pista. Con el permiso de música una app no la puede abrir, pero Android sí, y la presta como miniatura. */
+    fun image(s: Song, side: Int): Bitmap? = try {
+        context.contentResolver.loadThumbnail(ContentUris.withAppendedId(ALL, s.media), Size(side, side), null)
+    } catch (_: IOException) { // no hay
+        null
+    }
+
+    override fun pictured(s: Song) = image(s, 64) != null
 
     /** Avisa cuando cambia la música, un momento después del último cambio: al copiar un disco llegan muchos avisos. */
     fun watch(handler: Handler, changed: () -> Unit) {

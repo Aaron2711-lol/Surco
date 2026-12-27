@@ -16,6 +16,8 @@ interface Files {
     /** Las listas .m3u8 que hay junto a la música. */
     fun lists(): List<Found>
     fun open(path: String): FileInput
+    /** ¿Hay una imagen en la carpeta de esta pista? */
+    fun pictured(s: Song): Boolean
     /** ¿Esta ruta vive en una memoria que ahora no está puesta? Lo que ya se sabía de ella se conserva. */
     fun away(path: String): Boolean
     /** Las memorias que están puestas: dónde empieza cada una y cómo la llama Android. */
@@ -58,6 +60,7 @@ class Library(private val store: Store, private val files: Files, private val ch
     private var busy = false
     private var again = false
     @Volatile private var stale = false
+    @Volatile private var anew = false
     private val turn = Any()
 
     /** Lo cambian el escaneo y el hilo principal: sin turnos, uno podría borrar lo que acaba de anotar el otro. */
@@ -65,7 +68,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     @Synchronized fun shelf() = shelf ?: build().also { shelf = it }
 
-    private fun build() = Shelf(assemble(store.songs().filter { counts(it.path) }, files.roots, files.nameless))
+    private fun build() = Shelf(assemble(store.songs().filter { counts(it.path) }, files.roots, files.nameless, store.faces().filterValues { it }.keys))
 
     // ---------- qué carpetas cuentan
     private fun counts(path: String) = folders.on(parent(path))
@@ -112,7 +115,11 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     fun lyrics(t: Track) = findLyrics(java.io.File(t.song.path))
 
-    fun rescan() = thread(name = "escaneo") { scan() }
+    /** anew: lo pidió el usuario, y hay que volver a buscar también las portadas que no estaban. */
+    fun rescan(anew: Boolean = false) = thread(name = "escaneo") {
+        if (anew) this.anew = true
+        scan()
+    }
 
     /** Hay que armarla otra vez aunque la música sea la misma: cambió el idioma, y con él los nombres que Surco inventa, o qué carpetas cuentan. */
     fun relabel(): Thread {
@@ -135,6 +142,7 @@ class Library(private val store: Store, private val files: Files, private val ch
         }
         while (true) {
             pass()
+            look()
             synchronized(this) {
                 busy = again
                 if (!again) return
@@ -171,7 +179,7 @@ class Library(private val store: Store, private val files: Files, private val ch
             } finally {
                 pool.shutdownNow()
             }
-            if (gone.isNotEmpty()) store.forget(gone)
+            if (gone.isNotEmpty()) store.forget(gone, gone.mapTo(HashSet(), ::parent) - (known.keys - gone.toSet()).mapTo(HashSet(), ::parent))
             val fresh = if (music) build() else null // mientras se arma, los demás siguen con la de antes
             if (news) synchronized(this) {
                 if (fresh != null) shelf = fresh
@@ -188,6 +196,42 @@ class Library(private val store: Store, private val files: Files, private val ch
         changed()
     }
 
+    /**
+     * Le pregunta a Android si hay una imagen en las carpetas de los discos sin portada. Es lento, y por eso va cuando la biblioteca ya se ve:
+     * lo que encuentra se enseña por partes, y si piden otro escaneo lo que falta queda para después.
+     */
+    private fun look() {
+        if (!files.allowed) return
+        val all = anew
+        anew = false
+        try {
+            val faces = store.faces()
+            val bare = shelf().discs.filter { d -> d.tracks.none { it.song.picLen > 0 } }.flatMap { it.tracks }.distinctBy { parent(it.song.path) }
+            for (some in bare.map { it.song }.filter { all || parent(it.path) !in faces }.chunked(LOOKS)) {
+                var news = false
+                var late = false
+                for (s in some) {
+                    late = synchronized(this) { again }
+                    if (late) break
+                    val dir = parent(s.path)
+                    val found = files.pictured(s)
+                    store.face(dir, found)
+                    if (found != (faces[dir] == true)) news = true
+                }
+                if (news) {
+                    val fresh = build()
+                    synchronized(this) { shelf = fresh }
+                    touch()
+                }
+                if (late) {
+                    if (all) anew = true
+                    return
+                }
+            }
+        } catch (_: Exception) { // Android no contestó: se pregunta en el siguiente escaneo
+        }
+    }
+
     /** Un archivo que no se puede abrir de todos modos aparece, con lo que digan sus carpetas. */
     private fun read(f: Found) = song(f, try {
         files.open(f.path).use { readTags(it, f.path.substringAfterLast('.').lowercase()) }
@@ -197,6 +241,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     private companion object {
         const val READERS = 4
+        const val LOOKS = 50
         const val FOLDERS = "carpetas"
     }
 }

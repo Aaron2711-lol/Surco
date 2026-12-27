@@ -71,7 +71,16 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
             s.loudness.gain, s.loudness.peak, s.loudness.albumGain, s.loudness.albumPeak)
     }
 
-    fun forget(paths: List<String>) = sql.atomic { for (p in paths) sql.run("DELETE FROM tracks WHERE path=?", p) }
+    /** dirs: las carpetas que se quedaron sin ninguna. */
+    fun forget(paths: List<String>, dirs: Set<String> = emptySet()) = sql.atomic {
+        for (p in paths) sql.run("DELETE FROM tracks WHERE path=?", p)
+        for (d in dirs) sql.run("DELETE FROM faces WHERE dir=?", d)
+    }
+
+    /** En qué carpetas Android encontró una imagen y en cuáles no. Las que no, se olvidan en una semana: la pudieron poner después. */
+    fun faces() = sql.query("SELECT dir,found FROM faces WHERE found=1 OR time>?", now() - 7 * 86400) { it.text(0)!! to (it.long(1) == 1L) }.toMap()
+
+    fun face(dir: String, found: Boolean) = note("INSERT OR REPLACE INTO faces VALUES(?,?,?)", dir, if (found) 1 else 0, now())
 
     // ---------- reproducciones, colores y otros recuerdos
     fun plays() = sql.query("SELECT key,n FROM plays") { it.text(0)!! to it.long(1).toInt() }.toMap()
@@ -212,6 +221,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
             "CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, media INTEGER, title TEXT, artist TEXT, albumartist TEXT, " +
                 "album TEXT, genre TEXT, year TEXT, track INTEGER, disc INTEGER, duration REAL, codec TEXT, sr INTEGER, bits INTEGER, ch INTEGER, " +
                 "pic_off INTEGER, pic_len INTEGER, pic_mime TEXT, gain REAL, peak REAL, album_gain REAL, album_peak REAL)",
+            "CREATE TABLE IF NOT EXISTS faces(dir TEXT PRIMARY KEY, found INTEGER, time REAL)",
             "CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL)",
             "CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT)",
             "CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL)",

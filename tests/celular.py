@@ -853,6 +853,30 @@ class Phone(Base):
         self.play()
         self.now("Norte")
 
+    def test_37_the_image_of_the_folder(self):
+        """Un disco sin portada adentro usa la imagen de su carpeta, aunque la app solo tenga permiso de leer música."""
+        d = os.path.join(self.d, "Con imagen")
+        os.makedirs(d)
+        for i in (1, 2):
+            sample("mp3", d, name=f"{i} Azul", title=f"Azul {i}", artist="Nadie", album="Con imagen", track=str(i), seconds=20)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x2040c0:s=900x900", "-frames:v", "1", os.path.join(d, "Cover.jpg")], check=True)
+        disc = '.spine[aria-label^="Con imagen"]'
+        self.addCleanup(lambda: (sh(f"rm -rf '{MUSIC}/Con imagen'"), self.scan_media(), self.page.wait(f"!document.querySelector('{disc}')", 20)))
+        adb("push", d, MUSIC, check=True)
+        self.scan_media()
+        album = lambda title, what: f"fetch('/api/library').then(r=>r.json()).then(d=>d.albums.find(a=>a.title==='{title}')?.{what})"
+        self.page.wait(album("Con imagen", "cover"), 25)
+        blue = """(async()=>{const i=new Image;i.src='/cover/'+await ID;await i.decode();const c=document.createElement('canvas');c.width=c.height=8;
+            const x=c.getContext('2d');x.drawImage(i,0,0,8,8);const [r,g,b]=x.getImageData(4,4,1,1).data;return[i.naturalWidth,b>150&&r<80&&g<110]})()""".replace("ID", album("Con imagen", "id"))
+        size, right = self.page.js(blue)
+        self.assertTrue(right)
+        self.assertEqual(size, 800)
+        self.assertFalse(self.page.js(album("Verano", "cover")))  # en su carpeta no hay ninguna
+        self.page.wait(album("Con imagen", "color"), 20)  # y de ahí sale el color del lomo
+        self.play("Con imagen")
+        self.now("Azul 1")
+        self.page.tap("#rClose")
+
     def test_29_speaks_the_language_of_the_phone(self):
         """Si no está en español, todo sale en inglés, también los nombres que Surco inventa. Cambiarlo no toca la música."""
         self.play()

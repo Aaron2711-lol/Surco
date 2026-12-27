@@ -63,7 +63,7 @@ class Api(private val library: Library, private val store: Store, private val ve
 
     fun post(path: String, body: JSONObject): JSONObject? = try {
         when (path) {
-            "/api/rescan" -> ok().also { library.rescan() }
+            "/api/rescan" -> ok().also { library.rescan(anew = true) }
             "/api/play" -> ok().also { (body.opt("pk") as? String)?.cut(600)?.ifEmpty { null }?.let(store::played) }
             "/api/colors" -> ok().also {
                 val c = body.optJSONObject("colors") ?: JSONObject()
