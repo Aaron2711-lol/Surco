@@ -17,21 +17,35 @@ interface Engine {
     fun play()
     fun pause()
     fun seek(t: Double)
+
+    /** El volumen de la app, de 0 a 1; el del teléfono es aparte. */
+    fun level(x: Double)
+
+    /** Que se pause sola al terminar la pista que suena. */
+    fun stopAtEnd(on: Boolean)
 }
 
 /** Dónde se quedó la música. */
 data class Saved(val ids: List<String>, val i: Int, val t: Double)
 
 /**
- * La conversación con la página: el contrato está en android/README.md. key da la clave de una pista, para contarla.
+ * La conversación con la página: el contrato está en android/README.md. key da la clave de una pista, para contarla; now y wake son para Sleep.
  * Todo se llama desde el mismo hilo.
  */
-class Remote(private val engine: Engine, private val store: Store, private val key: (String) -> String?, private val send: (String) -> Unit) {
+class Remote(
+    private val engine: Engine, private val store: Store, private val key: (String) -> String?, now: () -> Double = { 0.0 }, wake: (Double) -> Unit = {},
+    private val send: (String) -> Unit,
+) {
+    val sleep = Sleep(engine, now, wake) { tell() }
     private var v = 0
     private var listening = false
     private var counted = false
     private var queue: JSONObject? = store.kept(QUEUE)?.let(::JSONObject)
     private var ids = queue?.let(::idsOf) ?: emptyList()
+
+    /** El disco que se puso a sonar completo; null si es una lista u otra cosa. También lo pregunta el hilo que reproduce. */
+    @Volatile var album = queue?.let(::albumOf)
+        private set
 
     /** Una orden de la página. Lo que no se entiende se ignora: puede ser de otra versión. */
     fun receive(m: JSONObject) {
@@ -43,11 +57,13 @@ class Remote(private val engine: Engine, private val store: Store, private val k
             "abrir", "cola" -> take(m, op == "abrir")
             "play" -> engine.play()
             "pausa" -> engine.pause()
+            "dormir" -> sleep.set(m)
             "ir" -> m.optDouble("t").let { if (it.isFinite()) engine.seek(maxOf(0.0, it)) }
         }
         tell(op == "hola")
     }
 
+    private fun albumOf(m: JSONObject) = m.optJSONObject("ctx")?.optString("album")?.ifEmpty { null }
     private fun idsOf(m: JSONObject) = m.optJSONArray("ids")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList()
 
     private fun take(m: JSONObject, open: Boolean) {
@@ -57,6 +73,7 @@ class Remote(private val engine: Engine, private val store: Store, private val k
         val now = ids.getOrNull(engine.index)
         queue = m
         ids = new
+        album = albumOf(m)
         store.keep(QUEUE, m.toString())
         // Si la pista terminó mientras venía el mensaje, la página cree que suena i y ya va la siguiente: manda la cola nueva.
         when {
@@ -80,8 +97,15 @@ class Remote(private val engine: Engine, private val store: Store, private val k
     fun tell(withQueue: Boolean = false) {
         if (!listening) return
         val m = JSONObject().put("ev", "estado").put("v", v).put("i", engine.index).put("suena", engine.playing).put("t", engine.position).put("d", engine.duration)
+            .put("duerme", sleep.left)
         if (withQueue && queue != null) m.put("cola", queue)
         send(m.toString())
+    }
+
+    /** El reproductor se pausó solo al terminar la pista. */
+    fun slept() {
+        sleep.stop()
+        tell()
     }
 
     /** El reproductor cambió de pista. */
@@ -119,7 +143,7 @@ class Remote(private val engine: Engine, private val store: Store, private val k
     }
 
     private companion object {
-        val ORDERS = setOf("hola", "abrir", "cola", "play", "pausa", "ir")
+        val ORDERS = setOf("hola", "abrir", "cola", "play", "pausa", "ir", "dormir")
         const val QUEUE = "cola"
         const val PLACE = "lugar"
     }

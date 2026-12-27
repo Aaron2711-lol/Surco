@@ -20,6 +20,8 @@ class RemoteTest {
         override fun play() { playing = true }
         override fun pause() { playing = false }
         override fun seek(t: Double) { position = t }
+        override fun level(x: Double) = Unit
+        override fun stopAtEnd(on: Boolean) = Unit
     }
 
     private val tape = Tape()
@@ -49,6 +51,17 @@ class RemoteTest {
         assertEquals(42.5, sent.last().getDouble("t"))
         assertEquals(200.0, sent.last().getDouble("d"))
         assertEquals(1, sent.last().getInt("i"))
+    }
+
+    @Test fun whichDiscIsPlayingInFull() {
+        assertNull(remote.album)
+        page(open)
+        assertEquals("x", remote.album)
+        assertEquals("x", Remote(Tape(), store, { it }) {}.album)
+        page("""{"op":"abrir","v":3,"ids":["a"],"i":0,"luego":0,"ctx":{"list":7}}""")
+        assertNull(remote.album)
+        page("""{"op":"abrir","v":4,"ids":["a"],"i":0}""")
+        assertNull(remote.album)
     }
 
     @Test fun changingTheQueueDoesNotRestartTheSong() {

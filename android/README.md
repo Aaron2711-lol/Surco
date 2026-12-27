@@ -43,10 +43,11 @@ Todos los mensajes son JSON en texto.
 | `{op:"play", v}`, `{op:"pausa", v}`, `{op:"ir", v, t}` | Reproducir, pausar, ir al segundo `t` |
 | `{op:"post", n, path, body}` | Un `POST` de la API. La app contesta `{n, data}`, siempre: si algo falla, `data` es `{error}` |
 | `{op:"permiso"}` | Pedir permiso para leer la música. Cuando el usuario decide, la app manda `biblioteca` |
-| `{op:"exacta", on}` | Encender o apagar la salida USB exacta. La app contesta con `salida` |
+| `{op:"sonido", exacta?, parejo?, mezcla?}` | Cómo quiere el sonido el usuario: la salida USB exacta, el volumen parejo, y cuántos segundos mezclar entre canciones (0: nada). Trae solo lo que cambió. La app contesta con `sonido` y `salida` |
+| `{op:"dormir", v, min?, fin?}` | Temporizador: pausar en `min` minutos, o al terminar la pista (`fin`). Sin ninguno de los dos, quitarlo |
 | `{op:"salir"}` | Se tocó «atrás» y no había nada que cerrar en la página |
 
-- `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app no lo interpreta.
+- `ids` es la cola en el orden en que va a sonar. `luego` dice cuántas de las que siguen a `i` son de «Reproducir después». `ctx` es de dónde salió la cola (`{album}` o `{list}`); la app solo lo usa para saber si suena un disco completo.
 - La app guarda el último `abrir` o `cola` tal cual llegó. Si Android cierra la página, al volver se lo devuelve en `cola` y la página se reconstruye.
 - `/api/playlists` trae además las listas `.m3u8` y `.m3u` que haya en el teléfono, con `archivo` (su nombre), `faltan` (cuántas de sus pistas no están) y un `id` negativo. No se guardan: son lo que diga el archivo en ese momento, y por eso la página no deja cambiarlas. «Editar» hace una copia propia, que tapa a la del archivo mientras se llame igual.
 - El permiso de música alcanza para leer los `.m3u8` y los `.lrc` que están junto a ella. Los `.txt` no: para Android son documentos.
@@ -58,13 +59,14 @@ Todos los mensajes son JSON en texto.
 
 | Mensaje | Qué avisa |
 | --- | --- |
-| `{ev:"estado", v, i, suena, t, d, cola?}` | La foto completa: posición en `ids`, si está sonando, segundo y duración. Se manda al contestar una orden, al cambiar de pista, al pausar o reanudar, y al volver a la app. No hace falta repetirla: la página calcula el tiempo |
+| `{ev:"estado", v, i, suena, t, d, cola?, duerme?}` | La foto completa: posición en `ids`, si está sonando, segundo y duración. `duerme`, los segundos que le faltan al temporizador, o `"fin"`. Se manda al contestar una orden, al cambiar de pista, al pausar o reanudar, y al volver a la app. No hace falta repetirla: la página calcula el tiempo |
 | `{ev:"contada", id}` | La app contó una reproducción (a los 30 s o al final). La página solo actualiza lo que muestra |
 | `{ev:"falla", id}` | No se pudo reproducir esa pista |
 | `{ev:"atras"}` | Se tocó «atrás»: la página cierra lo que esté encima o contesta `salir` |
 | `{ev:"muda"}` | Android no pudo abrir la salida de audio. No es culpa de la pista: la música se pausa en vez de saltársela |
 | `{ev:"apagada"}` | Android no pudo abrir la salida USB exacta, y la app la apagó |
 | `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
+| `{ev:"sonido", parejo, mezcla, medidas, pistas}` | Cómo quedó el sonido, y cuántas de las pistas traen su volumen medido. Se manda al saludar, al cambiarlo y cuando cambia la biblioteca |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
 
 ## Salida USB exacta («bit-perfect»)
@@ -89,5 +91,18 @@ Tres cosas de Android que no se ven en su documentación, y lo que hace la app (
 - Si dijo que sí y a la hora de abrirla no puede, se queda sin salida hasta que reconectan el DAC. La app la apaga y lo avisa (`apagada`).
 
 Los primeros 20 ms después de cada play suben de a poco: lo hace Media3 para que no truene. De ahí en adelante llega cada bit; la clase `Usb` de `tests/celular.py` lo comprueba con ruido al azar contra un DAC simulado que guarda lo que recibe, y se omite si no lo hay.
+
+## Sonido con arreglos
+
+Lo contrario de lo exacto: encender una cosa apaga la otra (`Taste.kt`), y con los arreglos apagados la música no pasa por aquí.
+
+- **Volumen parejo.** Usa lo que ya traen medido los archivos (ReplayGain; en Opus, también `R128_*`). La app no lo mide. Si suena un disco completo se mueve completo, y lo que era más tranquilo lo sigue siendo. A las pistas que no lo traen se les aplica lo de la mayoría, para que no suenen de golpe más fuerte. Nunca sube tanto que se corte.
+- **Mezclar canciones.** Los últimos segundos de una se oyen sobre los primeros de la siguiente, y juntas suenan igual de fuerte que una sola. No se mezclan las que van seguidas en el mismo disco. Al que mira, la canción nueva le aparece cuando empieza a oírse.
+
+`Effects.kt` va entre el decodificador y la salida de Media3; lo que calcula está en `core` (`Mixer.kt`, `Resampler.kt`) y se prueba muestra por muestra. Lo que hay que saber para tocarlo:
+
+- Media3 no puede tener dos pistas a la vez. Por eso los últimos segundos de la que suena se guardan hasta que llega la siguiente; si no llega a tiempo, salen solos.
+- A la salida se le da un solo flujo con su propio reloj, y `Marks` dice qué segundo de qué pista es lo que se oye. La clase `Arranged` de `tests/celular.py` comprueba contra el DAC simulado que la barra no mienta.
+- Para que haya con qué mezclar, la app carga la canción que sigue 20 segundos antes; lo normal en Media3 es uno.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.

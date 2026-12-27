@@ -15,13 +15,13 @@ private val YEAR_AT_END = Regex("\\s*[(\\[][0-9]{4}[)\\]]$")
 data class Song(
     val path: String, val mtime: Long, val size: Long, val media: Long, val title: String?, val artist: String?, val albumartist: String?,
     val album: String?, val genre: String?, val year: String?, val track: Int, val disc: Int, val duration: Double, val codec: String?,
-    val sr: Int, val bits: Int, val ch: Int, val picOff: Long, val picLen: Int, val picMime: String?,
+    val sr: Int, val bits: Int, val ch: Int, val picOff: Long, val picLen: Int, val picMime: String?, val loudness: Loudness,
 )
 
 fun song(f: Found, o: Tags) = Song(
     f.path, f.mtime, f.size, f.media, o[Field.TITLE], o[Field.ARTIST], o[Field.ALBUMARTIST], o[Field.ALBUM], o[Field.GENRE], o[Field.YEAR],
     o[Field.TRACK]?.toInt() ?: 0, o[Field.DISC]?.toInt() ?: 0, o.duration, o.codec, o.sr, o.bits, o.ch,
-    o.picture?.off ?: 0, o.picture?.len ?: 0, o.picture?.mime,
+    o.picture?.off ?: 0, o.picture?.len ?: 0, o.picture?.mime, o.loudness,
 )
 
 class Track(val id: String, val pk: String, val title: String, val artist: String, val track: Int, val disc: Int, val song: Song) {
@@ -34,6 +34,9 @@ class Disc(val id: String, val title: String, val artist: String, val genre: Str
         for (t in tracks) t.home = this
     }
 }
+
+/** ¿Va next justo después en el mismo disco? Esas se oyen como las hicieron. */
+infix fun Track.leadsTo(next: Track) = home === next.home && home.tracks.indexOf(next) == home.tracks.indexOf(this) + 1
 
 /** Una pista con lo que le faltaba deducido de los nombres de sus carpetas. */
 private class Placed(val song: Song, val title: String, val track: Int, val disc: Int, val year: String?, val album: String, val guess: String?, val dir: String)

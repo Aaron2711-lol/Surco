@@ -9,6 +9,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
@@ -29,6 +30,8 @@ class PlayerService : MediaSessionService() {
             .setAudioAttributes(music, true) // se calla si entra una llamada
             .setHandleAudioBecomingNoisy(true) // y si desconectan los audífonos
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Para mezclar, la canción que sigue tiene que estar lista varios segundos antes. Lo normal en Media3 es cargar cuando queda uno
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMsForLocalPlayback(20_000, 50_000, 1000, 1000).build())
             .build()
         session = MediaSession.Builder(this, player)
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

@@ -30,6 +30,8 @@ class Tags internal constructor() {
     var pictureBytes: ByteArray? = null; private set
     val lyrics: List<Lyric> = ArrayList()
     var sylt: List<Line> = emptyList(); internal set
+    internal val measures = Measures()
+    val loudness get() = measures.loudness()
 
     operator fun get(f: Field): String? = values[f]
 
@@ -112,6 +114,7 @@ private fun vorbis(b: ByteArray, from: Int, o: Tags, wantPicture: Boolean = fals
                 val bytes = if (wantPicture && pic.off + pic.len <= raw.size) raw.copyOfRange(pic.off.toInt(), pic.off.toInt() + pic.len) else null
                 o.offer(Picture(pic.type, pic.mime, -1, pic.len), bytes)
             }
+            else -> o.measures.hear(key, value)
         }
     }
 }
@@ -247,6 +250,7 @@ private fun id3(f: Input, base: Long, o: Tags): Long {
             in ID3 -> f.read(at, len).let { o[ID3.getValue(id)] = decode(it.u8(0), it, 1) }
             "USLT", "ULT" -> f.read(at, len).let { if (it.size > 4) o.addLyric(decode(it.u8(0), it, ending(it.u8(0), it, 4) + wide(it.u8(0))), "uslt") }
             "SYLT", "SLT" -> if (len > 6 && o.sylt.isEmpty()) o.sylt = sylt(f.read(at, len))
+            "TXXX", "TXX" -> f.read(at, len).let { ending(it.u8(0), it, 1).let { end -> o.measures.hear(decode(it.u8(0), it, 1, end), decode(it.u8(0), it, end + wide(it.u8(0)))) } }
             "APIC", "PIC" -> o.offer(id3Picture(f.read(at, minOf(len, 8192)), id == "PIC", at, len))
         }
     }
@@ -339,6 +343,7 @@ private fun mp4(f: Input, o: Tags) {
             "disk" -> o[Field.DISC] = "${f.read(at, 4).be(2, 2)}"
             "gnre" -> o[Field.GENRE] = GENRES.getOrNull(f.read(at, 2).be(0, 2).toInt() - 1) ?: ""
             "\u00a9lyr" -> o.addLyric(String(f.read(at, len)), "mp4")
+            "----" -> item.kid("name", 0)?.let { o.measures.hear(String(f.read(it.start + 4, it.end - it.start - 4)), String(f.read(at, len))) }
             "covr" -> o.offer(Picture(3, if (f.read(data.start, 4).be(1, 3) == 14L) "image/png" else "image/jpeg", at, len.toInt()))
         }
     }

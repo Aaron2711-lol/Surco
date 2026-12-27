@@ -112,6 +112,28 @@ def tag_files(d):
         w("ruido." + ext, rnd.randbytes(5000))
 
 
+def loud_files(d):
+    """Pistas con su volumen medido (ReplayGain), de cada forma en que se escribe. surco.py no lo usa: lo que dice cada una está en LoudnessTest.kt."""
+    os.makedirs(d)
+    tags = {f"REPLAYGAIN_{k}": v for k, v in (("TRACK_GAIN", "-9.40 dB"), ("TRACK_PEAK", "0.988553"), ("ALBUM_GAIN", "-8.12 dB"), ("ALBUM_PEAK", "1.050000"))}
+    for k in ("flac", "ogg", "opus", "mp3", "mp3_v23"):
+        sample(k, d, **tags)
+    sample("flac", d, name="nada", title="Nada")
+    sample("flac", d, name="raro", REPLAYGAIN_TRACK_GAIN="fuerte", REPLAYGAIN_ALBUM_GAIN="+3,5 dB", REPLAYGAIN_TRACK_PEAK="0.000000", REPLAYGAIN_ALBUM_PEAK="-1")
+    sample("flac", d, name="imposible", REPLAYGAIN_TRACK_GAIN="-1200 dB")
+    sample("opus", d, name="r128", R128_TRACK_GAIN="-2560", R128_ALBUM_GAIN="256")
+    sample("opus", d, name="los_dos", R128_TRACK_GAIN="-2560", REPLAYGAIN_TRACK_GAIN="-1.5 dB")
+    w = lambda name, b: write(os.path.join(d, name), b)
+    w("minusculas.mp3", tag(3, (b"TXXX", b"\1" + utf16("replaygain_track_gain") + b"\0\0" + utf16("-3.25 dB")), (b"TXXX", b"\0Otra cosa\0-7 dB"),
+                            (b"TXXX", b"\0replaygain_track_peak\0" + b"0.5"), (b"TXXX", b"\0sin final")))
+    w("v22.mp3", tag(2, (b"TXX", b"\0REPLAYGAIN_ALBUM_GAIN\0-6 dB")))
+    data, full = (lambda b: surco.atom(b"data", struct.pack(">II", 1, 0) + b)), (lambda t, b: surco.atom(t, b"\0" * 4 + b))
+    free = lambda name, v: surco.atom(b"----", full(b"mean", b"com.apple.iTunes") + full(b"name", name) + data(v))
+    ilst = surco.atom(b"\xa9nam", data(b"Con volumen")) + free(b"replaygain_track_gain", b"-9.40 dB") + free(b"replaygain_track_peak", b"0.988553") + \
+        free(b"iTunNORM", b" 00000 dB") + free(b"REPLAYGAIN_ALBUM_GAIN", b"-8.12 dB") + free(b"replaygain_album_peak", b"1.05") + surco.atom(b"----", b"")
+    w("itunes.m4a", surco.atom(b"ftyp", b"M4A ") + surco.atom(b"moov", surco.atom(b"udta", full(b"meta", surco.atom(b"ilst", ilst)))))
+
+
 def tags_of(p):
     o = surco.read_tags(p, os.path.getsize(p))
     pic = o.get("pic")
@@ -249,6 +271,7 @@ def main(out):
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     tag_files(os.path.join(out, "etiquetas"))
+    loud_files(os.path.join(out, "volumen"))
     music(os.path.join(out, "musica"))
     files = {n: os.path.join(out, "etiquetas", n) for n in sorted(os.listdir(os.path.join(out, "etiquetas"))) if os.path.splitext(n)[1] in surco.AUDIO_EXT}
     want = {"tags": {n: tags_of(p) for n, p in files.items()}, "pictures": {n: picture_of(p) for n, p in files.items()},

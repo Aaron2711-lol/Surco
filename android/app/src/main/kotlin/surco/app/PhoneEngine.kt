@@ -38,6 +38,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     fun attach(p: ExoPlayer) {
         player = p
         p.addListener(this)
+        p.pauseAtEndOfMediaItems = app.remote.sleep.left == "fin"
         // La biblioteca puede no estar lista, si a Android se le ocurrió abrir la app solo para reproducir
         if (ids.isNotEmpty()) app.work {
             app.library.shelf()
@@ -107,10 +108,18 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
         live?.seekTo((t * 1000).toLong())
     }
 
-    /** Cierra la salida de audio y la abre otra vez en el mismo punto. */
+    override fun level(x: Double) {
+        if (x == 1.0 || app.usb?.exact != true) player?.volume = x.toFloat() // en lo exacto el volumen no se toca
+    }
+
+    override fun stopAtEnd(on: Boolean) {
+        player?.pauseAtEndOfMediaItems = on
+    }
+
+    /** Cierra la salida de audio y la abre otra vez en el mismo punto. O casi: a un salto al milisegundo donde ya está, Media3 no le hace caso. */
     fun reopen(pause: Boolean) {
         if (pause) pause()
-        live?.let { it.seekTo(it.currentPosition) }
+        live?.let { it.seekTo(if (it.currentPosition > 0) it.currentPosition - 1 else 1) }
     }
 
     private fun item(id: String): MediaItem {
@@ -138,6 +147,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
 
     override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
         wanted = play
+        if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.remote.slept()
     }
 
     override fun onIsPlayingChanged(playing: Boolean) {

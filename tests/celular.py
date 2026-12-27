@@ -4,10 +4,12 @@
 
 OJO: borra los datos de la app de prueba y deja música inventada en la carpeta Music. Por eso solo acepta un celular que
 la tenga vacía, como uno virtual. SURCO_APK: la app a instalar. ANDROID_SERIAL: cuál celular, si hay varios.
+SURCO_SONIDO: con qué arreglos correr todas, por ejemplo {"parejo":true}; deben salir igual.
 
 Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantalla apagada, «atrás», listas y volver a abrir."""
-import base64, glob, json, os, random, re, shutil, socket, subprocess, tempfile, time, unittest, urllib.request
+import base64, glob, json, math, os, random, re, shutil, socket, subprocess, tempfile, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
+from array import array
 from tests.base import surco, sample
 from tests.browser import Tab
 from tests.contrato import music
@@ -15,6 +17,7 @@ from tests.test_meta import library
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.environ.get("SURCO_APK") or os.path.join(REPO, "android/app/build/outputs/apk/debug/app-debug.apk")
+TASTE = os.environ.get("SURCO_SONIDO")
 APP, MUSIC, MARK = "io.github.aaron2711_lol.surco.prueba", "/sdcard/Music", ".musica-inventada"
 
 
@@ -185,6 +188,8 @@ class Base(unittest.TestCase):
         if not self.id().endswith("permission"):
             self.page.wait(f"document.querySelectorAll('.spine[data-id]').length==={len(self.want['albums'])}", 30)
             self.page.js("{while(!document.querySelector('#rec').hidden)document.querySelector('#rClose').click();document.querySelector('#shelf').dispatchEvent(new Event('scroll'));document.querySelector('#view [data-v=shelf]').click()}")
+        if TASTE:
+            self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'sonido',...{TASTE}}}))")
         self.page.errors.clear()
 
     def tearDown(self):
@@ -251,6 +256,10 @@ class Base(unittest.TestCase):
         """Las pistas de la biblioteca, por título."""
         return self.page.js("fetch('/api/library').then(r=>r.json()).then(d=>Object.fromEntries(d.albums.flatMap(a=>a.tracks).map(t=>[t.title,t])))")
 
+    def switch(self, sel, on):
+        if self.page.js(f"document.querySelector('{sel}').checked") != on:
+            self.page.js(f"document.querySelector('{sel}').click()")
+
     def track(self, i):
         self.page.tap(f'#rTracks [data-i="{i}"]')
 
@@ -258,9 +267,9 @@ class Base(unittest.TestCase):
         self.page.wait("!document.querySelector('#menu').hidden")
         self.page.js(f"[...document.querySelectorAll('#menu button')].find(b=>b.textContent==={json.dumps(label)}).click()")
 
-    def new_list(self, name):
-        """Una lista con todo «Faro largo», y deja el disco abierto."""
-        self.disc("Faro largo")
+    def new_list(self, name, title="Faro largo"):
+        """Una lista con todo el disco, y lo deja abierto."""
+        self.disc(title)
         self.page.tap("#rAdd")
         self.menu("Nueva lista…")
         self.page.wait("!document.querySelector('#ask').hidden")
@@ -269,6 +278,12 @@ class Base(unittest.TestCase):
         self.page.js(f"document.querySelector('#ask input').value={json.dumps(name)}")
         self.page.tap("#askOk")
         self.page.wait("document.querySelector('#toast').textContent.includes('creada con 4 pistas')")
+
+    def open_list(self, name):
+        """De un disco abierto a una lista."""
+        self.page.js("document.querySelector('#rClose').click()")
+        self.page.tap('#view [data-v="lists"]')
+        self.page.js(f"[...document.querySelectorAll('.crate')].find(b=>b.textContent.includes({json.dumps(name)})).click()")
 
     def has(self, title):
         return f"!!document.querySelector('.spine[aria-label^=\"{title}\"]')"
@@ -569,9 +584,7 @@ class Phone(Base):
     def test_21_a_finger_sorts_a_list(self):
         name = "Orden %d" % time.time()
         self.new_list(name)
-        self.page.js("document.querySelector('#rClose').click()")
-        self.page.tap('#view [data-v="lists"]')
-        self.page.js(f"[...document.querySelectorAll('.crate')].find(b=>b.textContent.includes({json.dumps(name)})).click()")
+        self.open_list(name)
         self.page.js("document.querySelector('#pli').scrollIntoView({block:'center'})")
         time.sleep(1)
         order = "[...document.querySelectorAll('#pli .plt span')].map(e=>e.textContent)"
@@ -661,29 +674,57 @@ class Phone(Base):
             sh("wm size reset; wm density reset")
         self.page.wait(f"{size}==={json.dumps(before)}")
 
+    def test_28_sleeping_when_the_song_ends(self):
+        self.disc("Faro largo")
+        for blend in (False, True):
+            self.switch("#blendOn", blend)
+            self.track(2)  # dura 4 s
+            self.now("Este")
+            self.page.js("SurcoNative.postMessage(JSON.stringify({op:'dormir',fin:true}))")
+            self.page.wait("document.querySelector('#sleepSay').textContent.includes('al terminar esta canción')")
+            self.now("Este", playing=False, timeout=8)
+            self.assertAlmostEqual(session()[2], 4, delta=0.3)  # completa
+            self.page.wait("!document.querySelector('#sleepSay').textContent.includes('al terminar')")
+            self.page.tap("#bPlay")  # y sigue con la que iba
+            self.now("Oeste")
+        self.switch("#blendOn", False)
+
+    def test_27_the_next_one_is_damaged(self):
+        """Media3 abre la siguiente antes de que acabe la que suena, y si no puede, se detiene. La que suena no tiene la culpa ni debe cortarse."""
+        folder = os.path.join(self.d, "medio roto")
+        os.makedirs(folder)
+        for i, t in enumerate(("Primera", "Dañada", "Tercera"), 1):
+            sample("flac", folder, name=f"{i} {t}", seconds=8, title=t, artist="Roto", album="Medio roto", track=str(i))
+        with open(os.path.join(folder, "2 Dañada.flac"), "r+b") as f:
+            f.write(b"nada")  # la biblioteca ya la conoce; se daña después
+        sh(f"mkdir -p '{MUSIC}/Medio roto'")
+        adb("push", folder + "/.", f"{MUSIC}/Medio roto", check=True)
+        self.scan_media()
+        try:
+            self.page.wait(self.has("Medio roto"), 20)
+            self.disc("Medio roto")
+            for blend in (False, True):  # para mezclarla se guarda el final de la que suena, y nadie viene por él
+                self.switch("#blendOn", blend)
+                self.track(0)
+                self.now("Primera")
+                start = time.time()
+                self.now("Tercera", timeout=15)
+                self.assertGreater(time.time() - start, 7)
+                self.assertIn("No pude reproducir «Dañada»", self.page.text("#toast"))
+            got = self.tracks()
+            self.assertEqual([got[t]["plays"] for t in ("Primera", "Dañada", "Tercera")], [2, 0, 0])
+        finally:
+            self.switch("#blendOn", False)
+            sh(f"rm -rf '{MUSIC}/Medio roto'")
+            self.scan_media()
+            self.page.wait("!" + self.has("Medio roto"), 20)
+
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"
 
 
-@unittest.skipUnless(CONNECTED and sh(f"ls {DAC}") == DAC, "hace falta un celular virtual con el DAC de mentiras")
-class Usb(Base):
-    """La salida USB exacta, contra un DAC de mentiras que guarda lo que Android le manda.
-
-    La música es ruido al azar: cada bit importa, y cualquier mezcla, volumen o conversión lo cambia. Los primeros 20 ms después de cada
-    play no cuentan: Media3 los sube de a poco para que no truene."""
-    FADE = 50  # partes de segundo
-    RATES = {"16-44": (16, 44100, 2), "24-44": (24, 44100, 2), "24-96": (24, 96000, 2), "24-48 wav": (24, 48000, 2), "16-48 mono": (16, 48000, 1), "24-192": (24, 192000, 2)}
-
-    @classmethod
-    def make_music(cls):
-        cls.pcm = {}
-        folder = os.path.join(cls.music, "Prueba", "Ruido")
-        os.makedirs(folder)
-        for i, (name, (bits, rate, channels)) in enumerate(cls.RATES.items(), 1):
-            pcm = cls.pcm[name] = random.Random(i).randbytes(rate * 3 * channels * bits // 8)
-            out = ["-c:a", "pcm_s24le", f"{folder}/{i}.wav"] if "wav" in name else ["-c:a", "flac", f"{folder}/{i}.flac"]
-            subprocess.run(["ffmpeg", "-v", "error", "-f", f"s{bits}le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0", "-metadata", f"title={name}", "-metadata",
-                            "artist=Prueba", "-metadata", "album=Ruido", "-metadata", f"track={i}", *out], input=pcm, check=True)
+class Listening(Base):
+    """Un DAC USB de mentiras que guarda lo que Android le manda: así se sabe qué se oiría."""
 
     @staticmethod
     def plug(on):
@@ -694,12 +735,10 @@ class Usb(Base):
     def setUp(self):
         self.plug(False)
         super().setUp()
-        self.exact(False)
         self.addCleanup(self.plug, False)
 
     def exact(self, on):
-        if self.page.js("document.querySelector('#usbOn').checked") != on:
-            self.page.js("document.querySelector('#usbOn').click()")
+        self.switch("#usbOn", on)
 
     def says(self, *texts, timeout=10):
         for t in texts:
@@ -716,6 +755,33 @@ class Usb(Base):
             with open(f, "rb") as x:
                 out.append((int(bits), int(rate), x.read()))
         return out
+
+    @staticmethod
+    def playing():
+        return session()[0] == "PLAYING"
+
+
+@unittest.skipUnless(CONNECTED and sh(f"ls {DAC}") == DAC, "hace falta un celular virtual con el DAC de mentiras")
+class Usb(Listening):
+    """La salida USB exacta. La música es ruido al azar: cada bit importa, y cualquier mezcla, volumen o conversión lo cambia.
+    Los primeros 20 ms después de cada play no cuentan: Media3 los sube de a poco para que no truene."""
+    FADE = 50  # partes de segundo
+    RATES = {"16-44": (16, 44100, 2), "24-44": (24, 44100, 2), "24-96": (24, 96000, 2), "24-48 wav": (24, 48000, 2), "16-48 mono": (16, 48000, 1), "24-192": (24, 192000, 2)}
+
+    @classmethod
+    def make_music(cls):
+        cls.pcm = {}
+        folder = os.path.join(cls.music, "Prueba", "Ruido")
+        os.makedirs(folder)
+        for i, (name, (bits, rate, channels)) in enumerate(cls.RATES.items(), 1):
+            pcm = cls.pcm[name] = random.Random(i).randbytes(rate * 3 * channels * bits // 8)
+            out = ["-c:a", "pcm_s24le", f"{folder}/{i}.wav"] if "wav" in name else ["-c:a", "flac", f"{folder}/{i}.flac"]
+            subprocess.run(["ffmpeg", "-v", "error", "-f", f"s{bits}le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0", "-metadata", f"title={name}", "-metadata",
+                            "artist=Prueba", "-metadata", "album=Ruido", "-metadata", f"track={i}", *out], input=pcm, check=True)
+
+    def setUp(self):
+        super().setUp()
+        self.exact(False)
 
     def test_01_every_bit_arrives(self):
         self.says("Conecta un DAC USB")
@@ -816,11 +882,223 @@ class Usb(Base):
         self.now("16-44", timeout=1)
         self.now("24-44")
 
+
+@unittest.skipUnless(CONNECTED and sh(f"ls {DAC}") == DAC, "hace falta un celular virtual con el DAC de mentiras")
+class Arranged(Listening):
+    """El sonido con arreglos. «Nivel» es ruido, siempre igual de fuerte en el archivo; «Tono» sube 40 Hz cada segundo, y así se sabe por dónde iba."""
+    LEVELS = (("fuerte", 48000, 2, 16, -12), ("quieta", 48000, 2, 24, 3), ("normal", 44100, 2, 16, -6), ("sin medir", 44100, 1, 16, None))
+    LONG = 2  # segundos
+
+    @classmethod
+    def make_music(cls):
+        def disc(name, i, title, rate, source, *args, gain=None, album=None):
+            folder = os.path.join(cls.music, "Arreglos", name)
+            os.makedirs(folder, exist_ok=True)
+            tags = {"title": title, "artist": "Arreglos", "album": name, "track": i, "REPLAYGAIN_TRACK_GAIN": gain, "REPLAYGAIN_ALBUM_GAIN": album,
+                    "REPLAYGAIN_TRACK_PEAK": gain and 0.25, "REPLAYGAIN_ALBUM_PEAK": album and 0.25}
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"{source}:s={rate}", *args, *(x for k, v in tags.items() if v is not None for x in ("-metadata", f"{k}={v}")),
+                            "-c:a", "flac", f"{folder}/{i} {title}.flac"], check=True)
+        for i, (title, rate, channels, bits, gain) in enumerate(cls.LEVELS, 1):
+            disc("Nivel", i, title, rate, "|".join(f"aevalsrc=random({c})/2-0.25" if c == 0 else f"random({c})/2-0.25" for c in range(channels)) + f":d={cls.LONG}",
+                 "-sample_fmt", "s16" if bits == 16 else "s32", gain=gain, album=gain and -6)
+        for i, title in enumerate(("sube", "baja"), 1):
+            disc("Tono", i, title, 48000, f"aevalsrc=0.25*sin(2*PI*({'400*t+20' if i == 1 else '2000*t-20'}*t*t)):d=20", "-ac", "2", gain=-6, album=-6)
+
+    def setUp(self):
+        super().setUp()
+        for sel in ("#usbOn", "#evenOn", "#blendOn"):
+            self.switch(sel, False)
+
+    def pieces(self):
+        """Lo que se oyó por la izquierda, en pedazos de 50 ms: [(decibeles, Hz, muestras por segundo, muestras)]. El silencio no cuenta."""
+        out = []
+        for bits, rate, x in self.heard():
+            if bits == 24:  # a 32: un byte vacío antes de cada muestra
+                y = bytearray(len(x) // 3 * 4)
+                y[1::4], y[2::4], y[3::4] = x[::3], x[1::3], x[2::3]
+                x, bits = bytes(y), 32
+            all = array("h" if bits == 16 else "i", x)
+            left, n = all[::2], rate // 20
+            for i in range(0, len(left) - n + 1, n):
+                some = left[i:i + n]
+                power = math.sumprod(some, some) / n / 4 ** (bits - 1)
+                if power > 1e-8:
+                    out.append((10 * math.log10(power), sum((a < 0) != (b < 0) for a, b in zip(some, some[1:])) * 10, rate, some))
+        return out
+
+    def listen(self):
+        return [x[:2] for x in self.pieces()]
+
+    def loudness(self):
+        """Las partes que sonaron igual de fuerte y cuánto duró cada una: [(decibeles, segundos)]. No cuenta lo que dura menos de 0.2 s: al
+        cambiar de frecuencia, Android cierra la salida y abre otra."""
+        def join(runs):
+            out = []
+            for db, s in runs:
+                if out and abs(out[-1][0] - db) < 1:
+                    out[-1][1] += s
+                else:
+                    out.append([db, s])
+            return out
+        return join((db, s) for db, s in join((db, 0.05) for db, _ in self.listen()) if s > 0.2)
+
+    def test_01_the_same_loudness(self):
+        def play(start):
+            self.plug(True)
+            self.says("«DAC de prueba»")
+            start()
+            self.now("sin medir", timeout=20)
+            self.now("sin medir", playing=False)
+            time.sleep(0.5)
+            got = self.loudness()
+            self.plug(False)
+            return got
+        n = len(self.LEVELS)
+        name = "Nivel %d" % time.time()
+        self.new_list(name, "Nivel")
+        off = play(lambda: self.track(0))
+        self.assertEqual((len(off), round(off[0][1] / self.LONG)), (1, n), off)
+        self.switch("#evenOn", True)
+        disc = play(lambda: self.track(0))
+        self.assertEqual(len(disc), 1, disc)
+        self.assertAlmostEqual(disc[0][0] - off[0][0], -6, delta=0.5)  # el disco se mueve completo
+        self.assertAlmostEqual(disc[0][1], self.LONG * n, delta=0.4)
+        self.open_list(name)
+        songs = play(lambda: self.page.tap('#lists [data-act="play"]'))
+        self.assertEqual([round(db - off[0][0]) for db, _ in songs], [-12, 3, -6], songs)  # la que no lo trae, como la mayoría
+        for (_, s), k in zip(songs, (1, 1, 2)):
+            self.assertAlmostEqual(s, self.LONG * k, delta=0.2)
+
+    def seconds(self):
+        """Por qué segundo iba «sube» en cada pedazo que se oyó completo, con un cuarto de segundo de error."""
+        got = self.listen()
+        t = [(hz - 400) / 40 for (before, _), (db, hz) in zip(got, got[1:]) if abs(before - db) < 0.5]
+        return [sorted(x)[1] for x in zip(t, t[1:], t[2:])]  # donde Android cierra la salida y abre otra, un pedazo no dice nada
+
+    def test_02_the_clock_tells_the_truth(self):
+        """Con arreglos, la salida lleva su propia cuenta: la barra, la pausa y los saltos deben seguir diciendo por dónde va."""
+        self.switch("#evenOn", True)
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.play("Tono")
+        for at in (None, 500, 250):
+            if at:
+                self.seek(at)
+            time.sleep(2)
+            self.page.tap("#bPlay")
+            self.now("sube", playing=False)
+            time.sleep(0.5)
+            self.assertAlmostEqual(session()[2], self.seconds()[-1], delta=0.4)
+            self.page.tap("#bPlay")
+            self.now("sube")
+        self.page.tap("#bNext")
+        self.now("baja")
+        time.sleep(1.5)
+        self.assertAlmostEqual(session()[2], 40 - self.seconds()[-1], delta=0.4)  # empieza en 2000 Hz y baja al mismo paso
+
+    def test_03_changing_it_does_not_restart_the_song(self):
+        """Encenderlo a media canción se oye pronto, y la canción sigue donde iba, sin repetir ni saltarse nada que se note. Y suena hasta el final."""
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.play("Tono")
+        self.now("sube")
+        for on in (True, False, True):
+            time.sleep(2)
+            self.switch("#evenOn", on)
+        time.sleep(1)
+        self.seek(850)
+        self.now("baja", timeout=8)
+        self.page.tap("#bPlay")
+        self.now("baja", playing=False)
+        time.sleep(0.5)
+        loud = self.loudness()
+        self.assertEqual([round(db - loud[0][0]) for db, _ in loud], [0, -6, 0, -6], loud)
+        t = [s for s in self.seconds() if s < 21]
+        steps = [b - a for a, b in zip(t, t[1:])]
+        cut = max(range(len(steps)), key=steps.__getitem__)  # el salto a mano
+        self.assertAlmostEqual(t[cut + 2], 17, delta=0.4)
+        self.assertLess(max(map(abs, steps[:cut - 1] + steps[cut + 2:])), 0.6, [round(x, 1) for x in t])
+        self.assertGreater(max(t), 19.6)
+
+    def blend(self, seconds):
+        self.switch("#blendOn", True)
+        self.page.js(f"{{const s=document.querySelector('#blendN');s.value={seconds};s.dispatchEvent(new Event('input'));s.dispatchEvent(new Event('change'))}}")
+
     @staticmethod
-    def playing():
-        return session()[0] == "PLAYING"
+    def share(piece, hz):
+        """Qué parte de lo que suena en un pedazo es ese tono."""
+        _, _, rate, x = piece
+        turn = 2 * math.pi * hz / rate
+        c, s = (sum(v * f(turn * i) for i, v in enumerate(x)) for f in (math.cos, math.sin))
+        return 2 * (c * c + s * s) / len(x) / math.sumprod(x, x)
+
+    def test_04_one_song_fades_into_the_next(self):
+        self.blend(4)
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.disc("Tono")
+        self.track(1)
+        self.now("baja")
+        self.page.tap('#rTracks [data-more="0"]')
+        self.menu("Reproducir después")
+        self.seek(575)  # segundo 11.5 de 20
+        self.now("sube", timeout=6)  # cambia cuando empieza a oírse, 4 segundos antes de que acabe la otra
+        self.page.wait("document.querySelector('#bCur').textContent==='0:06'")
+        self.page.tap("#bPlay")
+        self.now("sube", playing=False)
+        time.sleep(0.5)
+        self.assertAlmostEqual(session()[2], self.seconds()[-1], delta=0.4)
+        got = self.pieces()
+        start = max(range(len(got)), key=lambda i: self.share(got[i], 2000 - 40 * 15))  # cuándo se oyó el segundo 15 de «baja»
+        for t, a, b in ((0.5, 1, 0), (2, 0.85, 0.15), (3, 0.5, 0.5), (4, 0.15, 0.85), (6, 0, 1)):  # del 16 al 20 se mezclan; a la mitad van parejas
+            here = got[start + round(t * 20)]
+            self.assertAlmostEqual(self.share(here, 2000 - 40 * (15 + t)), a, delta=0.1, msg=f"baja, {t}")
+            self.assertAlmostEqual(self.share(here, 400 + 40 * (t - 1)), b, delta=0.1, msg=f"sube, {t}")
+        whole = [db for db, *_ in got[start:]]
+        self.assertLess(max(whole) - min(whole[:-3]), 1.5)
+
+    def test_05_a_disc_is_not_mixed(self):
+        """Las canciones de un disco van como las hicieron, y sin hueco aunque cambie la frecuencia. Y la última se oye completa."""
+        self.blend(6)
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.play("Nivel")
+        self.now("sin medir", timeout=20)
+        self.now("sin medir", playing=False)
+        time.sleep(0.5)
+        loud = self.loudness()
+        self.assertEqual(len(loud), 1, loud)
+        self.assertAlmostEqual(loud[0][1], self.LONG * len(self.LEVELS), delta=0.12)
+
+    def test_06_falling_asleep(self):
+        """A la hora, el volumen baja de a poco y la música se pausa. Y al día siguiente suena como siempre."""
+        self.plug(True)
+        self.says("«DAC de prueba»")
+        self.play("Tono")
+        self.now("sube")
+        self.page.js("SurcoNative.postMessage(JSON.stringify({op:'dormir',min:0.2}))")  # 12 segundos
+        self.page.wait("document.querySelector('#sleepSay').textContent.includes('en 1 min')")
+        key("SLEEP")
+        self.sounds("sube", timeout=1)
+        time.sleep(8)
+        self.sounds("sube", timeout=1)
+        self.sounds("sube", playing=False, timeout=6)
+        time.sleep(1)
+        down = [db for db, *_ in self.pieces()]
+        whole = down[10]
+        self.assertGreater(sum(abs(db - whole) < 0.5 for db in down), 30)  # dos segundos completos antes de empezar a bajar
+        half = next(i for i, db in enumerate(down) if db < whole - 6)
+        self.assertAlmostEqual((len(down) - half) / 20, 5, delta=1)  # baja durante 10 segundos: a los 5 va a la mitad
+        self.assertLess(max(b - a for a, b in zip(down[half:], down[half + 1:])), 1)
+        self.plug(False)
+        self.plug(True)
+        key("WAKEUP")
+        self.page.tap("#bPlay")
+        self.now("sube")
+        time.sleep(1.5)
+        self.assertAlmostEqual(max(db for db, *_ in self.pieces()), whole, delta=0.5)
 
 
-del Base
+del Base, Listening
 if __name__ == "__main__":
     unittest.main()

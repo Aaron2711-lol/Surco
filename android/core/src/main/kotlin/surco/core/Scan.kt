@@ -35,6 +35,11 @@ class Shelf(val discs: List<Disc>) {
     val tracks = discs.flatMap { it.tracks }.associateBy { it.id }
     val byKey = HashMap<String, Track>().apply { for (t in tracks.values) putIfAbsent(t.pk, t) }
     internal val finder by lazy { Finder(discs) }
+    private val gains by lazy { tracks.values.mapNotNull { it.song.loudness.gain }.sorted() }
+
+    /** Cuántas pistas traen su volumen medido, y cuántos decibeles hay que mover a la mayoría. */
+    val measured get() = gains.size
+    val usual get() = gains.getOrElse(gains.size / 2) { 0.0 }
 }
 
 /** La biblioteca y el escaneo que la pone al día. changed avisa que empezó o terminó uno, desde el hilo que escanea. */

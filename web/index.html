@@ -290,7 +290,7 @@ body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en e
 .sw span{flex:none;width:46px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
 .sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--panel);transition:transform .2s}
 .sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(20px)}
-.usb{margin-top:24px}.usb p{margin-top:8px}
+.sound>div{margin-top:24px}.sound p{margin-top:8px}.sound input[type=range]:not([hidden]){display:block;width:100%;margin-top:6px}
 .sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
 .relart{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .relart li label{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;font-size:14px}
@@ -421,9 +421,24 @@ body.inapp :is(.vol,#openCfg,#openAddons,#impF input,.m3u){display:none} /* en e
    <button class="btn ghost" id="rescan">Volver a escanear</button>
    <button class="btn ghost" id="openAddons">Complementos</button>
   </div>
-  <div class="usb" id="usb" hidden>
-   <label class="sw"><input type="checkbox" id="usbOn"><span aria-hidden="true"></span>USB bit-perfect</label>
-   <p class="stats" id="usbSay" role="status"></p>
+  <div class="sound" id="sound" hidden>
+   <div id="even">
+    <label class="sw"><input type="checkbox" id="evenOn"><span aria-hidden="true"></span>Volumen parejo</label>
+    <p class="stats" id="evenSay"></p>
+   </div>
+   <div id="blend">
+    <label class="sw"><input type="checkbox" id="blendOn"><span aria-hidden="true"></span>Mezclar canciones</label>
+    <input type="range" id="blendN" min="1" max="12" value="6" aria-label="Segundos de mezcla" aria-describedby="blendSay" hidden>
+    <p class="stats" id="blendSay"></p>
+   </div>
+   <div id="usb" hidden>
+    <label class="sw"><input type="checkbox" id="usbOn"><span aria-hidden="true"></span>USB bit-perfect</label>
+    <p class="stats" id="usbSay" role="status"></p>
+   </div>
+   <div id="sleep">
+    <button class="btn ghost" id="sleepBtn" aria-haspopup="menu" aria-expanded="false" aria-describedby="sleepSay">Temporizador para dormir</button>
+    <p class="stats" id="sleepSay"></p>
+   </div>
   </div>
   <div class="prog" id="prog" hidden><svg class="spiral" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><path class="g1"/><circle class="nd" r="3.2" cx="-9" cy="-9"/></svg><span>Revisando los surcos…</span></div>
   <div class="how">
@@ -711,7 +726,7 @@ class AppPlayer extends EventTarget{
  line(){return{ids:[...queue.slice(0,qi+1),...upNext,...queue.slice(qi+1)].map(x=>x.t.id),i:qi,luego:upNext.length,ctx:qctx}}
  open(){this.clock(0);this.duration=cur.t.duration||NaN;this.turn(false);appDo('abrir',this.line())}
  sync(){if(cur)appDo('cola',this.line())}
- state(m){if(m.v!==appV)return;if(m.cola||back){back={...back,...m};restore()}else this.apply(m)}
+ state(m){if(m.v!==appV)return;nap(m.duerme);if(m.cola||back){back={...back,...m};restore()}else this.apply(m)}
  apply(m){const was=this.paused;this.paused=!m.suena;this.duration=m.d||NaN;this.clock(m.t||0);
   if(cur&&m.i!==qi)this.say('track',m.i);if(m.d)this.say('loadedmetadata');if(was!==this.paused)this.say(m.suena?'play':'pause');this.say('seeked');this.say('timeupdate')}}
 const au=APP?new AppPlayer:new Audio();let cur=null,counted=false,back=null;
@@ -782,9 +797,33 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
-  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='salida')usb(m);
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.');
   else if(m.ev==='muda')toast('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.')}}
+/* cómo suena: arreglado o tal cual. La cuenta la lleva la app, que al encender una cosa apaga la contraria; aquí solo se pide y se avisa */
+function sound(m){$('#sound').hidden=false;$('#evenOn').checked=m.parejo;
+ $('#evenSay').textContent=m.pistas&&!m.medidas?'Tus pistas no traen su volumen medido (ReplayGain), así que no hay con qué emparejarlas.'
+  :'Todas las canciones suenan igual de fuerte. En un disco completo, las tranquilas lo siguen siendo.'
+  +(m.medidas<m.pistas?` Lo traen medido ${num(m.medidas)} de ${num(m.pistas)} pistas; las demás se mueven como la mayoría.`:'');
+ const n=$('#blendN');$('#blendOn').checked=m.mezcla>0;n.hidden=!m.mezcla;if(m.mezcla)n.value=m.mezcla;blendSay()}
+function blendSay(){const n=$('#blendN');n.style.setProperty('--p',(n.value-1)/11*100+'%');
+ $('#blendSay').textContent=n.hidden?'El final de cada canción se junta con el principio de la que sigue.'
+  :`${n.value==='1'?'1 segundo':n.value+' segundos'} de una sobre la otra. Las de un mismo disco, en su orden, no se tocan.`}
+function tune(x){const off=(x.exacta?['#evenOn','#blendOn']:x.parejo||x.mezcla?['#usbOn']:[]).map($).filter(e=>e.checked).map(e=>`«${e.parentNode.textContent.trim()}»`);
+ if(off.length)toast(`Apagué ${off.join(' y ')}: o la música sale tal cual, o se le hacen arreglos.`);
+ appSend({op:'sonido',...x})}
+$('#evenOn').addEventListener('change',e=>tune({parejo:e.target.checked}));
+$('#blendOn').addEventListener('change',e=>tune({mezcla:e.target.checked?+$('#blendN').value:0}));
+$('#blendN').addEventListener('input',blendSay);$('#blendN').addEventListener('change',e=>tune({mezcla:+e.target.value}));
+/* temporizador para dormir: lo lleva la app, que sigue despierta con la pantalla apagada; aquí solo se cuenta cuánto falta */
+let napAt=0;
+function nap(d){napAt=d==='fin'?d:d>0?Date.now()+d*1000:0;napSay()}
+function napSay(){$('#sleepSay').textContent=!napAt?'Baja el volumen de a poco y pausa la música.':napAt==='fin'?'La música se pausa al terminar esta canción.'
+  :`La música se pausa en ${Math.max(1,Math.ceil((napAt-Date.now())/6e4-.02))} min.`}
+if(APP){napSay();setInterval(()=>{if(napAt&&!document.hidden)napSay()},5000)}
+$('#sleepBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:'Pausar la música en'},
+ ...[[15,'15 minutos'],[30,'30 minutos'],[45,'45 minutos'],[60,'1 hora'],[90,'Hora y media']].map(([min,label])=>({label,fn:()=>appDo('dormir',{min})})),
+ {label:'Al terminar la canción',fn:()=>appDo('dormir',{fin:true})},...napAt?[{label:'No pausar',fn:()=>appDo('dormir')}]:[]]));
 /* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
 function usb(m){const d=`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
  $('#usb').hidden=false;$('#usbOn').checked=!!m.on;
@@ -795,7 +834,7 @@ function usb(m){const d=`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).t
   si:`${d} está recibiendo la pista tal cual: ${f}. El volumen lo lleva el DAC.`,
   pista:`Esta pista no: ${d} no recibe ${f}, así que Android la convierte.`,
   fallo:'Android no lo permitió esta vez y la música suena de la forma normal. Pasa, por ejemplo, durante una llamada.'}[m.estado]||''}
-$('#usbOn').addEventListener('change',e=>appSend({op:'exacta',on:e.target.checked}));
+$('#usbOn').addEventListener('change',e=>tune({exacta:e.target.checked}));
 document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='Escape'&&closeTop())return;
  if(tag==='INPUT'&&e.target.type!=='range'||tag==='TEXTAREA')return;
  if(e.code==='Space'&&tag!=='BUTTON'&&cur){e.preventDefault();toggle()}

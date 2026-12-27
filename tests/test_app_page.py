@@ -199,6 +199,94 @@ class App(PageBase):
         self.b.js("new Promise(r=>setTimeout(r,120))")
         self.now("Dos")
 
+    def tuned(self, **m):
+        """Cómo quiere el sonido el usuario, según la app."""
+        self.send({"ev": "sonido", "parejo": False, "mezcla": 0, "medidas": 4, "pistas": 4, **m})
+        self.b.js("new Promise(r=>setTimeout(r,60))")
+        self.assertEqual(self.b.js("[document.querySelector('#sound').checkVisibility(),document.querySelector('#evenOn').checked]"), [True, m.get("parejo", False)])
+
+    def test_even_volume(self):
+        """Volumen parejo o «USB bit-perfect»: una cosa o la otra. Quien lleva la cuenta es la app."""
+        says = lambda x: self.b.wait(f"document.querySelector('#evenSay').textContent.includes({json.dumps(x)})")
+        self.assertFalse(self.b.js("document.querySelector('#sound').checkVisibility()"))  # en el escritorio no existe
+        self.tuned()
+        says("igual de fuerte")
+        self.b.tap("#even label")
+        self.b.wait("app.ops('sonido').length===1")
+        self.assertEqual(self.ops("sonido"), [{"op": "sonido", "parejo": True}])
+        self.assertFalse(self.b.js("document.querySelector('#toast').classList.contains('show')"))
+        self.tuned(parejo=True, medidas=3)
+        says("3 de 4 pistas")
+        self.tuned(medidas=0)
+        says("no traen su volumen medido")
+        self.tuned(medidas=0, pistas=0)  # todavía no hay música: no hay nada que advertir
+        says("igual de fuerte")
+        # al encender una se apaga la otra, y se dice
+        for mine, other, op, text in (("#even", "#usbOn", "parejo", "Apagué «USB bit-perfect»"), ("#usb", "#evenOn", "exacta", "Apagué «Volumen parejo»")):
+            self.send({"ev": "salida", "on": other == "#usbOn", "dac": None, "estado": "sin"})
+            self.tuned(parejo=other == "#evenOn")
+            self.assertEqual(self.b.js(f"[document.querySelector('{mine} input').checked,document.querySelector('{other}').checked]"), [False, True])
+            self.b.tap(f"{mine} label")
+            self.b.wait(f"document.querySelector('#toast').textContent.includes({json.dumps(text)})")
+            self.assertEqual(self.ops("sonido")[-1], {"op": "sonido", op: True})
+
+    def test_blend(self):
+        """Mezclar el final de una canción con el principio de la otra: cuántos segundos."""
+        last = lambda: self.ops("sonido")[-1]
+        self.tuned()
+        self.assertFalse(self.b.js("document.querySelector('#blendN').checkVisibility()"))
+        self.b.tap("#blend label")
+        self.assertEqual(last(), {"op": "sonido", "mezcla": 6})
+        self.tuned(mezcla=6)
+        self.assertEqual(self.b.text("#blendSay"), "6 segundos de una sobre la otra. Las de un mismo disco, en su orden, no se tocan.")
+        self.b.js("{const s=document.querySelector('#blendN');s.value=1;s.dispatchEvent(new Event('input'))}")
+        self.assertTrue(self.b.text("#blendSay").startswith("1 segundo de"))
+        self.assertEqual(last()["mezcla"], 6)  # mientras arrastra no se pide nada
+        self.b.js("document.querySelector('#blendN').dispatchEvent(new Event('change'))")
+        self.assertEqual(last(), {"op": "sonido", "mezcla": 1})
+        self.tuned(mezcla=1)
+        self.b.tap("#blend label")
+        self.assertEqual(last(), {"op": "sonido", "mezcla": 0})
+        self.tuned()
+        self.b.tap("#blend label")  # y se acuerda de cuántos eran
+        self.assertEqual(last(), {"op": "sonido", "mezcla": 1})
+        self.tuned(mezcla=1, parejo=True)
+        self.send({"ev": "salida", "on": False, "dac": None, "estado": "sin"})
+        self.b.wait("document.querySelector('#usb').checkVisibility()")
+        self.b.tap("#usb label")
+        self.b.wait("document.querySelector('#toast').textContent.includes('Apagué «Volumen parejo» y «Mezclar canciones»')")
+
+    def test_sleep_timer(self):
+        """El temporizador lo lleva la app, que sigue despierta con la pantalla apagada. La página solo cuenta cuánto falta."""
+        say = lambda x: self.b.wait(f"document.querySelector('#sleepSay').textContent==={json.dumps(x)}")
+        state = lambda **x: self.send({"ev": "estado", "v": self.ops("dormir")[-1]["v"], "i": 0, "suena": True, "t": 1, "d": 12, **x})
+        self.play()
+        self.now("Uno")
+        self.b.tap("#rClose")
+        self.tuned()
+        say("Baja el volumen de a poco y pausa la música.")
+        self.b.tap("#sleepBtn")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#menu button')].map(e=>e.textContent)"),
+                         ["15 minutos", "30 minutos", "45 minutos", "1 hora", "Hora y media", "Al terminar la canción"])
+        self.pick("1 hora")
+        self.assertEqual({k: v for k, v in self.ops("dormir")[-1].items() if k != "v"}, {"op": "dormir", "min": 60})
+        state(duerme=3600)
+        say("La música se pausa en 60 min.")
+        state(duerme=3599)
+        say("La música se pausa en 60 min.")
+        state(duerme=45)
+        say("La música se pausa en 1 min.")
+        self.b.tap("#sleepBtn")
+        self.pick("Al terminar la canción")
+        self.assertIs(self.ops("dormir")[-1]["fin"], True)
+        state(duerme="fin")
+        say("La música se pausa al terminar esta canción.")
+        self.b.tap("#sleepBtn")
+        self.pick("No pausar")
+        self.assertEqual(set(self.ops("dormir")[-1]), {"op", "v"})
+        state()
+        say("Baja el volumen de a poco y pausa la música.")
+
     def test_exact_usb(self):
         """Lo que le llega al DAC. La página no adivina: repite lo que le dice la app."""
         def says(m, *texts):
@@ -206,14 +294,15 @@ class App(PageBase):
             for x in texts:
                 self.b.wait(f"document.querySelector('#usbSay').textContent.includes({json.dumps(x)})")
         shown = "document.querySelector('#usb').checkVisibility()"
-        self.assertFalse(self.b.js(shown))  # en el escritorio y antes de Android 14 no existe
+        self.tuned()
+        self.assertFalse(self.b.js(shown))  # antes de Android 14 no existe
         says({"estado": "sin", "dac": None}, "Conecta un DAC USB")
         self.assertTrue(self.b.js(shown))
         says({"estado": "no"}, "Este teléfono no lo permite con «KA3»")
         says({"estado": "lista", "bits": 32, "hz": 384000}, "«KA3»", "32 bit · 384 kHz", "Baja antes el volumen")
         self.b.tap("#usb label")
-        self.b.wait("app.ops('exacta').length===1")
-        self.assertIs(self.ops("exacta")[0]["on"], True)
+        self.b.wait("app.ops('sonido').length===1")
+        self.assertEqual(self.ops("sonido"), [{"op": "sonido", "exacta": True}])
         says({"on": True, "estado": "lista", "bits": 32, "hz": 384000}, "Al reproducir")
         self.assertNotIn("Baja antes", self.b.text("#usbSay"))
         says({"on": True, "estado": "si", "bits": 16, "hz": 44100}, "16 bit · 44.1 kHz")

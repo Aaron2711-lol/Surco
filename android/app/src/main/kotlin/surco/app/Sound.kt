@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.AudioOutput
@@ -19,12 +20,14 @@ import androidx.media3.exoplayer.audio.AudioOutput.WriteException
 import androidx.media3.exoplayer.audio.AudioOutputProvider.FormatConfig
 import androidx.media3.exoplayer.audio.AudioOutputProvider.InitializationException
 import androidx.media3.exoplayer.audio.AudioOutputProvider.OutputConfig
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import org.json.JSONObject
 import surco.core.Shape
 import surco.core.exactShape
 import surco.core.pack
@@ -36,7 +39,19 @@ import java.nio.ByteOrder
 fun renderers(app: App) = RenderersFactory { handler, _, listener, _, _ ->
     val sink = DefaultAudioSink.Builder(app).setEnableFloatOutput(true)
     val usb = app.usb?.also { sink.setAudioOutputProvider(it.outputs()) }
-    arrayOf(object : MediaCodecAudioRenderer(app, DECODERS, true, handler, listener, sink.build()) {
+    val effects = Effects(app, sink.build())
+    arrayOf(object : MediaCodecAudioRenderer(app, DECODERS, true, handler, listener, effects) {
+        override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+            super.render(positionUs, elapsedRealtimeUs)
+            try {
+                effects.tend()
+            } catch (e: AudioSink.InitializationException) {
+                throw createRendererException(e, e.format, e.isRecoverable, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED)
+            } catch (e: AudioSink.WriteException) {
+                throw createRendererException(e, e.format, e.isRecoverable, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+            }
+        }
+
         override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
             usb?.bits = if (format.pcmEncoding == Format.NO_VALUE) 0 else Util.getByteDepth(format.pcmEncoding) * 8
             super.onOutputFormatChanged(format, mediaFormat)
@@ -60,7 +75,7 @@ class Usb(private val app: App) {
     /** El DAC por el que sale la música, y todo lo que Android le puede pasar sin tocarlo. */
     private class Dac(val device: AudioDeviceInfo, val offers: Map<Shape, AudioMixerAttributes>)
 
-    @Volatile private var on = app.store.kept(KEY) == "1"
+    private val on get() = app.taste.exact
 
     /** Los del archivo que se empieza a decodificar; 0 si no lo dice, como un MP3. */
     @Volatile var bits = 0
@@ -96,12 +111,8 @@ class Usb(private val app: App) {
     val exact get() = file != null && state == "si"
 
     // ---------- desde el hilo principal
-    fun turn(on: Boolean) {
-        app.store.keep(KEY, if (on) "1" else "")
-        this.on = on
-        if (dac()?.offers.orEmpty().isNotEmpty()) app.engine.reopen(pause = on)
-        tell()
-    }
+    /** ¿Hay un DAC conectado con el que se pueda? */
+    val ready get() = dac()?.offers.orEmpty().isNotEmpty()
 
     /** Conectaron o quitaron algo. */
     private fun look() {
@@ -119,8 +130,7 @@ class Usb(private val app: App) {
         refused = true
         val here = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.id == known } // dac() ya no lo encuentra: se quedó sin salida
         if (here && audio.mode == AudioManager.MODE_NORMAL) { // ni lo desconectaron ni hay una llamada: con este DAC no se puede
-            app.store.keep(KEY, "")
-            on = false
+            app.taste.receive(JSONObject().put("exacta", false))
             app.remote.say("apagada")
             tell()
         }
@@ -261,7 +271,6 @@ class Usb(private val app: App) {
     }
 
     private companion object {
-        const val KEY = "exacta"
         val MUSIC: android.media.AudioAttributes =
             android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
         val PCM = mapOf(16 to AudioFormat.ENCODING_PCM_16BIT, 24 to AudioFormat.ENCODING_PCM_24BIT_PACKED, 32 to AudioFormat.ENCODING_PCM_32BIT)

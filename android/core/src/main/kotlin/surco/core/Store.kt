@@ -10,6 +10,8 @@ interface Row {
     fun real(i: Int): Double
 }
 
+private fun Row.realOrNull(i: Int) = if (text(i) == null) null else real(i)
+
 /** Lo que Surco necesita de SQLite. En la app es el de Android; en las pruebas, sqlite-jdbc. */
 interface Sql {
     fun run(sql: String, vararg args: Any?)
@@ -39,6 +41,11 @@ data class Stamp(val mtime: Long, val size: Long, val media: Long)
 class Store(private val sql: Sql, private val now: () -> Double = { System.currentTimeMillis() / 1000.0 }) {
     init {
         TABLES.forEach { sql.run(it) }
+        val new = LOUDNESS - sql.query("PRAGMA table_info(tracks)") { it.text(1)!! }.toSet()
+        if (new.isNotEmpty()) sql.atomic { // la base es de una versión anterior: el siguiente escaneo volverá a leer los archivos
+            for (c in new) sql.run("ALTER TABLE tracks ADD COLUMN $c REAL")
+            sql.run("UPDATE tracks SET mtime=0")
+        }
     }
 
     // ---------- pistas
@@ -48,12 +55,14 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
 
     fun songs() = sql.query("SELECT * FROM tracks ORDER BY path") { r ->
         Song(r.text(0)!!, r.long(1), r.long(2), r.long(3), r.text(4), r.text(5), r.text(6), r.text(7), r.text(8), r.text(9), r.long(10).toInt(),
-            r.long(11).toInt(), r.real(12), r.text(13), r.long(14).toInt(), r.long(15).toInt(), r.long(16).toInt(), r.long(17), r.long(18).toInt(), r.text(19))
+            r.long(11).toInt(), r.real(12), r.text(13), r.long(14).toInt(), r.long(15).toInt(), r.long(16).toInt(), r.long(17), r.long(18).toInt(), r.text(19),
+            Loudness(r.realOrNull(20), r.realOrNull(21), r.realOrNull(22), r.realOrNull(23)))
     }
 
     fun save(songs: List<Song>) = sql.atomic {
-        for (s in songs) sql.run("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.path, s.mtime, s.size, s.media, s.title,
-            s.artist, s.albumartist, s.album, s.genre, s.year, s.track, s.disc, s.duration, s.codec, s.sr, s.bits, s.ch, s.picOff, s.picLen, s.picMime)
+        for (s in songs) sql.run("INSERT OR REPLACE INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.path, s.mtime, s.size, s.media,
+            s.title, s.artist, s.albumartist, s.album, s.genre, s.year, s.track, s.disc, s.duration, s.codec, s.sr, s.bits, s.ch, s.picOff, s.picLen, s.picMime,
+            s.loudness.gain, s.loudness.peak, s.loudness.albumGain, s.loudness.albumPeak)
     }
 
     fun forget(paths: List<String>) = sql.atomic { for (p in paths) sql.run("DELETE FROM tracks WHERE path=?", p) }
@@ -147,10 +156,11 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     internal companion object {
         const val NO_NAME = "Lista sin nombre"
         const val BAD_POSITION = "Posiciones no válidas."
+        val LOUDNESS = listOf("gain", "peak", "album_gain", "album_peak")
         val TABLES = listOf(
             "CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, media INTEGER, title TEXT, artist TEXT, albumartist TEXT, " +
                 "album TEXT, genre TEXT, year TEXT, track INTEGER, disc INTEGER, duration REAL, codec TEXT, sr INTEGER, bits INTEGER, ch INTEGER, " +
-                "pic_off INTEGER, pic_len INTEGER, pic_mime TEXT)",
+                "pic_off INTEGER, pic_len INTEGER, pic_mime TEXT, gain REAL, peak REAL, album_gain REAL, album_peak REAL)",
             "CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL)",
             "CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT)",
             "CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL)",

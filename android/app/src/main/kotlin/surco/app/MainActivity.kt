@@ -99,12 +99,13 @@ class MainActivity : Activity() {
                 app.main { to.postMessage(JSONObject().put("n", m.optInt("n")).put("data", data).toString()) }
             }
             "permiso" -> ask()
-            "exacta" -> app.usb?.turn(m.optBoolean("on"))
+            "sonido" -> app.tune(m)
             "salir" -> moveTaskToBack(true)
             "hola" -> {
                 app.page = { s: String -> to.postMessage(s) }.also { talk = it }
                 app.remote.receive(m)
                 app.usb?.tell()
+                app.tellTaste()
             }
             else -> app.remote.receive(m)
         }
