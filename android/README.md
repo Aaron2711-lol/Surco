@@ -74,6 +74,12 @@ Todos los mensajes son JSON en texto.
 | `{ev:"complementos"}` | Cambió cómo va un complemento: la página lo vuelve a preguntar |
 | `{ev:"conectar", url}` | Abrieron un enlace `surco://dirección/#contraseña`. La página pone los datos en el formulario; conectarse lo decide el usuario |
 
+## En inglés
+
+Los textos van en español en el código, y `web/en.json` trae cada uno en inglés: el mismo archivo para la página, `surco.py` y la app (`English.kt`). El idioma sale del recurso `idioma`, que solo dice `es` en `values-es`; con el teléfono en cualquier otro, todo va en inglés, también la voz del coche. Si cambia con la app abierta, la página se vuelve a cargar y la música sigue. Desde Android 13 se puede escoger solo para Surco en los ajustes del teléfono.
+
+Los nombres que Surco inventa cuando faltan etiquetas («Sin título»…) son parte de los identificadores: se guardan en español y se traducen al mostrarlos. `tests/test_english.py` revisa que en `en.json` no falte ni sobre ningún texto, tampoco los de Kotlin.
+
 ## Salida USB exacta («bit-perfect»)
 
 Android mezcla todo lo que suena y lo convierte a una sola frecuencia. Desde la versión 14 una app puede pedir que a un DAC USB le lleguen las muestras del archivo sin tocarlas, pero **cada fabricante decide si lo permite**. Por eso la app se lo pregunta al teléfono y la página dice lo que contestó, en `estado`:

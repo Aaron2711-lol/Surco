@@ -7,6 +7,8 @@ Tu música, como una caja de discos. Ves tus álbumes como lomos en un estante, 
 Surco es un reproductor para **la música que ya tienes en tu computadora**: archivos FLAC, MP3, M4A y otros. No es Spotify ni descarga canciones. Lee tus carpetas, arma un estante con tus discos y los reproduce tal cual, sin perder calidad. **Funciona sin internet.**
 
 > Las imágenes de este manual usan discos inventados.
+>
+> *Surco also speaks English: it follows the language of your system.*
 
 ## Índice
 
@@ -17,7 +19,7 @@ Surco es un reproductor para **la música que ya tienes en tu computadora**: arc
 5. [Ver la letra](#parte-5--ver-la-letra)
 6. [La pila](#parte-6--la-pila)
 7. [Listas de reproducción](#parte-7--listas-de-reproducción)
-8. [Cambiar tus carpetas de música](#parte-8--cambiar-tus-carpetas-de-música)
+8. [Configuración](#parte-8--configuración): tema claro u oscuro, carpetas de música, copia de tus listas e idioma
 9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, lanzamientos nuevos y letras de internet
 10. [Teclas](#parte-10--teclas)
 11. [Si algo sale mal](#si-algo-sale-mal)
@@ -103,13 +105,12 @@ Cada barra de color es **un disco**, visto de lado como en un estante de verdad.
 
 | # | Qué es | Para qué sirve |
 | --- | --- | --- |
-| **1** | Carpetas | Cambiar o agregar carpetas de música ([Parte 8](#parte-8--cambiar-tus-carpetas-de-música)). |
-| **2** | Volver a escanear | Si agregaste canciones nuevas y no aparecen, haz clic aquí. |
-| **3** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). El punto rojo indica que hay una recomendación. |
-| **4** | Buscar | Escribe el nombre de un disco o de un artista. |
-| **5** | Ordenar | Agrupa los discos por **Género**, **Artista**, **A–Z** o **Más escuchados**. |
-| **6** | Vistas | **Estante** (esta), **Pila** ([Parte 6](#parte-6--la-pila)) y **Listas** ([Parte 7](#parte-7--listas-de-reproducción)). |
-| **7** | Un disco | Pasa el cursor para ver la portada; haz clic para sacarlo. |
+| **1** | Volver a escanear | Si agregaste canciones nuevas y no aparecen, haz clic aquí. |
+| **2** | Buscar | Escribe el nombre de un disco o de un artista. |
+| **3** | Ordenar | Agrupa los discos por **Género**, **Artista**, **A–Z** o **Más escuchados**. |
+| **4** | Vistas | **Estante** (esta), **Pila** ([Parte 6](#parte-6--la-pila)) y **Listas** ([Parte 7](#parte-7--listas-de-reproducción)). |
+| **5** | Configuración | El tema, tus carpetas de música y los complementos ([Parte 8](#parte-8--configuración)). El punto rojo indica que hay una recomendación. |
+| **6** | Un disco | Pasa el cursor para ver la portada; haz clic para sacarlo. |
 
 > Los lomos se hacen **más gruesos** con más canciones y con las veces que escuchas el disco.
 
@@ -186,7 +187,6 @@ En la vista **Listas**, cada lista es una caja con las portadas de sus canciones
 | **1** | + Nueva lista | Crea una lista vacía. |
 | **2** | Una lista | Haz clic para abrirla. Dentro puedes reproducirla, ponerla en aleatorio, renombrarla, exportarla o borrarla. |
 | **3** | Importar | Escribe la ruta de un archivo `.m3u` o `.m3u8` y Surco lo convierte en lista. |
-| **4** | Elegir carpeta | Surco guarda una copia `.m3u8` de cada lista en esa carpeta y la mantiene al día. Sirve para pasar tus listas a un reproductor portátil. |
 
 **Para agregar canciones a una lista:**
 
@@ -197,26 +197,50 @@ En la vista **Listas**, cada lista es una caja con las portadas de sus canciones
 **Para ordenar una lista:** arrastra una canción a su nuevo lugar. Con el teclado: **Tab** hasta su asa (⠿) y muévela con **↑ ↓**. La **✕** la quita de la lista.
 
 > Tus listas **no se rompen** si mueves o renombras tus archivos: Surco recuerda cada canción por su artista, disco y título.
+>
+> ¿Usas un reproductor portátil? Surco puede guardar una [copia de tus listas](#copia-de-tus-listas) para pasarlas.
 
 ---
 
-## Parte 8 · Cambiar tus carpetas de música
+## Parte 8 · Configuración
 
-Haz clic en **Carpetas**.
+Haz clic en **Configuración**, arriba a la derecha. Para volver a tus discos, haz clic otra vez o presiona **Esc**.
 
-![Ventana de carpetas de música](docs/img/09-carpetas.webp)
+![La Configuración, con sus partes numeradas](docs/img/09-configuracion.webp)
+
+| # | Qué es | Para qué sirve |
+| --- | --- | --- |
+| **1** | Tema | Claro, oscuro, o el mismo de tu sistema. |
+| **2** | Carpetas de música | Dónde busca Surco tus canciones. |
+| **3** | Copia de tus listas | Para llevarlas a otro reproductor. |
+| **4** | Acerca de Surco | Qué versión tienes. |
+| **5** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). |
+
+### Tema
+
+**Auto** es como viene: Surco se pone oscuro cuando tu sistema está oscuro. Si prefieres que siempre se vea igual, elige **Claro** u **Oscuro**.
+
+![El estante con el tema oscuro](docs/img/10-oscuro.webp)
+
+### Carpetas de música
 
 - **Agregar carpeta** abre la ventana de tu sistema para elegir otra carpeta. Puedes tener varias.
 - La **✕** junto a una carpeta la quita de Surco. Tus archivos **no se borran**.
 - También puedes escribir la ruta y hacer clic en **Agregar**.
 
+### Copia de tus listas
+
+Haz clic en **Elegir carpeta**. Surco guarda ahí una copia `.m3u8` de cada lista y la mantiene al día. Sirve para pasar tus listas a un reproductor portátil.
+
+### Idioma
+
+Surco usa el idioma de tu sistema: se ve en español si tu computadora está en español, y en inglés si está en cualquier otro. No hay nada que elegir. Si cambias el idioma de tu sistema, cierra Surco y vuelve a abrirlo.
+
 ---
 
 ## Parte 9 · Complementos
 
-Los complementos son funciones extra. **Todos vienen apagados** y ninguno usa internet mientras siga así. Haz clic en **Complementos** y enciende los que quieras con su interruptor.
-
-![La ventana de complementos](docs/img/10-complementos.webp)
+Los complementos son funciones extra. **Todos vienen apagados** y ninguno usa internet mientras siga así. Están en **Configuración**, a la derecha: enciende los que quieras con su interruptor.
 
 ### Actualizaciones
 
@@ -246,7 +270,7 @@ Los complementos son funciones extra. **Todos vienen apagados** y ninguno usa in
 
 Los **metadatos** son los datos guardados dentro de cada archivo: título, artista, disco, número de canción. A veces vienen mal: «01 - Canción [Explicit]», canciones sin número, un artista escrito de dos formas… Este complemento los encuentra y te propone cómo arreglarlos.
 
-**Paso 1.** Enciende **Revisar metadatos** en Complementos. Aparece una vista nueva, **Metadatos**, con los discos que tienen algo que revisar.
+**Paso 1.** Enciende **Revisar metadatos** en Configuración. Aparece una vista nueva, **Metadatos**, con los discos que tienen algo que revisar.
 
 ![La vista Metadatos](docs/img/14-metadatos.webp)
 
@@ -297,7 +321,7 @@ Los **metadatos** son los datos guardados dentro de cada archivo: título, artis
 
 Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu misma red**, con cualquier app compatible con **Subsonic** (por ejemplo Tempo o Symfonium en Android, Amperfy en iPhone o Feishin en la computadora).
 
-**Paso 1.** Enciende **Servidor para otras apps** en Complementos. Aparecen la dirección, el usuario y la contraseña.
+**Paso 1.** Enciende **Servidor para otras apps** en Configuración. Aparecen la dirección, el usuario y la contraseña.
 
 **Paso 2.** Escanea el **código QR** con la cámara del celular. Se abre una página con esos tres datos y un botón para copiar cada uno.
 
@@ -316,7 +340,7 @@ Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu m
 
 Te avisa cuando los artistas que sigues sacan un álbum, EP o sencillo.
 
-1. Enciéndelo en Complementos.
+1. Enciéndelo en Configuración.
 2. Elige qué artistas seguir. Te sugiere los que más escuchas, o escribe cualquier nombre.
 3. Cada 6 horas, Surco revisa en MusicBrainz y Deezer. Lo nuevo aparece en una vista **Novedades** y te marca lo que ya tienes.
 
@@ -380,7 +404,7 @@ Cierra Surco y borra su carpeta de datos (ver [Dónde guarda sus datos](#dónde-
 - **Formatos:** FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis y Opus. Para ALAC, Surco usa `ffmpeg` y convierte cada canción a FLAC (también sin pérdida) la primera vez que la escuchas; la guarda para la próxima.
 - **Ventana propia.** Surco sigue abierto mientras haya alguna ventana suya, y se cierra solo unos segundos después de cerrar la última.
 - **Letras dentro del archivo:** ID3 `SYLT` (sincronizada) y `USLT` en MP3; `LYRICS`/`UNSYNCEDLYRICS` en FLAC, Ogg y Opus; `©lyr` en M4A. Una letra incrustada en formato LRC también se sincroniza.
-- **Mover la música no rompe nada.** Cada canción y cada disco tienen un identificador que sale de sus etiquetas (artista del disco, disco, número y título), no de dónde está el archivo. Puedes mover o renombrar archivos y carpetas, o mudar la biblioteca entera a otro disco o a un servidor, y solo cambias la carpeta en **Carpetas**. Si cambias las etiquetas de una canción, su identificador también cambia; tus listas y conteos no se pierden, porque se guardan aparte.
+- **Mover la música no rompe nada.** Cada canción y cada disco tienen un identificador que sale de sus etiquetas (artista del disco, disco, número y título), no de dónde está el archivo. Puedes mover o renombrar archivos y carpetas, o mudar la biblioteca entera a otro disco o a un servidor, y solo cambias la carpeta en **Configuración**. Si cambias las etiquetas de una canción, su identificador también cambia; tus listas y conteos no se pierden, porque se guardan aparte.
 - **Listas:** se guardan por artista, disco y título, no por ruta. Al importar un `.m3u8`, Surco busca cada canción primero por su ruta y luego por artista y título, y al final te dice cuáles no encontró. Si en la carpeta de copias ya tenías una lista con el mismo nombre, la guarda como `.m3u8.antes-de-surco` antes de escribir la suya.
 
 </details>
