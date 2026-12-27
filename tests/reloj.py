@@ -6,12 +6,14 @@ OJO: borra los datos de la app de prueba. Necesita que el reloj acepte «adb roo
 puerto 4533 libre. SURCO_APK: la app a instalar. ANDROID_SERIAL: cuál reloj, si hay varios."""
 import json, os, re, shutil, socket, struct, subprocess, tempfile, time, unittest
 from tests.base import surco, sample
-from tests.celular import APP, adb, front, key, sdk, session, sh, until, windows
+from tests import celular
+from tests.celular import adb, front, key, sdk, session, sh, until, windows
 from tests.test_english import SPANISH
 from tests.test_meta import library
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.environ.get("SURCO_APK") or os.path.join(REPO, "android/reloj/build/outputs/apk/debug/reloj-debug.apk")
+APP = celular.APP = "io.github.aaron2711_lol.surco.reloj.prueba"
 DATA = f"/data/data/{APP}"
 DISCS = {  # artista, disco: (color de la portada, segundos, canciones)
     ("Los Faros", "Marea alta"): ("0xb03a2e", 4, ("Uno", "Dos", "Tres")),

@@ -13,7 +13,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.aaron2711_lol.surco" // la misma que en el teléfono: es la misma app
+        applicationId = "io.github.aaron2711_lol.surco.reloj" // con la del teléfono, abrir ahí este archivo por error reemplazaría su app
         minSdk = 30
         targetSdk = 35 // con 36, Wear OS 6 la deja siempre a la vista con la pantalla atenuada, y eso gasta batería
         versionCode = release[0] * 10_000 + release[1] * 100 + release[2]

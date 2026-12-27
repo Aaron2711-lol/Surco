@@ -213,7 +213,7 @@ Android Auto es de Google y no se puede instalar en un celular virtual cualquier
 
 ## En el reloj
 
-`reloj/` lleva listas y discos de la computadora y los toca con audífonos, sin el teléfono. No usa nada de Google Play ni necesita la app del teléfono. Lo que decide está en `core` y se prueba contra el `surco.py` de verdad; en `reloj/` queda lo que es de Android.
+`reloj/` lleva listas y discos de la computadora y los toca con audífonos, sin el teléfono. No usa nada de Google Play ni necesita la app del teléfono, y tiene su propio `applicationId`: con el mismo, abrir por error en un teléfono el archivo del reloj reemplazaría su app. Lo que decide está en `core` y se prueba contra el `surco.py` de verdad; en `reloj/` queda lo que es de Android.
 
 - **Encontrar la computadora** (`Meeting.kt`): el reloj pregunta `surco?` por UDP en el puerto 4533 a todos los de la red, y cada Surco con el «Servidor para otras apps» encendido contesta cómo se llama y en qué puerto está. Siempre es ese puerto, aunque se cambie el del servidor. Si otro día tiene otra dirección, la vuelve a buscar.
 - **Conectarse sin escribir la contraseña** (`POST /enlace`): los dos acuerdan una clave (Diffie-Hellman, grupo 14 del RFC 3526) y enseñan el mismo número de cuatro cifras. Quien está en la computadora dice que sí, y la contraseña viaja cifrada con esa clave. El reloj manda primero la huella de su parte: así nadie en medio puede buscar una que dé el mismo número. Solo se puede mientras «Agregar un reloj» está abierto, cinco minutos cuando mucho, y empezar diez veces: así tampoco sirve repetir hasta atinarle.
