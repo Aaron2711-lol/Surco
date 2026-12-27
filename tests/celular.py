@@ -1360,6 +1360,7 @@ class Car(Base):
     @staticmethod
     def trust(on):
         sh(f"cmd notification {'allow' if on else 'disallow'}_listener surco.coche/surco.coche.Oidos")
+        until("que Android lo anote", lambda: ("surco.coche" in sh("settings get secure enabled_notification_listeners")) == on)
 
     def setUp(self):
         super().setUp()
