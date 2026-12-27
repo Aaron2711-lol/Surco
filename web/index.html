@@ -22,7 +22,8 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#f2efe9,#131210);--bg2:light-dark(#e8e4dc,#1c1a17);--ink:light-dark(#171512,#ece7de);
 --mute:light-dark(#6d675e,#9d968a);--line:light-dark(#d6d0c4,#2e2b26);--panel:light-dark(#fbfaf7,#1a1916);
---ledge:light-dark(#cfc8ba,#2a2722);--tint:#8a8478;--sh:clamp(240px,58vh,520px);--barh:77px}
+--ledge:light-dark(#cfc8ba,#2a2722);--tint:#8a8478;--sh:clamp(240px,58vh,520px);--barh:77px;
+--xa:50vw;--xb:50vw;--ch:0px;--cl:0px;--cr:0px} /* dónde está el doblez y lo que tapan las cámaras: ver pose() */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -107,10 +108,10 @@ body.dragging .wall::after{content:"Suelta la carpeta";position:absolute;inset:1
 .rec{position:fixed;inset:0;z-index:30;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);background:color-mix(in srgb,var(--tint) 62%,var(--bg));transition:background-color .5s;padding-bottom:88px}
 .rec[hidden]{display:none}
 .stage{display:grid;place-items:center;overflow:hidden;padding:24px}
-.deck{--s:clamp(200px,min(58vh,calc((100vw - 460px)/1.7)),560px);position:relative;width:calc(var(--s)*1.5);height:var(--s)}
+.deck{--s:clamp(200px,min(58vh,calc((100vw - 460px)/1.7)),560px);--out:.5;position:relative;width:calc(var(--s)*(1 + var(--out)));height:var(--s)}
 .sleeve{position:absolute;inset:0 auto auto 0;width:var(--s);height:var(--s);z-index:2;background:var(--bg2) center/cover;box-shadow:0 30px 60px -24px rgb(0 0 0/.6),inset 0 0 0 1px rgb(255 255 255/.06);animation:rise .5s ease both}
 .vinyl{position:absolute;top:2%;left:2%;width:96%;width:calc(var(--s)*.96);height:calc(var(--s)*.96);border-radius:50%;transform:translateX(0);transition:transform .8s cubic-bezier(.2,.7,.2,1) .15s;filter:drop-shadow(0 20px 30px rgb(0 0 0/.45))}
-.rec.open .vinyl{transform:translateX(calc(var(--s)*.5))}
+:is(.rec.open,.big .bc) .vinyl{transform:translateX(calc(var(--s)*var(--out)))}
 .disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,transparent 0 31%,#111 31.3% 33%,transparent 33.5%),repeating-radial-gradient(circle,#0d0d0d 0 1.2px,#1b1b1b 1.6px 2.8px);animation:spin 1.8s linear infinite;animation-play-state:paused}
 .lbl{position:absolute;inset:34%;border-radius:50%;background:#333 center/cover;box-shadow:0 0 0 2px #0b0b0b}
 .lbl::after{content:"";position:absolute;inset:46%;border-radius:50%;background:var(--bg)}
@@ -260,7 +261,8 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .settings section{margin-bottom:36px}.settings section>p,.m3u p{color:var(--mute);font-size:14px;margin:0 0 12px;max-width:62ch}
 .settings .addon{margin-bottom:0}.settings .addon>p{margin:10px 0 0}.settings .dirs{margin:0}.settings section>.btns,.m3u .btns{margin-top:12px}
 .setgrid>div{display:contents}.setgrid{display:grid;max-width:1080px}.setgrid .about{order:1}
-@container (min-width:800px){.setgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:0 56px}.setgrid>div{display:block}}
+@container (min-width:800px){.setgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:0 56px}.setgrid>div{display:block}
+ .inapp .setgrid{display:block}.inapp .setgrid>div{columns:2;column-gap:56px}.inapp .setgrid>div>section{break-inside:avoid}}
 .updbar{position:fixed;z-index:45;bottom:100px;right:max(2.5vw,16px);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;max-width:min(92vw,520px);padding:10px 12px 10px 18px;background:var(--ink);color:var(--bg);border-radius:14px;box-shadow:0 18px 40px -16px rgb(0 0 0/.55);font-size:14px}
 .updbar[hidden]{display:none}
 .updbar b{font-weight:700}
@@ -361,7 +363,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 @media (max-width:560px){.pli li{grid-template-columns:auto 36px minmax(0,1fr) auto;gap:8px}.pli time{display:none}.mc{width:36px;height:36px}.crates{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:30px 18px}.lhead h2,.pldh h2{font-size:28px}.pldh .crate{width:140px}}
 /* ---------- pantallas táctiles: dedos en vez de cursor ---------- */
 .scrim{position:fixed;inset:0;z-index:43;background:color-mix(in srgb,var(--ink) 35%,transparent)}
-.scrim[hidden],#sideBtn,#sortBtn,#sortBtn[hidden],.tap{display:none}
+.scrim[hidden],#sideBtn,#sortBtn,#sortBtn[hidden],#findBtn,#bSmall,.bc .deck,.tap{display:none}
 @media (hover:none){
  body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
  button{touch-action:manipulation}
@@ -374,7 +376,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  .peek b span{display:block;font:400 13px/1.3 "Courier Prime",monospace;color:var(--mute)}
  .ctl button,.round{width:48px;height:48px}.more{width:48px;height:48px}
  .tl button[data-i],.menu button{min-height:48px}.menu button{font-size:16px}
- .seg button{min-height:40px}.pill{min-height:44px}#setBtn{min-width:44px}.sw{min-height:44px}
+ .search{height:44px}.seg button{min-height:40px}.pill{min-height:44px}#setBtn{min-width:44px}.sw{min-height:44px}
  input[type=range]{height:44px}
  input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
 }
@@ -407,6 +409,72 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  .rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,46%);overflow:hidden}
  .stage{padding:12px}.deck{--s:min(62vh,27vw)}.notes{min-height:0;border-top:0;border-left:1px solid var(--line)}
 }
+/* ---------- teléfonos angostos y teléfonos que se doblan ---------- */
+@media (hover:none) and (max-width:380px) and (min-height:501px){ /* que el título no desaparezca de la barra */
+ .bar{grid-template-columns:auto minmax(0,1fr) auto 44px;grid-template-areas:"c t k k" "s s s l"}.bar .lyb{width:44px;padding:0;justify-content:center}
+}
+@media (hover:none) and (max-width:330px){
+ .top{gap:6px 8px}.top .search{flex:1 1 calc(100% - 112px)}#setBtn{order:1}#view{flex:none}#view button{padding-inline:min(9px,3.3vw - 3.3px);min-width:40px}#sortBtn{flex:1 1 58px;max-width:max-content;padding-inline:12px}#sortBtn span{overflow:hidden;text-overflow:ellipsis}
+ .bar{column-gap:8px}#bPrev{display:none}
+}
+/* la barra crece hasta ser un reproductor completo: en la pantalla de afuera de un teléfono que se dobla */
+.big .bar{inset:0;gap:8px 10px;padding:12px;border:0;grid-template:minmax(0,1fr) auto auto/48px auto minmax(0,1fr) 48px;grid-template-areas:"c c t t" "s s s s" "w k k l";
+ background:color-mix(in srgb,var(--tint) 22%,var(--panel))}
+.big .bc{grid-area:c;justify-self:center;width:auto;height:auto;border-radius:0;background:none!important;box-shadow:none}
+.big .bc .deck{--s:min(calc(100dvh - 148px),45vw);--out:.3;display:block}.big .arm,.big .bar :is(.fmt,.vol){display:none}
+.big .bt{grid-area:t}.big .bt :is(b,span){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal}
+.big .bt b{font-size:22px;line-height:1.15}.big .bt span{-webkit-line-clamp:2;margin-top:4px;font-size:14px;line-height:1.3;color:var(--ink);opacity:.75}
+.big .seek{grid-area:s;color:var(--ink)}.big .ctl{grid-area:k;justify-content:space-evenly}.big .ctl button{width:60px;height:60px}.big #bPrev{display:grid}
+.big #bSmall{display:grid;grid-area:w}.big #bSmall,.big .bar .lyb{width:48px;height:48px;padding:0;justify-content:center}.big .bar .lyb{grid-area:l}
+@media (hover:none) and (max-width:600px) and (max-height:500px){
+ body:not(.big) .bar{grid-template:auto/auto minmax(0,1fr) auto;grid-template-areas:"c t k";gap:8px;padding:8px calc(10px + var(--cr)) 8px calc(10px + var(--cl));min-height:var(--ch)}
+ body:not(.has-bar) .app{padding-bottom:var(--ch)}.side{padding-bottom:calc(22px + var(--ch))}.cfg{padding-bottom:calc(16px + var(--ch))}
+ body:not(.big) .bar .lyb{display:none}
+ body:not(.big) .seek{position:absolute;inset:-1px 0 auto;height:3px;pointer-events:none}body:not(.big) .seek time{display:none}
+ body:not(.big) .seek input{height:3px;margin:0}body:not(.big) .seek input::-webkit-slider-thumb{width:0;height:0}
+ .rec{grid-template-columns:minmax(0,1fr)}.stage,.chips{display:none}.notes{border:0;padding:12px}.nh h2{font-size:20px}
+ .acts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.acts>*{flex:none}.tlh{margin-top:10px}
+ .lyr{width:100%;border:0}.lyh{padding:8px 12px}.lyh .eyebrow,.lysrc{display:none}.lyh .nh{align-items:center}.lines{padding:18vh 0 30vh}
+ .menu{max-height:calc(100dvh - 16px - var(--ch))}
+}
+@media (hover:none) and (max-width:600px) and (min-height:400px) and (max-height:500px){
+ .big .bar{grid-template-rows:minmax(0,1fr) auto auto auto;grid-template-areas:"c c c c" "t t t t" "s s s s" "w k k l"}
+ .big .bc .deck{--s:min(calc(100dvh - 226px),calc((100vw - 24px)/1.5));--out:.5}.big .bt{text-align:center}.big .bt b{font-size:20px;-webkit-line-clamp:2}.big .bt span{-webkit-line-clamp:1}
+}
+@media (hover:none) and (max-width:330px) and (max-height:500px){
+ .big .bar{grid-template-rows:auto minmax(0,1fr) auto auto auto;grid-template-areas:"w . . l" "c c c c" "t t t t" "s s s s" "k k k k"}
+}
+@media (hover:none) and (min-width:331px) and (max-width:600px) and (max-height:500px){ /* el encabezado, en una fila: la búsqueda se abre encima */
+ .top{position:relative;flex-wrap:nowrap;gap:4px;padding:6px 8px}#sortBtn{display:none}#view{flex:none}#view button{padding-inline:9px}
+ #findBtn,#setBtn{border:0;width:44px;height:44px}#findBtn{display:grid;margin-left:auto}#setBtn{order:3}
+ .top .search{position:absolute;inset:6px 8px;z-index:1;width:calc(100% - 16px);max-width:none;background:var(--bg)}
+ .top .search:placeholder-shown:not(:focus,.on){display:none}
+}
+/* las cámaras en una esquina de abajo: los controles van en la franja de junto y nada queda debajo */
+[data-cam] body:not(.big) #bPrev,[data-cam~=tight] body:not(.big) .bc{display:none}[data-cam] body:not(.big) .seek{top:-4px}
+[data-cam] .big .bar{padding-bottom:0;grid-template:minmax(0,1fr) auto auto var(--ch)/48px minmax(0,1fr) 48px;grid-template-areas:"w c l" "t t t" "s s s" "k k k"}
+[data-cam] .big .bc .deck{--s:min(calc(100dvh - var(--ch) - 148px),calc((100vw - 140px)/1.5));--out:.5}
+[data-cam] .big :is(#bSmall,.lyb){align-self:start}[data-cam] .big .ctl{margin:0 var(--cr) 0 var(--cl)}[data-cam] .big .ctl button{width:52px;height:52px}
+[data-cam] .big .bt{text-align:center}[data-cam] .big .bt :is(b,span){-webkit-line-clamp:1}[data-cam] .big .bt b{font-size:20px}
+/* abierto como libro, o con un doblez de arriba abajo: el disco de un lado y las pistas del otro, partidos en el doblez */
+[data-split] .rec:not([hidden]){display:grid;grid-template-columns:var(--xa) minmax(0,1fr);column-gap:calc(var(--xb) - var(--xa));overflow:hidden;padding-bottom:var(--barh)}
+[data-split] .stage{padding:0}[data-split] .deck{--s:min(calc(var(--xa)/1.78),calc(100dvh - var(--barh) - 64px),560px)}
+[data-split] .notes{min-height:0;border-top:0;border-left:1px solid var(--line)}[data-split] .lyr{left:var(--xb);width:auto}
+/* una bisagra tapa lo de en medio: los botones de arriba van de un lado; el reproductor y lo que se lee de arriba abajo, del otro */
+[data-hinge]{--sh:clamp(200px,42vh,520px)}[data-hinge] .side{grid-area:2/1}[data-hinge] .wall:is(.piled,.listed,.setted,:has(>.drop:not([hidden]))){grid-area:2/1/3/-1;margin-left:var(--xb)}
+[data-hinge] .wall>.prog{right:auto;width:calc(var(--xa) - 24px)}[data-hinge] .cfg{padding-left:calc(var(--xb) + 16px)}[data-hinge] .toast{left:calc((100vw + var(--xb))/2);max-width:calc(100vw - var(--xb) - 24px)}
+[data-hinge] .top{padding-right:calc(100vw - var(--xa) + 8px)}[data-hinge] body.has-bar .app{padding-bottom:var(--barh)}
+[data-hinge] .bar{grid-template:auto auto/auto minmax(0,1fr) auto 48px;grid-template-areas:"c t k k" "s s s l";gap:6px 12px;padding-left:calc(var(--xb) + 12px)}
+[data-hinge] .bc{grid-area:c}[data-hinge] .bt{grid-area:t}[data-hinge] .ctl{grid-area:k}[data-hinge] .seek{grid-area:s}[data-hinge] .fmt{display:none}
+[data-hinge] .bar .lyb{grid-area:l;width:48px;padding:0;justify-content:center}:is([data-hinge],.big) .bar .ptxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* a medio doblar como laptop: lo que se ve, arriba del doblez; lo que se toca, abajo */
+[data-fold=h] .rec:not([hidden]){display:grid;grid-template:var(--ya) minmax(0,1fr)/minmax(0,1fr);row-gap:calc(var(--yb) - var(--ya));overflow:hidden;padding-bottom:var(--barh)}
+[data-fold=h] .stage{display:grid;padding:0}[data-fold=h] :is(.deck,.big .bc .deck){--s:min(calc(var(--ya) - 48px),calc(100vw/1.78),560px);--out:.5}
+[data-fold=h] .notes{min-height:0;border-left:0;border-top:1px solid var(--line)}
+[data-fold=h] .big .bar{gap:0 10px;padding:0 max(12px,calc(50vw - 340px)) 12px;grid-template:var(--ya) calc(var(--yb) - var(--ya)) minmax(0,1fr) auto minmax(0,1.4fr)/48px minmax(0,1fr) 48px;
+ grid-template-areas:"c c c" ". . ." "t t t" "s s s" "w k l"}
+[data-fold=h] .big .bt{text-align:center}[data-fold=h] .big .bt :is(b,span){-webkit-line-clamp:2}
+[data-fold=h] .lyr{inset:0 0 auto;z-index:41;width:auto;height:var(--ya);border:0;border-bottom:1px solid var(--line);box-shadow:none}[data-fold=h] .lines{padding:16vh 0 20vh}
 </style>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('surco.theme')||''}catch(e){}</script>
 <script id="en" type="application/json"></script>
@@ -416,6 +484,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  <header class="top">
   <button class="round" id="sideBtn" aria-label="Menú de Surco" aria-controls="side" aria-expanded="false"><svg class="spiral logo" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><circle class="nd" cx="60" cy="60" r="11"/></svg></button>
   <input class="search" id="q" type="search" placeholder="Buscar disco o artista" aria-label="Buscar disco o artista">
+  <button class="round" id="findBtn" aria-label="Buscar"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5"/><path d="M11.4 11.4 16 16"/></svg></button>
   <div class="seg" role="group" aria-label="Ordenar" id="sort">
    <button data-s="genre" aria-pressed="true">Género</button><button data-s="artist" aria-pressed="false">Artista</button><button data-s="az" aria-pressed="false">A–Z</button><button data-s="plays" aria-pressed="false">Más escuchados</button>
   </div>
@@ -614,6 +683,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  <span class="fmt" id="bFmt"></span>
  <label class="vol"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 7h3l4-3v10l-4-3H2zM12 6c1.5 1.5 1.5 4.5 0 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="sr">Volumen</span><input type="range" id="bVol" min="0" max="100" value="100"></label>
  <button class="pill lyb" id="bLyr" aria-controls="lyr" aria-expanded="false" aria-label="Letra"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="ptxt">Letra</span></button>
+ <button class="round" id="bSmall" aria-label="Ver el estante"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6 6 6-6"/></svg></button>
 </footer>
 <aside class="lyr" id="lyr" hidden aria-labelledby="lyE lyT">
  <div class="lyh">
@@ -714,7 +784,7 @@ let coloring=false;
 async function colorize(){if(coloring)return;coloring=true;const q=albums.filter(a=>a.cover&&!a.color);let i=0,pend={};
  const can=document.createElement('canvas');can.width=can.height=24;const cx=can.getContext('2d',{willReadFrequently:true});
  const send=()=>{if(Object.keys(pend).length){api('/api/colors',{colors:pend}).catch(()=>{});pend={}}};
- const work=async()=>{while(i<q.length){const al=q[i++];try{const blob=await fetch(coverUrl(al)).then(r=>{if(!r.ok)throw 0;return r.blob()});const bm=await createImageBitmap(blob,{resizeWidth:24,resizeHeight:24,resizeQuality:'low'});cx.drawImage(bm,0,0,24,24);bm.close&&bm.close();al.color=dominant(cx.getImageData(0,0,24,24).data);pend[al.id]=al.color;paint(al);if(openAl===al)tint(al);if(Object.keys(pend).length>=40)send()}catch(e){}}};
+ const work=async()=>{while(i<q.length){const al=q[i++];try{const blob=await fetch(coverUrl(al)).then(r=>{if(!r.ok)throw 0;return r.blob()});const bm=await createImageBitmap(blob,{resizeWidth:24,resizeHeight:24,resizeQuality:'low'});cx.drawImage(bm,0,0,24,24);bm.close&&bm.close();al.color=dominant(cx.getImageData(0,0,24,24).data);pend[al.id]=al.color;paint(al);if(openAl===al)tint(rec,al);if(cur&&cur.al===al)tint(bar,al);if(Object.keys(pend).length>=40)send()}catch(e){}}};
  await Promise.all([work(),work(),work(),work()]);send();coloring=false}
 function dominant(d){const B=new Map;for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2],k=(r>>5)<<6|(g>>5)<<3|b>>5;const e=B.get(k)||{r:0,g:0,b:0,n:0};e.r+=r;e.g+=g;e.b+=b;e.n++;B.set(k,e)}
  let best=[128,128,128],bs=-1;B.forEach(e=>{const r=e.r/e.n,g=e.g/e.n,b=e.b/e.n,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/510,s=mx?(mx-mn)/mx:0;const sc=e.n*(.35+s)*(l<.1||l>.93?.35:1);if(sc>bs){bs=sc;best=[r,g,b]}});
@@ -739,16 +809,17 @@ wall.addEventListener('click',e=>{const s=e.target.closest('[data-id]');if(s&&!c
  if(out)pull(null);if(s){peek.classList.remove('show');openAlbum(albums[s.dataset.id])}});
 
 /* ---------- disco abierto ---------- */
-const rec=$('#rec'),deck=$('#deck');let lastFocus=null;
-function tint(al){rec.style.setProperty('--tint',al.color||al.fb)}
+const rec=$('#rec'),deck=$('#deck'),bar=$('#bar'),bDeck=deck.cloneNode(true);let lastFocus=null;
+bDeck.id='';bDeck.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));$('#bCover').append(bDeck);
+function tint(el,al){el.style.setProperty('--tint',al.color||al.fb)}
+function dress(els,al){const u=coverUrl(al);for(const e of els){e.style.backgroundImage=u?`url("${u}")`:'none';e.style.backgroundColor=al.color||al.fb}}
 /* rQ: el disco se abrió desde la barra mientras suena una lista; entonces la lista de pistas muestra la cola de esa lista */
 let rQ=false;const qMode=()=>rQ&&qctx.list!=null;
 function openAlbum(al,fromBar){rQ=!!fromBar;lastFocus=document.activeElement;fillAlbum(al);
- rec.hidden=false;rec.classList.remove('open');requestAnimationFrame(()=>requestAnimationFrame(()=>rec.classList.add('open')));syncDeck();$('#rClose').focus({preventScroll:true});
+ rec.hidden=false;rec.classList.remove('open');requestAnimationFrame(()=>requestAnimationFrame(()=>rec.classList.add('open')));syncDeck();grow();$('#rClose').focus({preventScroll:true});
  if(qMode()){const n=$('#rTracks .now');if(n)n.scrollIntoView({block:'center'})}}
-function fillAlbum(al){openAl=al;const u=coverUrl(al),bg=u?`url("${u}")`:'none';
- for(const id of['#rSleeve','#rLbl']){$(id).style.backgroundImage=bg;$(id).style.backgroundColor=al.color||al.fb}
- $('#rTitle').textContent=al.title;$('#rArtist').textContent=al.artist;tint(al);
+function fillAlbum(al){openAl=al;dress([$('#rSleeve'),$('#rLbl')],al);
+ $('#rTitle').textContent=al.title;$('#rArtist').textContent=al.artist;tint(rec,al);
  const fm=[...new Set(al.tracks.map(fmtOf).filter(Boolean))],p=alPlays(al);
  $('#rChips').innerHTML=[al.year,al.genre!==UNSORTED&&al.genre,pistas(al.tracks.length),fm.length===1?fm[0]:fm.length?tr('Formatos mixtos'):'',p?many(p,'1 reproducción','{0} reproducciones'):'',al.tracks.some(t=>t.codec==='ALAC')&&!ffmpeg?tr('ALAC: instala ffmpeg'):''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
  $('#rMeta').hidden=!meta.enabled;const ma=meta.enabled&&(meta.albums||[]).find(x=>x.id===al.id);$('#rMeta').textContent=ma?tr`Revisar metadatos (${ma.issues.reduce((s,i)=>s+i.n,0)})`:tr('Revisar metadatos');
@@ -760,7 +831,7 @@ function drawTracks(){const al=openAl;if(!al)return;
  $('#rTlh').textContent=tr('Lista de pistas');const multi=new Set(al.tracks.map(t=>t.disc||1)).size>1;
  $('#rTracks').innerHTML=al.tracks.map((t,i)=>{const now=cur&&cur.t.id===t.id;return`<li><button data-i="${i}" class="${now?'now':''}"><b>${multi?(t.disc||1)+'·':''}${t.track||i+1}</b><span>${esc(t.title)}</span>${now?'<span class="eq"><i></i><i></i><i></i></span>':`<time>${t.duration?fmtT(t.duration):'–:––'}</time>`}</button><button class="more" data-more="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr`Más opciones para «${t.title}»`)}">${DOTS}</button></li>`}).join('');
  const tot=al.tracks.reduce((s,t)=>s+(t.duration||0),0);$('#rLen').textContent=!tot?'':tot<600?fmtT(tot):Math.round(tot/60)+' min';$('#rTracks').classList.toggle('paused',au.paused)}
-function closeAlbum(){rec.hidden=true;openAl=null;if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
+function closeAlbum(){rec.hidden=true;openAl=null;grow();if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
 $('#rTracks').addEventListener('click',e=>{const q=qMode(),m=e.target.closest('[data-more]');if(m){const i=+m.dataset.more;if(q)trackMenu(m,queue[i].al,queue[i].t);else trackMenu(m,openAl,openAl.tracks[i]);return}const b=e.target.closest('button[data-i]');if(b){if(q)playAt(+b.dataset.i);else playAlbum(openAl,+b.dataset.i)}});
 $('#rLater').addEventListener('click',()=>playLater(openAl.tracks.map(t=>({t,al:openAl}))));
 $('#rAdd').addEventListener('click',e=>openMenu(e.currentTarget,picker(openAl.tracks.map(t=>t.pk),openAl.title)));
@@ -817,9 +888,9 @@ function toggle(){if(!cur)return;au.paused?au.play().catch(()=>{}):au.pause()}
 function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;return}
  if(d>0&&upNext.length){queue.splice(qi+1,0,upNext.shift());playAt(qi+1);return}
  const j=qi+d;if(j>=0&&j<queue.length)playAt(j);else if(d<0)au.currentTime=0}
-function showBar(){const {al,t}=cur,u=coverUrl(al);$('#bar').hidden=false;document.body.classList.add('has-bar');$('#bCover').style.backgroundImage=u?`url("${u}")`:'none';$('#bCover').style.backgroundColor=al.color||al.fb;
+function showBar(){const {al,t}=cur;bar.hidden=false;document.body.classList.add('has-bar');dress([$('#bCover'),...bDeck.querySelectorAll('.sleeve,.lbl')],al);tint(bar,al);grow();
  $('#bTitle').textContent=t.title;$('#bArtist').textContent=(t.artist||al.artist)+' — '+al.title;const f=fmtOf(t);$('#bFmt').textContent=f;$('#bFmt').classList.toggle('hi',LOSSLESS.has(t.codec));$('#bFmt').hidden=!f;document.title=t.title+' · Surco'}
-function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);deck.classList.toggle('on',on);$('#rPlay').innerHTML=on?PAUSE:PLAY;$('#rPlay').setAttribute('aria-label',on?tr('Pausar'):tr('Reproducir disco'));
+function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);deck.classList.toggle('on',on);bDeck.classList.toggle('on',!au.paused);$('#rPlay').innerHTML=on?PAUSE:PLAY;$('#rPlay').setAttribute('aria-label',on?tr('Pausar'):tr('Reproducir disco'));
  $('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?tr('Reproducir'):tr('Pausar'));$('#rTracks').classList.toggle('paused',au.paused);if(MS)MS.playbackState=au.paused?'paused':'playing'}
 const MS=!APP&&navigator.mediaSession; /* en el celular, la pantalla de bloqueo es cosa de la app */
 function session(){if(!MS||!cur)return;const {al,t}=cur,u=coverUrl(al);try{MS.metadata=new MediaMetadata({title:t.title,artist:t.artist||al.artist,album:al.title,artwork:u?[{src:location.origin+u,sizes:'512x512'}]:[]})}catch(e){}}
@@ -836,7 +907,32 @@ sk.addEventListener('input',()=>{seeking=true;setP(sk,sk.value/10);$('#bCur').te
 sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
 $('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
 $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click',()=>next(-1));$('#bNext').addEventListener('click',()=>next(1));
-$('#bCover').addEventListener('click',()=>cur&&openAlbum(cur.al,true));
+/* teléfonos que se doblan: en la pantalla de afuera, y a medio doblar como laptop, la barra crece y se vuelve el reproductor completo.
+ big es lo que se quiere; se ve cuando hay algo puesto y no hay otra cosa abierta (como laptop, la letra cabe arriba del doblez).
+ Mientras se escribe no se mueve nada: el teclado deja la página del tamaño de una pantalla de afuera */
+const cover=matchMedia('(hover:none) and (max-width:600px) and (max-height:500px)'),root=document.documentElement;
+const book=matchMedia('(hover:none) and (min-width:600px) and (max-width:860px) and (min-height:501px) and (min-aspect-ratio:4/5)');
+let big=false,screenIs={};
+const typing=()=>document.activeElement.matches('input:not([type=range],[type=checkbox])'),laptop=()=>root.dataset.fold==='h',grows=()=>cover.matches||laptop();
+const grown=()=>document.body.classList.contains('big');
+function grow(on=big){big=on&&grows();const now=big&&!!cur&&rec.hidden&&(lyr.hidden||laptop());document.body.classList.toggle('big',now);
+ if(now&&side.classList.contains('open'))openSide(false);
+ $('.app').inert=now;$('#bCover').setAttribute('aria-label',grows()&&!now?tr('Abrir el reproductor'):tr('Ver el disco que suena'))}
+cover.addEventListener('change',()=>grow(!typing()));
+function barTap(){if(!cur)return;if(!grows()||grown()){openAlbum(cur.al,true);return}if(!rec.hidden)closeAlbum();if(!lyr.hidden)closeLyrics();grow(true)}
+/* cómo está puesto el teléfono. Dónde se dobla y dónde quedan las cámaras lo dice la app, en píxeles de la pantalla: un WebView no lo sabe.
+ Un doblez lejos del centro no sirve para dividir (los de tres partes, o dos apps a la vez) y extendido del todo no estorba */
+function pose(m=screenIs){screenIs=m;const k=1/devicePixelRatio,f=m.pliegue,c=m.camaras,W=innerWidth,H=innerHeight,was=laptop();
+ const flag=(n,x)=>{if(x)root.dataset[n]=x;else delete root.dataset[n]},put=(n,x)=>x===undefined?root.style.removeProperty(n):root.style.setProperty(n,x+'px');
+ const a=f?f.de*k:0,b=f?f.a*k:0,len=f&&f.eje==='v'?W:H,mid=!!f&&a>len*.35&&b<len*.65,v=mid&&f.eje==='v',h=mid&&f.eje==='h'&&f.separa;
+ flag('fold',v?'v':h&&'h');flag('split',(v||book.matches&&!h)&&'1');flag('hinge',v&&b-a>1&&'1');
+ put('--xa',v?a:undefined);put('--xb',v?b:undefined);put('--ya',h?a:undefined);put('--yb',h?b:undefined);
+ const [x,y,w]=c?c.map(n=>n*k):[0,0,0],left=x+w/2<W/2,free=left?W-x-w:x;
+ flag('cam',c&&(left?'l':'r')+(free<250?' tight':''));put('--ch',c?H-y:undefined);put('--cl',c&&left?x+w:undefined);put('--cr',c&&!left?W-x:undefined);
+ if(h!==was)grow(h?!au.paused&&!typing():big)}
+addEventListener('resize',()=>pose());
+$('#bCover').addEventListener('click',barTap);$('#bar .bt').addEventListener('click',()=>{if(!canHover)barTap()});
+$('#bSmall').addEventListener('click',()=>{grow(false);$('#bCover').focus({preventScroll:true})});
 /* en el celular el panel de la izquierda es un menú, y el avance del escaneo se ve sobre el estante */
 const side=$('#side'),phone=matchMedia('(hover:none) and (max-width:860px),(hover:none) and (max-height:500px)');
 function openSide(on){side.classList.toggle('open',on);$('#scrim').hidden=!on;$('#sideBtn').setAttribute('aria-expanded',on);$(on?'#rescan':'#sideBtn').focus({preventScroll:true})}
@@ -845,7 +941,7 @@ dock();phone.addEventListener('change',dock);
 $('#sideBtn').addEventListener('click',()=>openSide(true));$('#scrim').addEventListener('click',()=>openSide(false));
 side.addEventListener('click',e=>{if(phone.matches&&e.target.closest('.btn'))openSide(false)});
 /* cierra lo que esté encima de todo; false si no había nada */
-function closeTop(){if(!$('#ask').hidden)askEnd(null);else if(!lyr.hidden)closeLyrics();else if(!rec.hidden)closeAlbum();else if(side.classList.contains('open'))openSide(false);else if(view==='set')setView(before);
+function closeTop(){if(!$('#ask').hidden)askEnd(null);else if(!lyr.hidden)closeLyrics();else if(!rec.hidden)closeAlbum();else if(grown())grow(false);else if(side.classList.contains('open'))openSide(false);else if(view==='set')setView(before);
  else if(out)pull(null);else return false;return true}
 /* el botón «atrás» del celular: como Esc, y además regresa de una lista a todas y de las demás vistas al estante */
 function appBack(){if(!menuEl.hidden)closeMenu();else if(closeTop());else if(view==='lists'&&openList!==null){openList=null;drawLists()}
@@ -854,7 +950,7 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
-  else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
+  else if(m.ev==='pantalla')pose(m);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
   else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
@@ -929,8 +1025,8 @@ const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia(
 const LYSRC={lrclib:'LRCLIB',lrc:tr('archivo .lrc junto a la pista'),txt:tr('archivo .txt junto a la pista'),sylt:tr('etiqueta SYLT'),uslt:tr('etiqueta USLT'),vorbis:tr('etiqueta LYRICS'),mp4:tr('etiqueta ©lyr')};
 let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyRaf=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
-function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
-function closeLyrics(){lyr.hidden=true;lyPressed();cancelAnimationFrame(lyRaf);lyRaf=0;if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
+function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;grow();lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
+function closeLyrics(){lyr.hidden=true;grow();lyPressed();cancelAnimationFrame(lyRaf);lyRaf=0;if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
 const toggleLyrics=()=>lyr.hidden?openLyrics():closeLyrics();
 function lyEmpty(h,p){lyBody.innerHTML=`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${esc(h)}</h3><p>${esc(p)}</p></div></div>`}
 async function lyLoad(){if(lyr.hidden)return;
@@ -963,7 +1059,7 @@ function lySet(k){const B=lyBody.querySelectorAll('.ln'),old=B[lyIdx];if(old){ol
 lyBody.addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b||!cur)return;au.currentTime=+b.dataset.t;if(au.paused)au.play().catch(()=>{});lyHold=0;lyKick()});
 ['wheel','touchmove'].forEach(ev=>lyBody.addEventListener(ev,()=>{lyHold=Date.now()},{passive:true}));
 lyBody.addEventListener('keydown',e=>{if(/^(Arrow|Page|Home|End|Tab)/.test(e.key))lyHold=Date.now()});
-if(window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--barh',$('#bar').offsetHeight+'px')).observe($('#bar'));
+if(window.ResizeObserver)new ResizeObserver(()=>{if(!grown())document.documentElement.style.setProperty('--barh',bar.offsetHeight+'px')}).observe(bar);
 $('#bLyr').addEventListener('click',toggleLyrics);$('#rLyr').addEventListener('click',toggleLyrics);$('#lyClose').addEventListener('click',closeLyrics);
 
 /* ---------- menú emergente ---------- */
@@ -971,7 +1067,7 @@ const menuEl=$('#menu');let menuAnchor=null,menuItems=[];
 function openMenu(anchor,items){if(menuAnchor&&menuAnchor!==anchor)menuAnchor.setAttribute('aria-expanded','false');menuAnchor=anchor;menuItems=items;
  menuEl.innerHTML=items.map((it,i)=>it.sep?'<hr>':it.head?`<p>${esc(it.head)}</p>`:`<button role="menuitem" tabindex="-1" data-mi="${i}">${esc(it.label)}</button>`).join('');
  menuEl.setAttribute('aria-label',(items.find(x=>x.head)||{}).head||tr('Opciones'));menuEl.hidden=false;anchor.setAttribute('aria-expanded','true');
- const r=anchor.getBoundingClientRect(),w=menuEl.offsetWidth,h=menuEl.offsetHeight;let y=r.bottom+6;if(y+h>innerHeight-8)y=Math.max(8,r.top-h-6);
+ const r=anchor.getBoundingClientRect(),w=menuEl.offsetWidth,h=menuEl.offsetHeight;let y=r.bottom+6;const low=innerHeight-8-parseFloat(getComputedStyle(root).getPropertyValue('--ch'));if(y+h>low)y=Math.max(8,Math.min(low-h,r.top-h-6));
  menuEl.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+'px';menuEl.style.top=y+'px';const f=menuEl.querySelector('[role=menuitem]');if(f)f.focus()}
 function closeMenu(refocus=true){if(menuEl.hidden)return;menuEl.hidden=true;const a=menuAnchor;menuAnchor=null;if(a){a.setAttribute('aria-expanded','false');if(refocus&&a.isConnected)a.focus({preventScroll:true})}}
 menuEl.addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const it=menuItems[+b.dataset.mi];if(it.keep){it.fn();return}closeMenu();it.fn()});
@@ -1307,7 +1403,8 @@ $('#sortBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Or
 $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();if(view==='set')setView(before==='pile'?before:'shelf');render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
-setSort(sortMode);setView(view);ghost();
+$('#findBtn').addEventListener('click',()=>{const q=$('#q');q.classList.add('on');q.focus();q.classList.remove('on')});
+setSort(sortMode);setView(view);ghost();pose();grow(true);
 updLoad();metaLoad();if(APP)appDo('hola');
 loadLibrary().then(()=>{loadLists();poll();lnLoad();relLoad().then(()=>{try{if(localStorage.getItem('surco.view')==='news')setView('news')}catch(e){}})},poll);
 /* mantiene vivo el servidor mientras esta ventana esté abierta */
