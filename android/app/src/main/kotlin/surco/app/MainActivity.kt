@@ -190,7 +190,7 @@ class MainActivity : Activity() {
             else -> work({
                 answer(it)
                 if (path.startsWith("/api/playlists")) app.edited()
-            }) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en el celular.")) }
+            }) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en la app.")) }
         }
     }
 
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), 1)
         } catch (_: ActivityNotFoundException) {
             picked = null
-            answer(error(tr("Este teléfono no tiene con qué elegir archivos.")))
+            answer(error(tr("Este dispositivo no tiene con qué elegir archivos.")))
         }
     }
 

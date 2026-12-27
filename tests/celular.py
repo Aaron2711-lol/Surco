@@ -631,6 +631,37 @@ class Phone(Base):
         self.launch()
         self.page.wait(f"{spin}==='paused'")
 
+    def test_46_a_tablet(self):
+        """De pie, los discos siguen en la repisa de abajo; acostada, sale el panel de la izquierda. Al girarla no vuelve a empezar, y la música sigue."""
+        panel = "document.querySelector('#side').checkVisibility({visibilityProperty:true})"
+        self.page.js("window.same=1")
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rClose")
+        size = "[innerWidth,innerHeight].join()"
+        before = self.page.js(size)
+        self.addCleanup(lambda: (rotate(0), sh("wm size reset; wm density reset"), self.page.wait(f"{size}==='{before}'"), self.settle()))
+        sh("wm size 1600x2560; wm density 320")
+        self.page.wait(f"innerWidth===800&&innerHeight>1100&&!{panel}")
+        self.addCleanup(self.page.js, "document.querySelectorAll('[data-copy]').forEach(e=>e.remove())")  # la página es la misma en la prueba que sigue
+        self.page.js("""{const r=document.querySelector('.spine[aria-label^="Faro largo"]').parentNode,s=r.firstChild;
+          for(let i=0;i<140;i++){const c=s.cloneNode(true);c.dataset.copy=1;r.append(c)}}""")
+        self.settle()
+        self.assertGreater(self.page.js("new Set([...document.querySelectorAll('.spine')].map(e=>e.offsetTop)).size"), 3)
+        self.assertEqual(self.page.js("(e=>e.scrollWidth-e.clientWidth)(document.querySelector('#shelf'))"), 0)
+        sh("input swipe 1500 1700 1500 900 400")
+        self.page.wait("document.querySelector('#shelf').scrollTop>200")
+        rotate(1)
+        self.page.wait(f"innerWidth===1280&&{panel}")
+        self.settle()
+        self.assertLessEqual(self.page.js("document.documentElement.scrollWidth-innerWidth"), 0)
+        self.page.tap("#bCover")
+        self.page.wait("!document.querySelector('#rec').hidden")
+        self.assertAlmostEqual(self.box(".notes")[3], self.box("#bar")[1], delta=1)
+        self.assertGreater(self.box(".stage")[2], 700)
+        self.assertEqual(self.page.js("window.same"), 1)
+        self.now("Norte")
+
     def test_15_damaged_file_is_skipped(self):
         """Un archivo que no suena se avisa y la música sigue con la que viene."""
         bad = os.path.join(self.d, "mala.mp3")
@@ -845,6 +876,10 @@ class Phone(Base):
         finally:
             sh("wm size reset; wm density reset")
         self.page.wait(f"{size}==={json.dumps(before)}")
+
+    def settle(self):
+        """Android cambia el tamaño de la ventana en varios pasos: espera al último."""
+        self.page.js("new Promise(r=>{let t=setTimeout(r,500);addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(r,500)})})")
 
     def bend(self, *how):
         """Dobla el celular. Sin nada, lo deja como siempre."""
@@ -1204,7 +1239,7 @@ class Phone(Base):
         """Sin nada de espacio, SQLite no guarda y a veces ni abre: hay que decirlo, no cerrarse. Lo que suena sigue."""
         if "redroid" not in sh("getprop ro.product.model"):
             self.skipTest("llena la memoria: solo en el celular virtual")
-        said = "El teléfono está lleno"
+        said = "Ya no hay espacio"
         self.play("Faro largo")
         self.addCleanup(sh, "rm -f /data/local/tmp/lleno*")
         for i in range(4):  # al verse sin espacio, Android tira lo que no necesita: hay que insistir

@@ -374,7 +374,7 @@ class App(PageBase):
         self.assertFalse(self.b.js(shown))  # antes de Android 14 no existe
         says({"estado": "sin", "dac": None}, "Conecta un DAC USB")
         self.assertTrue(self.b.js(shown))
-        says({"estado": "no"}, "Este teléfono no lo permite con «KA3»")
+        says({"estado": "no"}, "Este dispositivo no lo permite con «KA3»")
         says({"estado": "lista", "bits": 32, "hz": 384000}, "«KA3»", "32 bit · 384 kHz", "Baja antes el volumen")
         self.b.tap("#usb label")
         self.b.wait("app.ops('sonido').length===1")
@@ -545,7 +545,7 @@ class App(PageBase):
         self.b.tap('.crate[data-pl="-7"]')
         self.assertEqual(self.b.js("[...document.querySelectorAll('#lists .btns button')].map(e=>e.textContent)"), ["Reproducir", "Aleatorio", "Editar"])
         self.assertEqual(self.b.js("document.querySelectorAll('#pli .grip,#pli [data-plrm],#pli [draggable]').length"), 0)
-        self.assertEqual(self.b.js("document.querySelector('#plHint').innerText"), "Viene del archivo «Ruta.m3u8» del teléfono y cambia con él. Falta 1 pista que no está en el teléfono.")
+        self.assertEqual(self.b.js("document.querySelector('#plHint').innerText"), "Viene del archivo «Ruta.m3u8» y cambia con él. Falta 1 pista que no está aquí.")
         self.b.tap('#pli [data-play="0"]'); self.now("Tres")
         self.b.tap("#bCover")
         self.b.wait("document.querySelector('#rTlh').textContent==='Lista · Ruta'")

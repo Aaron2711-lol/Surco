@@ -577,6 +577,6 @@ class English(FoldBase):
                 self.fits(".top button,.top input", 40)
 
 
-del PageBase, FoldBase
+del PageBase
 if __name__ == "__main__":
     unittest.main()

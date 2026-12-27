@@ -89,6 +89,15 @@ Android puede dejarle la decodificación al chip de audio («audio offload»), p
 
 Para medir, `dumpsys gfxinfo <paquete>` dice cuántos cuadros van («Total frames rendered») y `/proc/<pid>/task/*/schedstat`, cuánto procesador. Un celular virtual dibuja sin tarjeta gráfica: sirve para comparar dos versiones, no para saber cuánta batería se va. Y las pruebas lo dejan sin animaciones; para medirlas, `settings put global animator_duration_scale 1`.
 
+## Tabletas
+
+La página decide por el tamaño y la forma de la ventana, así que lo mismo vale para una tableta, media pantalla o un teléfono extendido.
+
+- **De pie** (600 dp de ancho o más, y claramente más alta que ancha): los discos siguen en la repisa de abajo y el estante se recorre hacia abajo; la letra va debajo del disco, donde están las pistas.
+- **Acostada**, el diseño de la computadora, con el panel a la izquierda. Si tiene poco alto (hasta 640 dp, las de 8 pulgadas), el del celular acostado.
+
+Los textos no dicen «teléfono», salvo los del coche. `tests/test_tablet_page.py` prueba la página con medidas de 8, 11 y 14 pulgadas, y `test_46` de `tests/celular.py`, la app. En un celular virtual, `adb shell "wm size 1600x2560; wm density 320"` la vuelve una de 11; `wm size reset; wm density reset` la regresa.
+
 ## Teléfonos que se doblan
 
 Ninguna regla mira el modelo: solo el tamaño de la página, por dónde se dobla y qué tapan las cámaras.

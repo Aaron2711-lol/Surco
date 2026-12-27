@@ -34,7 +34,7 @@ button{cursor:pointer;background:none;border:0;padding:0;align-items:normal/* en
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #live{top:0;left:0} /* al final de la página sobresalía 1 px y salía una barra de desplazamiento */
 .app{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh;padding-bottom:0;transition:padding .2s}
-body.has-bar .app{padding-bottom:77px}
+body.has-bar .app,.rec{padding-bottom:var(--barh)}
 .top{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px 18px;padding:14px max(2.5vw,16px);border-bottom:1px solid var(--line)}
 .brand{font:800 22px/1 Archivo,system-ui,sans-serif;letter-spacing:-.01em;margin-right:auto;visibility:hidden}
 .seg{display:inline-flex;background:var(--bg2);border-radius:999px;padding:3px}
@@ -105,7 +105,7 @@ body.dragging .wall::after{content:"Suelta la carpeta";position:absolute;inset:1
 .peek.show{opacity:1;transform:none}
 .peek b{position:absolute;left:0;right:0;top:100%;margin-top:6px;font:700 12px/1.2 "Courier Prime",monospace;color:var(--ink);text-shadow:0 0 6px var(--bg)}
 /* disco abierto */
-.rec{position:fixed;inset:0;z-index:30;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);background:color-mix(in srgb,var(--tint) 62%,var(--bg));transition:background-color .5s;padding-bottom:88px}
+.rec{position:fixed;inset:0;z-index:30;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);background:color-mix(in srgb,var(--tint) 62%,var(--bg));transition:background-color .5s}
 .rec[hidden]{display:none}
 .stage{display:grid;place-items:center;overflow:hidden;padding:24px}
 .deck{--s:clamp(200px,min(58vh,calc((100vw - 460px)/1.7)),560px);--out:.5;position:relative;width:calc(var(--s)*(1 + var(--out)));height:var(--s)}
@@ -160,15 +160,15 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .fmt{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .fmt.hi{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .vol{display:flex;align-items:center;gap:6px;width:130px;color:var(--mute)}
-body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican: el volumen y el tema son los del teléfono y las rutas no se escriben */
-.toast{position:fixed;z-index:50;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(90vw,520px);opacity:0;transition:opacity .2s;pointer-events:none}
+body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican: el volumen y el tema son los del teléfono y las rutas no se escriben */
+.toast{position:fixed;z-index:50;left:50%;bottom:calc(var(--barh) + 14px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(90vw,520px);opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes rise{from{opacity:0;transform:translateY(24px)}}
 @keyframes eq{from{transform:scaleY(.25)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media (max-width:1100px){:root{--barh:130px}.bar{grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"c t l k" "s s s s"}.bc{grid-area:c}.bt{grid-area:t}.ctl{grid-area:k}.seek{grid-area:s}.bar .lyb{grid-area:l}.fmt,.vol{display:none}body.has-bar .app,.rec{padding-bottom:130px}.toast{bottom:140px}}
-@media (max-width:860px){
+@media (max-width:1100px){:root{--barh:130px}.bar{grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"c t l k" "s s s s"}.bc{grid-area:c}.bt{grid-area:t}.ctl{grid-area:k}.seek{grid-area:s}.bar .lyb{grid-area:l}.fmt,.vol{display:none}}
+@media (max-width:860px),(hover:none) and (max-aspect-ratio:4/5){
  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;height:auto;min-height:100dvh}
  .brand{display:none}
  .shelf{align-items:flex-end}
@@ -223,7 +223,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .lye h3{font:800 24px/1.1 Archivo,sans-serif;margin:16px 0 6px;text-wrap:balance}
 .lye p{color:var(--mute);margin:0 auto;font-size:14px;max-width:32ch}
 .mini{display:block;margin:0 auto;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,var(--panel) 0 6%,var(--lc) 6.5% 30%,#121212 31%,transparent 31.5%),repeating-radial-gradient(circle,#0d0d0d 0 1.2px,#1d1d1d 1.6px 2.6px);box-shadow:0 10px 24px -10px rgb(0 0 0/.5)}
-@keyframes slide{from{transform:translateX(30px);opacity:0}}
+@keyframes slide{from{transform:translateX(30px);opacity:0}}@keyframes rise{from{transform:translateY(30px);opacity:0}}
 .seg[hidden]{display:none}
 /* menú por pista */
 .more{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
@@ -325,10 +325,10 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .rels .tags span{border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px}
 .rels .tags .have{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .rels a{color:var(--mute);font-size:13px;justify-self:start}
-.lhead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;margin-bottom:30px}
+.lhead{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 24px;margin-bottom:30px}
 .lhead h2,.pldh h2{font:800 34px/1.05 Archivo,sans-serif;margin:0;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}
-.lhead p{margin:4px 0 0;color:var(--mute);font-size:14px}
-.lhead .pathf{margin:0;flex:0 1 440px}
+.lhead>div:first-child{flex:1 1 240px}.lhead p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.lhead .btns{margin:0}.lhead .pathf{margin:0;width:440px;max-width:100%}
 .crates{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:38px 28px}
 .crate{--crate:light-dark(#dcd3c2,#2f2b25);--crate2:light-dark(#c3b8a3,#1f1c18);display:flex;flex-direction:column;text-align:left;border-radius:8px}
 .recs{position:relative;display:block;height:140px;margin:0 12px -66px}
@@ -374,7 +374,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  button{touch-action:manipulation}
  .spine,.slab,.crate,.tl,.bar,.top,.menu{-webkit-user-select:none;user-select:none}
  .tap{display:revert}.mouse{display:none}
- .spine:hover{transform:rotate(180deg)}.slab:hover{transform:none}
+ .spine{align-items:center}.spine:hover{transform:rotate(180deg)}.slab:hover{transform:none}
  .spine.out{transform:rotate(180deg) translateY(14px)}
  .peek{width:min(230px,56vw,44vh)}.peek.show{pointer-events:auto}
  .disc{animation-timing-function:steps(54)}.eq i{animation-timing-function:steps(9,jump-none)} /* 30 y 10 dibujos por segundo: la pantalla da hasta 120, y cada uno gasta batería */
@@ -390,9 +390,8 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 [data-calm] :is(.disc,.eq i),[data-fold=h] body:has(.lyr:not([hidden])) :is(.disc,.eq i){animation-play-state:paused!important}
 @media (hover:none) and (max-width:440px){body:has(.lyr:not([hidden])) :is(.disc,.eq i){animation-play-state:paused!important}}
 /* celular: el estante llena la pantalla y el panel de la izquierda es un menú */
-@media (hover:none) and (max-width:860px),(hover:none) and (max-height:500px){
+@media (hover:none) and (max-width:860px),(hover:none) and (max-height:640px),(hover:none) and (max-aspect-ratio:4/5){
  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh;min-height:0}
- body.has-bar .app,.rec{padding-bottom:var(--barh)}
  .top{gap:8px;padding:8px 12px;justify-content:flex-start}
  #sideBtn{display:grid;border:0;width:44px;height:44px}#sideBtn .spiral{width:28px;height:28px}#sideBtn .g0{stroke:var(--ink);stroke-width:3}
  .top .search{flex:1 1 calc(100% - 112px);width:auto;height:44px}#setBtn{flex:none;order:1}#view,#sortBtn{order:2}
@@ -404,20 +403,30 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  .wall{min-height:0}
  .shelf{align-items:stretch;gap:26px;padding:14px 12px 12px;scrollbar-width:none}
  .grp{height:100%}.row{flex:1;height:auto;min-height:0}
- .spine{width:calc(var(--w,22px)*1.35);align-items:center}.spine span{font-size:13px}.spine i{font-size:12px}
+ .spine{width:calc(var(--w,22px)*1.35)}.spine span{font-size:13px}.spine i{font-size:12px}
  .pile{padding:4px 12px 20px}.slab{height:46px}
  .lists,.news,.meta,.settings{padding:16px 12px 28px}
  .wall>.prog{position:absolute;z-index:5;left:12px;right:12px;bottom:12px;margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 12px 30px -14px rgb(0 0 0/.5)}
  .wall>.prog .spiral{width:40px;height:40px}
  .bar{gap:6px 12px;padding:10px 12px 4px}
- .toast{width:max-content;bottom:calc(var(--barh) + 14px)}
+ .toast{width:max-content}
 }
-@media (hover:none) and (max-height:500px){ /* celular acostado */
- .top .search{flex:1 1 120px}#setBtn{order:3}
+@media (hover:none) and (max-height:500px),(hover:none) and (min-width:861px) and (max-height:640px){ /* celular o tableta chica, acostados */
+ .top .search{flex:1 1 120px;max-width:none}#setBtn{order:3}
  .bar{grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr) auto auto;grid-template-areas:"c t s l k";min-height:0;padding-block:6px}
  .rec{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,46%);overflow:hidden}
  .stage{padding:12px}.deck{--s:min(62vh,27vw)}.notes{min-height:0;border-top:0;border-left:1px solid var(--line)}
 }
+/* tableta de pie: hay mucho alto y poco ancho. Los discos siguen en la repisa de abajo, y la letra va donde están las pistas */
+@media (hover:none) and (min-width:600px) and (max-aspect-ratio:79/100){
+ :root{--sh:clamp(220px,28vh,380px)}
+ .shelf{flex-wrap:wrap;align-items:flex-start;align-content:flex-start;gap:0 26px;padding-top:0;overflow:hidden auto;scrollbar-width:thin}
+ .grp{flex:1 1 auto;max-width:100%;height:auto;margin-bottom:8px}.grp h3{position:sticky;top:0;z-index:2;margin:0;padding:14px 0;background:var(--bg)}
+ .row{flex:none;flex-wrap:wrap;height:auto;row-gap:24px;border:0;padding-bottom:6px;background:repeating-linear-gradient(#0000 0 var(--sh),var(--ledge) 0 calc(var(--sh) + 6px),#0000 0 calc(var(--sh) + 24px))}
+ .spine{height:var(--sh)}.spine.out{position:relative;z-index:3}
+ .lyr{top:calc(min((100vw - 48px)/1.62,46vh) + 46px);left:0;width:auto;border:solid var(--line);border-width:1px 0 0;box-shadow:0 -24px 60px -30px rgb(0 0 0/.45);animation-name:rise}.lyh{padding:14px 22px 10px}.lines{padding:10vh 0 18vh}
+}
+@media (hover:none) and (min-width:720px) and (max-aspect-ratio:79/100){.top .search{flex:1 1 120px}#setBtn{order:3}.ln{font-size:25px}}
 /* ---------- teléfonos angostos y teléfonos que se doblan ---------- */
 @media (hover:none) and (max-width:380px) and (min-height:501px){ /* que el título no desaparezca de la barra */
  .bar{grid-template-columns:auto minmax(0,1fr) auto 44px;grid-template-areas:"c t k k" "s s s l"}.bar .lyb{width:44px;padding:0;justify-content:center}
@@ -466,18 +475,18 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 [data-cam] .big :is(#bSmall,.lyb){align-self:start}[data-cam] .big .ctl{margin:0 var(--cr) 0 var(--cl)}[data-cam] .big .ctl button{width:52px;height:52px}
 [data-cam] .big .bt{text-align:center}[data-cam] .big .bt :is(b,span){-webkit-line-clamp:1}[data-cam] .big .bt b{font-size:20px}
 /* abierto como libro, o con un doblez de arriba abajo: el disco de un lado y las pistas del otro, partidos en el doblez */
-[data-split] .rec:not([hidden]){display:grid;grid-template-columns:var(--xa) minmax(0,1fr);column-gap:calc(var(--xb) - var(--xa));overflow:hidden;padding-bottom:var(--barh)}
+[data-split] .rec:not([hidden]){display:grid;grid-template-columns:var(--xa) minmax(0,1fr);column-gap:calc(var(--xb) - var(--xa));overflow:hidden}
 [data-split] .stage{padding:0}[data-split] .deck{--s:min(calc(var(--xa)/1.78),calc(100dvh - var(--barh) - 64px),560px)}
-[data-split] .notes{min-height:0;border-top:0;border-left:1px solid var(--line)}[data-split] .lyr{left:var(--xb);width:auto}
+[data-split] .notes{min-height:0;border-top:0;border-left:1px solid var(--line)}[data-split] .lyr{top:0;left:var(--xb);width:auto}
 /* una bisagra tapa lo de en medio: los botones de arriba van de un lado; el reproductor y lo que se lee de arriba abajo, del otro */
 [data-hinge]{--sh:clamp(200px,42vh,520px)}[data-hinge] .side{grid-area:2/1}[data-hinge] .wall:is(.piled,.listed,.setted,:has(>.drop:not([hidden]))){grid-area:2/1/3/-1;margin-left:var(--xb)}
 [data-hinge] .wall>.prog{right:auto;width:calc(var(--xa) - 24px)}[data-hinge] .cfg{padding-left:calc(var(--xb) + 16px)}[data-hinge] .toast{left:calc((100vw + var(--xb))/2);max-width:calc(100vw - var(--xb) - 24px)}
-[data-hinge] .top{padding-right:calc(100vw - var(--xa) + 8px)}[data-hinge] body.has-bar .app{padding-bottom:var(--barh)}
+[data-hinge] .top{padding-right:calc(100vw - var(--xa) + 8px)}
 [data-hinge] .bar{grid-template:auto auto/auto minmax(0,1fr) auto 48px;grid-template-areas:"c t k k" "s s s l";gap:6px 12px;padding-left:calc(var(--xb) + 12px)}
 [data-hinge] .bc{grid-area:c}[data-hinge] .bt{grid-area:t}[data-hinge] .ctl{grid-area:k}[data-hinge] .seek{grid-area:s}[data-hinge] .fmt{display:none}
 [data-hinge] .bar .lyb{grid-area:l;width:48px;padding:0;justify-content:center}:is([data-hinge],.big) .bar .ptxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 /* a medio doblar como laptop: lo que se ve, arriba del doblez; lo que se toca, abajo */
-[data-fold=h] .rec:not([hidden]){display:grid;grid-template:var(--ya) minmax(0,1fr)/minmax(0,1fr);row-gap:calc(var(--yb) - var(--ya));overflow:hidden;padding-bottom:var(--barh)}
+[data-fold=h] .rec:not([hidden]){display:grid;grid-template:var(--ya) minmax(0,1fr)/minmax(0,1fr);row-gap:calc(var(--yb) - var(--ya));overflow:hidden}
 [data-fold=h] .stage{display:grid;padding:0}[data-fold=h] :is(.deck,.big .bc .deck){--s:min(calc(var(--ya) - 48px),calc(100vw/1.78),560px);--out:.5}
 [data-fold=h] .notes{min-height:0;border-left:0;border-top:1px solid var(--line)}
 [data-fold=h] .big .bar{gap:0 10px;padding:0 max(12px,calc(50vw - 340px)) 12px;grid-template:var(--ya) calc(var(--yb) - var(--ya)) minmax(0,1fr) auto minmax(0,1.4fr)/48px minmax(0,1fr) 48px;
@@ -584,7 +593,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
       </section>
       <section class="addon">
        <label class="sw"><input type="checkbox" id="lbOn"><span aria-hidden="true"></span>ListenBrainz</label>
-       <p>Apunta lo que oyes en este teléfono en tu cuenta de ListenBrainz, un historial de música abierto: el título, el artista, el disco y la hora. Ese historial es público.</p>
+       <p>Apunta lo que oyes aquí en tu cuenta de ListenBrainz, un historial de música abierto: el título, el artista, el disco y la hora. Ese historial es público.</p>
        <div id="lbBody" hidden>
         <form id="lbForm">
          <p><a href="https://listenbrainz.org/settings/">Copia tu token de la página de ListenBrainz</a> y pégalo aquí.</p>
@@ -769,7 +778,7 @@ async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json(
  if(meta.enabled)metaLoad();
  const n=albums.reduce((s,a)=>s+a.tracks.length,0),ll=albums.reduce((s,a)=>s+a.tracks.filter(t=>LOSSLESS.has(t.codec)).length,0),hrs=albums.reduce((s,a)=>s+a.tracks.reduce((x,t)=>x+t.duration,0),0)/3600;
  $('#stats').textContent=n?[many(albums.length,'1 disco','{0} discos'),pistas(n),hrs>=1?many(Math.round(hrs),'1 hora','{0} horas'):Math.round(hrs*60)+' min',tr`${Math.round(ll/n*100)} % sin pérdida`].join(' · '):tr('Todavía no hay discos en el estante.');
- const sl=shelf.scrollLeft;render();shelf.scrollLeft=sl;if(view==='lists')drawLists();restore();colorize()}
+ const {scrollLeft:x,scrollTop:y}=shelf;render();shelf.scrollTo({left:x,top:y,behavior:'instant'});if(view==='lists')drawLists();restore();colorize()}
 
 /* ---------- estante ---------- */
 const shelf=$('#shelf'),pile=$('#pile'),wall=$('#wall');
@@ -808,8 +817,9 @@ function dominant(d){const B=new Map;for(let i=0;i<d.length;i+=4){const r=d[i],g
 const peek=$('#peek'),canHover=matchMedia('(hover:hover)').matches;
 function showPeek(s){const al=albums[s.dataset.id],u=coverUrl(al);const r=s.getBoundingClientRect();
  peek.style.backgroundImage=u?`url("${u}")`:'none';peek.style.backgroundColor=al.color||al.fb;peek.querySelector('b').innerHTML=canHover?u?'':esc(al.title):`${esc(al.title)}<span>${esc(al.artist)}</span>`;
- const w=peek.offsetWidth;let x,y;if(s.classList.contains('spine')){x=r.left+r.width/2-w/2;y=r.top-w-14}else{x=r.left-w-18;y=r.top+r.height/2-w/2}
- x=Math.max(8,Math.min(innerWidth-w-8,x));if(y<8)y=r.top+40;y=Math.min(innerHeight-w-100,y);peek.style.left=x+'px';peek.style.top=y+'px';peek.classList.add('show')}
+ const w=peek.offsetWidth,h=w+peek.querySelector('b').offsetHeight,low=innerHeight-bar.offsetHeight-8;let x,y;
+ if(s.classList.contains('spine')){x=r.left+r.width/2-w/2;y=r.top-h-14;if(y<8)y=r.bottom+14+h<=low?r.bottom+14:r.top+40}else{x=r.left-w-18;y=Math.max(8,r.top+r.height/2-w/2)}
+ x=Math.max(8,Math.min(innerWidth-w-8,x));y=Math.min(low-h,y);peek.style.left=x+'px';peek.style.top=y+'px';peek.classList.add('show')}
 wall.addEventListener('pointerover',e=>{const s=e.target.closest('.spine[data-id],.slab[data-id]');if(s&&canHover)showPeek(s)});
 wall.addEventListener('pointerout',e=>{if(canHover&&e.target.closest('.spine,.slab'))peek.classList.remove('show')});
 /* el lomo a medio sacar en una pantalla táctil: el primer toque muestra la portada y el segundo saca el disco */
@@ -950,7 +960,7 @@ addEventListener('resize',()=>pose());
 $('#bCover').addEventListener('click',barTap);$('#bar .bt').addEventListener('click',()=>{if(!canHover)barTap()});
 $('#bSmall').addEventListener('click',()=>{grow(false);$('#bCover').focus({preventScroll:true})});
 /* en el celular el panel de la izquierda es un menú, y el avance del escaneo se ve sobre el estante */
-const side=$('#side'),phone=matchMedia('(hover:none) and (max-width:860px),(hover:none) and (max-height:500px)');
+const side=$('#side'),phone=matchMedia('(hover:none) and (max-width:860px),(hover:none) and (max-height:640px),(hover:none) and (max-aspect-ratio:4/5)');
 function openSide(on){side.classList.toggle('open',on);$('#scrim').hidden=!on;$('#sideBtn').setAttribute('aria-expanded',on);$(on?'#rescan':'#sideBtn').focus({preventScroll:true})}
 const dock=()=>{if(phone.matches)wall.append($('#prog'));else{$('.how').before($('#prog'));if(side.classList.contains('open'))openSide(false)}};
 dock();phone.addEventListener('change',dock);
@@ -1037,9 +1047,9 @@ if(APP){$('#appAdd').hidden=$('#appLic').hidden=false;
 function usb(m){const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
  $('#usb').hidden=false;$('#usbOn').checked=!!m.on;
  $('#usbSay').textContent={sin:tr('Conecta un DAC USB para usarlo.'),
-  no:tr`Este teléfono no lo permite con ${d}: la música sale por ahí, pero Android la convierte.`,
+  no:tr`Este dispositivo no lo permite con ${d}: la música sale por ahí, pero Android la convierte.`,
   lista:m.on?tr`Listo. Al reproducir, la música le llegará a ${d} sin que Android la toque. El volumen lo lleva el DAC.`
-   :tr`${d} recibe hasta ${f}. Baja antes el volumen del DAC o del amplificador: el del teléfono deja de mandar y puede sonar al máximo. Al encenderlo, la música se pausa.`,
+   :tr`${d} recibe hasta ${f}. Baja antes el volumen del DAC o del amplificador: el de Android deja de mandar y puede sonar al máximo. Al encenderlo, la música se pausa.`,
   si:tr`${d} está recibiendo la pista tal cual: ${f}. El volumen lo lleva el DAC.`,
   pista:tr`Esta pista no: ${d} no recibe ${f}, así que Android la convierte.`,
   fallo:tr('Android no lo permitió esta vez y la música suena de la forma normal. Pasa, por ejemplo, durante una llamada.')}[m.estado]||''}
@@ -1054,7 +1064,7 @@ const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia(
 const LYSRC={lrclib:'LRCLIB',lrc:tr('archivo .lrc junto a la pista'),txt:tr('archivo .txt junto a la pista'),sylt:tr('etiqueta SYLT'),uslt:tr('etiqueta USLT'),vorbis:tr('etiqueta LYRICS'),mp4:tr('etiqueta ©lyr')};
 let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyNext=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
-function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;grow();lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
+function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;if(!rec.hidden&&lyr.offsetTop)rec.scrollTo({top:0,behavior:reduceMotion.matches?'auto':'smooth'});grow();lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
 function closeLyrics(){lyr.hidden=true;grow();lyPressed();clearTimeout(lyNext);if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
 const toggleLyrics=()=>lyr.hidden?openLyrics():closeLyrics();
 function lyEmpty(h,p){lyBody.innerHTML=`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${esc(h)}</h3><p>${esc(p)}</p></div></div>`}
@@ -1140,8 +1150,8 @@ function crate(pl){const len=plLen(pl);return`<button class="crate" data-pl="${p
 function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();return}openList=null;
  const L=lists.filter(p=>!query||p.name.toLowerCase().includes(query));
  listsEl.innerHTML=`<div class="lhead"><div><h2>${tr('Listas')}</h2><p>${lists.length?many(lists.length,'1 caja de discos armada a mano','{0} cajas de discos armadas a mano'):tr('Junta pistas de cualquier disco en una caja propia.')}</p></div>
-  <div class="btns" style="margin:0"><button class="btn" data-new>+ ${tr('Nueva lista')}</button></div>
-  <form class="pathf" id="impF"><input name="p" placeholder="${tr('Ruta de un .m3u8 para importar')}" aria-label="${tr('Ruta de una lista .m3u8 para importar')}"><button class="btn ghost">${tr('Importar')}${APP?' .m3u8':''}</button></form></div>
+  <div class="btns"><button class="btn" data-new>+ ${tr('Nueva lista')}</button>
+  <form class="pathf" id="impF"><input name="p" placeholder="${tr('Ruta de un .m3u8 para importar')}" aria-label="${tr('Ruta de una lista .m3u8 para importar')}"><button class="btn ghost">${tr('Importar')}${APP?' .m3u8':''}</button></form></div></div>
   <div class="crates"><button class="crate new" data-new><span class="recs"></span><span class="front"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8"/></svg><b>${tr('Nueva lista')}</b></span><span class="cmeta">&nbsp;</span></button>${L.map(crate).join('')}</div>
   ${query&&!L.length?`<p class="stats" style="margin-top:24px">${tr('Ninguna lista coincide con la búsqueda.')}</p>`:''}`}
 function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLists();return}
@@ -1155,7 +1165,7 @@ function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLi
   <div class="pldh"><span class="crate" aria-hidden="true">${crateArt(pl)}<span class="front"></span></span><div><p class="eyebrow">${tr('Lista')}</p><h2 id="plT" tabindex="-1">${esc(pl.name)}</h2><p class="stats">${pistas(n)}${len?' · '+durTxt(len):''}${ok<n?' · '+many(n-ok,'1 no está en la biblioteca','{0} no están en la biblioteca'):''}</p></div></div>
   <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}${tr('Reproducir')}</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>${tr('Aleatorio')}</button>${own?`<button class="btn ghost" data-act="rename">${tr('Renombrar')}</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>${tr('Exportar .m3u8')}</button><button class="btn ghost" data-act="delete">${tr('Borrar')}</button><button class="btn ghost" data-new>+ ${tr('Nueva lista')}</button>`:`<button class="btn ghost" data-act="edit">${tr('Editar')}</button>`}</div>
   ${listNote?`<p class="note" role="status">${listNote}</p>`:''}
-  ${n?`<p class="hint" id="plHint">${own?`<span class="tap">${tr('Mantén presionada una pista y arrástrala para cambiar el orden.')}</span><span class="mouse">${tr('Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.')}</span>`:tr`Viene del archivo «${esc(pl.archivo)}» del teléfono y cambia con él.`+(pl.faltan?' '+many(pl.faltan,'Falta 1 pista que no está en el teléfono.','Faltan {0} pistas que no están en el teléfono.'):'')}</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>${tr('surco de salida')}</span></div>`
+  ${n?`<p class="hint" id="plHint">${own?`<span class="tap">${tr('Mantén presionada una pista y arrástrala para cambiar el orden.')}</span><span class="mouse">${tr('Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.')}</span>`:tr`Viene del archivo «${esc(pl.archivo)}» y cambia con él.`+(pl.faltan?' '+many(pl.faltan,'Falta 1 pista que no está aquí.','Faltan {0} pistas que no están aquí.'):'')}</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>${tr('surco de salida')}</span></div>`
    :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${tr('Esta caja está vacía')}</h3><p>${tr('Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.')}</p></div></div>`}`}
 function markList(){$$('#pli li[data-tid]').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
 function openPl(id){openList=id;listNote='';drawLists();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
@@ -1220,9 +1230,9 @@ $('#rescan').addEventListener('click',async()=>{await api('/api/rescan',{});poll
 function emptyShelf(){$('#drop').hidden=false;if(!albums.length)$('#stats').textContent=tr('Todavía no hay discos en el estante.')}
 /* en el celular no se eligen carpetas: puede faltar el permiso o no haber música */
 function appDrop(s){const el=$('#drop');if(s.permiso!==false&&(albums.length||s.scanning)){el.hidden=true;return}
- const html=s.permiso===false?`<h2>${tr('¿Dónde vive tu música?')}</h2><p>${tr('En este teléfono. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.')}</p><div class="btns"><button class="btn" data-allow>${tr('Dar permiso')}</button></div>`
+ const html=s.permiso===false?`<h2>${tr('¿Dónde vive tu música?')}</h2><p>${tr('En este dispositivo. Surco necesita tu permiso para leerla; no la cambia ni la manda a ningún lado.')}</p><div class="btns"><button class="btn" data-allow>${tr('Dar permiso')}</button></div>`
   :s.apagadas?`<h2>${tr('Tu música está apagada')}</h2><p>${tr('Apagaste todas las carpetas donde hay canciones.')}</p><div class="btns"><button class="btn" data-dirs>${tr('Elegir carpetas')}</button></div>`
-  :`<h2>${tr('No encontré música')}</h2><p>${tr('Copia tus discos a este teléfono, por ejemplo a la carpeta Music, y vuelve a escanear.')}</p><div class="btns"><button class="btn" data-scan>${tr('Volver a escanear')}</button></div>`;
+  :`<h2>${tr('No encontré música')}</h2><p>${tr('Copia tus discos a este dispositivo, por ejemplo a la carpeta Music, y vuelve a escanear.')}</p><div class="btns"><button class="btn" data-scan>${tr('Volver a escanear')}</button></div>`;
  if(html!==el.html)el.firstElementChild.innerHTML=el.html=html;emptyShelf()}
 if(APP)$('#drop').addEventListener('click',e=>{if(e.target.closest('[data-allow]'))appSend({op:'permiso'});else if(e.target.closest('[data-scan]'))$('#rescan').click();
  else if(e.target.closest('[data-dirs]')){setView('set');drawTree().then(()=>$('#appDirs').scrollIntoView())}});
@@ -1255,7 +1265,7 @@ const kindTxt=k=>{const [p,s]=String(k||'').split(' · ');return(KIND[p]||p)+(s?
 const dateTxt=d=>{if(!d)return tr('Sin fecha');const t=new Date(d.length===10?d+'T12:00':d);if(isNaN(t))return d;const s=t.toLocaleDateString(LOC,d.length===4?{year:'numeric'}:d.length===7?{year:'numeric',month:'long'}:{year:'numeric',month:'long',day:'numeric'});return t>new Date()?tr`Sale el ${s}`:s};
 function drawNews(){const el=$('#news'),items=rel.items.filter(r=>!query||(r.artist+' '+r.title).toLowerCase().includes(query));
  el.innerHTML=`<div class="lhead"><div><h2>${tr('Novedades')}</h2><p>${rel.artists.length?many(rel.artists.length,'Lo que sacó (o anunció) en los últimos 45 días el artista que sigues.','Lo que sacaron (o anunciaron) en los últimos 45 días los {0} artistas que sigues.'):tr('Elige en Configuración los artistas que quieres seguir.')}</p></div>
-  <div class="btns" style="margin:0"><button class="btn ghost" data-relcfg>${tr('Elegir artistas')}</button><button class="btn ghost" data-relcheck${rel.checking?' disabled':''}>${rel.checking?tr('Revisando…'):tr('Revisar ahora')}</button></div></div>
+  <div class="btns"><button class="btn ghost" data-relcfg>${tr('Elegir artistas')}</button><button class="btn ghost" data-relcheck${rel.checking?' disabled':''}>${rel.checking?tr('Revisando…'):tr('Revisar ahora')}</button></div></div>
   ${rel.checking&&rel.progress?`<p class="stats" style="margin:-14px 0 20px">${tr`Revisando ${esc(rel.progress)}`}</p>`:''}
   ${items.length?`<ul class="rels">${items.map(r=>`<li class="${r.seen?'':'new'}"><span class="rm">${esc(dateTxt(r.date))}</span><b>${esc(r.title)}</b><span class="ra">${esc(r.artist)}</span>
    <span class="tags"><span>${esc(kindTxt(r.kind))}</span>${r.seen?'':`<span>${tr('Nuevo')}</span>`}${haveIt(r)?`<span class="have">${tr('Ya lo tienes')}</span>`:''}</span>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${tr`Ver en ${esc(r.source)} ↗`}</a>`:''}</li>`).join('')}</ul>`
@@ -1370,7 +1380,7 @@ function drawMetaAlbum(el){const d=metaDet,al=byId.get(d.id),m=d.mb;
  const any=rows.some(t=>t.proposals.length),warns=[...new Set(rows.flatMap(t=>t.warnings))];
  el.innerHTML=`<button class="back" data-mback>${tr('← Todos los discos')}</button>
   <div class="lhead" style="margin-top:12px"><div><h2>${esc(al?al.title:tr('Disco'))}</h2><p>${esc(al?al.artist:'')}</p></div>
-  <div class="btns" style="margin:0"><button class="btn" data-mapply${any&&!meta.job?'':' disabled'}>${tr('Aplicar seleccionados')}</button>${meta.mb_on?`<button class="btn ghost" data-mmb>${tr('Comparar con MusicBrainz')}</button>${m?`<button class="btn ghost" data-mnext>${tr('Otro resultado')}</button>`:''}`:''}<button class="btn ghost" data-mign>${tr('Ignorar este disco')}</button></div></div>
+  <div class="btns"><button class="btn" data-mapply${any&&!meta.job?'':' disabled'}>${tr('Aplicar seleccionados')}</button>${meta.mb_on?`<button class="btn ghost" data-mmb>${tr('Comparar con MusicBrainz')}</button>${m?`<button class="btn ghost" data-mnext>${tr('Otro resultado')}</button>`:''}`:''}<button class="btn ghost" data-mign>${tr('Ignorar este disco')}</button></div></div>
   ${m?`<p class="note">MusicBrainz: ${tr`${`<b>${esc(m.title)}</b>`} de ${esc(m.artist)}`}${m.date?' · '+esc(m.date):''} · ${tr`coincidencia ${esc(m.score)}`} · <a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${tr('ver en MusicBrainz ↗')}</a></p>`:''}
   ${meta.job&&metaWas!=='dups'?`<p class="note" role="status">${tr`Guardando ${num(meta.done)} de ${num(meta.total)}…`}</p>`:metaNote?`<div class="note mdone" role="status">${metaNote.error?esc(metaNote.error):many(metaNote.n,'Listo: 1 pista corregida.','Listo: {0} pistas corregidas.')}${metaNote.batch?`<button class="pill" data-undo="${esc(metaNote.batch)}">${tr('Deshacer')}</button>`:''}</div>`:''}
   ${warns.length?`<ul class="mwarn">${warns.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
@@ -1429,7 +1439,7 @@ function setView(v){if(!['shelf','pile','lists','news','meta','set'].includes(v)
  const ph=v==='lists'?tr('Buscar lista'):tr('Buscar disco o artista');$('#q').placeholder=ph;$('#q').setAttribute('aria-label',ph);
  if(v==='lists')drawLists();if(v!=='set')try{localStorage.setItem('surco.view',v)}catch(e){}}
 $('#sort').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSort(b.dataset.s);render()}});
-$('#sortBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Ordenar por')},...$$('#sort button').map(b=>({label:b.textContent,fn:()=>{setSort(b.dataset.s);render();shelf.scrollLeft=pile.scrollTop=0}}))]));
+$('#sortBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Ordenar por')},...$$('#sort button').map(b=>({label:b.textContent,fn:()=>{setSort(b.dataset.s);render();shelf.scrollTo(0,0);pile.scrollTop=0}}))]));
 $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();if(view==='set')setView(before==='pile'?before:'shelf');render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;

@@ -26,7 +26,7 @@ class PhoneSql(context: Context) : SQLiteOpenHelper(context, "surco.db", null, 1
         what()
     } catch (e: SQLiteException) {
         throw if (e is SQLiteFullException || e is SQLiteDiskIOException || e is SQLiteCantOpenDatabaseException)
-            SQLiteException(tr("El teléfono está lleno. Libera espacio y vuelve a intentarlo."), e) else e
+            SQLiteException(tr("Ya no hay espacio. Libera un poco y vuelve a intentarlo."), e) else e
     }
 
     override fun run(sql: String, vararg args: Any?) = plain { writableDatabase.execSQL(sql, args) }
