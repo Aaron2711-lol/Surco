@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -79,6 +80,11 @@ internal class Pile(context: Context) : ListView(context) {
         if (!same) shown.notifyDataSetChanged()
     }
 
+    /** Otra vez desde el primer renglón. setSelection no sirve: después de usar un teclado solo cuenta los que hacen algo. */
+    fun top() {
+        adapter = shown
+    }
+
     override fun layoutChildren() {
         super.layoutChildren()
         fit()
@@ -99,6 +105,7 @@ internal class Pile(context: Context) : ListView(context) {
 
 /** Un renglón ya dibujado. */
 private class Slab(context: Context) : FrameLayout(context) {
+    private var long = false // un párrafo puede medir más que la pantalla: se lee por partes, sin achicarse
     private val title = context.words(Type.heavy, 16f, PAPER, 2)
     private val sub = context.words(Type.plain, 12.5f, DIM, 1)
     private val words: LinearLayout = LinearLayout(context).apply {
@@ -119,6 +126,7 @@ private class Slab(context: Context) : FrameLayout(context) {
 
     fun show(r: Row) {
         contentDescription = listOf(r.title, r.sub).filter { it.isNotEmpty() }.joinToString(", ") // aunque las letras se apaguen en la orilla
+        long = r.kind == Kind.NOTE
         val band = r.kind == Kind.BAND
         val live = band || r.kind == Kind.SONG && r.colors != null
         val whole = r.colors?.takeIf { live && it.isNotEmpty() && it.all { c -> c == it[0] && c != 0 } }?.get(0) // un solo color, y completo: con toda su luz
@@ -141,7 +149,8 @@ private class Slab(context: Context) : FrameLayout(context) {
         sub.visibility = if (r.sub.isEmpty()) GONE else VISIBLE
         sub.text = r.sub
         sub.textSize = if (r.kind == Kind.NOTE) 14f else 12.5f
-        sub.maxLines = if (r.kind == Kind.NOTE) 12 else if (r.kind == Kind.HEAD || r.kind == Kind.COVER) 2 else 1
+        sub.isFallbackLineSpacing = r.kind != Kind.NOTE // las flechas son de otra letra: que no separen los renglones
+        sub.maxLines = if (r.kind == Kind.NOTE) 12 else if (r.kind == Kind.SONG) 1 else 2
         for (v in listOf(title, sub)) if (live && whole == null) v.setShadowLayer(context.dp(3), 0f, 0f, 0xB0000000.toInt()) else v.setShadowLayer(0f, 0f, 0f, 0) // sobre muchos colores
         sub.setTextColor(if (r.kind == Kind.NOTE) PAPER else if (live && !r.faint && r.colors != null) color else DIM)
         (sub.layoutParams as LinearLayout.LayoutParams).topMargin = if (r.title.isEmpty()) 0 else context.dp(3).toInt()
@@ -149,6 +158,8 @@ private class Slab(context: Context) : FrameLayout(context) {
         val wide = (resources.displayMetrics.widthPixels * if (r.kind == Kind.NOTE) .8f else .86f).toInt()
         title.maxWidth = wide
         sub.maxWidth = wide
+        val longest = r.title.split(' ').maxOf(title.paint::measureText)
+        if (longest > wide) title.setTextSize(TypedValue.COMPLEX_UNIT_PX, title.textSize * maxOf(.7f, .98f * wide / longest)) // que no se parta una palabra
         (words.layoutParams as LayoutParams).gravity = if (r.kind == Kind.COVER) Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM else Gravity.CENTER
         val pad = context.dp(if (r.kind == Kind.NOTE || r.kind == Kind.NUMBER) 6 else if (r.kind == Kind.SONG) 7 else 9).toInt()
         words.setPadding(0, pad, 0, pad)
@@ -158,7 +169,7 @@ private class Slab(context: Context) : FrameLayout(context) {
     fun fit(r: Float) {
         val far = abs(top + words.top + words.height / 2f - r) + words.height * .35f
         val room = if (far < r) 2 * sqrt(r * r - far * far) - context.dp(18) else 0f
-        val s = (room / maxOf(1, words.width)).coerceIn(0f, 1f)
+        val s = if (long) 1f else (room / maxOf(1, words.width)).coerceIn(0f, 1f)
         words.scaleX = maxOf(s, .5f)
         words.scaleY = maxOf(s, .5f)
         words.alpha = ((s - .3f) / .3f).coerceIn(0f, 1f)

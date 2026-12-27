@@ -99,6 +99,7 @@ class Table : Activity() {
         disc.tint = lit(watch.color(t))
         disc.play(p.isPlaying)
         disc.at = if (p.duration > 0) p.currentPosition / p.duration.toFloat() else 0f
+        disc.hour = DateFormat.getTimeFormat(this).format(Date())
         if (shown != t.disc) {
             shown = t.disc
             watch.work {
@@ -107,7 +108,7 @@ class Table : Activity() {
             }
         }
         disc.removeCallbacks(tick)
-        if (p.isPlaying) disc.postDelayed(tick, 1000)
+        disc.postDelayed(tick, if (p.isPlaying) 1000 else 60_000 - System.currentTimeMillis() % 60_000) // en pausa, cuando cambie la hora
     }
 
     private val tick = Runnable { draw() }
@@ -152,6 +153,9 @@ internal class Vinyl(context: Context) : ViewGroup(context) {
         private set
     var tint = PAPER
         set(c) { if (c != field) { field = c; invalidate() } }
+
+    var hour = ""
+        set(s) { if (s != field) { field = s; invalidate() } }
 
     /** Por dónde va la canción, de 0 a 1. */
     var at = 0f
@@ -268,7 +272,7 @@ internal class Vinyl(context: Context) : ViewGroup(context) {
         // la canción, impresa alrededor como en una etiqueta
         bent(c, title, big, context.dp(16), PAPER, u * .905f, below = true, u * 2.3f)
         bent(c, artist, small, context.dp(12.5f), PAPER, u * .7f, below = true, u * 1.7f)
-        bent(c, DateFormat.getTimeFormat(context).format(Date()), clock, context.dp(13), PAPER, u * .845f, below = false, u)
+        bent(c, hour, clock, context.dp(13), PAPER, u * .845f, below = false, u)
     }
 
     /** Un texto que sigue el círculo, sobre un hueco en los surcos para que se lea. Si no cabe se achica un poco, y después se corta. */

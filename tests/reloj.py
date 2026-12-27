@@ -191,6 +191,17 @@ class Meet(Base):
         key("BACK")
         self.see("Agregar música")  # ya no enseña la pantalla de conectar
 
+    def test_long_words_on_a_small_screen(self):
+        """El párrafo no cabe completo: que se lea lo que se alcanza a ver."""
+        self.addCleanup(sh, "wm size reset; settings put system font_scale 1.0")
+        sh("wm size 384x384; settings put system font_scale 1.3")
+        self.open("Meet")
+        self.see("Ya la encontré")
+        time.sleep(1)
+        at, w, h = screen()
+        light = sum(min(at(x, y)) > 150 for y in range(h * 6 // 10, h * 9 // 10, 2) for x in range(w // 5, w * 4 // 5, 2))
+        self.assertGreater(light, 100)
+
     def test_someone_said_no(self):
         self.tap("Conectar mi computadora")
         self.see("Ya la encontré")
@@ -351,10 +362,9 @@ class Music(Base):
         until("las tres", lambda: len(self.songs()) == 3, 60)
         surco.pl_action(self.jog, "add", {"keys": [self.key["Dos"]]})
         try:
-            if sdk() >= 30:
-                until("que termine", lambda: "Loader" not in sh(f"dumpsys activity services {APP} | grep ServiceRecord"))
-                sh(f"cmd jobscheduler run -f {APP} 1")  # la vuelta de cada día, sin que nadie la pida
-            until("la nueva", lambda: len(self.songs()) == 4, 60)
+            until("que termine", lambda: "Loader" not in sh(f"dumpsys activity services {APP} | grep ServiceRecord"))
+            # la vuelta de cada día, sin que nadie la pida; Android no hace caso si justo estaba en una
+            until("la nueva", lambda: sh(f"cmd jobscheduler run -f {APP} 1") is not None and len(self.songs()) == 4, 60)
         finally:
             surco.pl_action(self.jog, "remove", {"positions": [3]})
 
@@ -385,6 +395,22 @@ class Music(Base):
         surco.sub_post("answer", {"id": a["id"], "ok": True})
         self.see("Listas")
         self.assertEqual(len(self.songs()), 3)  # lo que llevaba ahí sigue
+
+    def test_headphones_wake_the_closed_app(self):
+        self.bring("Faro largo")
+        self.tap("Faro largo")
+        self.tap("Sur")
+        until("que lleve un rato", lambda: session()[0] == "PLAYING" and session()[2] > 5)
+        key("MEDIA_PAUSE")
+        until("la pausa", lambda: session()[0] == "PAUSED")
+        at = session()[2]
+        key("HOME")
+        sh(f"am stop-app {APP} >/dev/null 2>&1 || kill $(pidof {APP})")
+        until("que Android cierre la app", lambda: not sh(f"pidof {APP}"))
+        time.sleep(1.5)  # Android tarda un momento en saber que ya no está
+        key("MEDIA_PLAY")
+        until("que siga", lambda: session()[:2] == ("PLAYING", "Sur"))
+        self.assertTrue(at - 1 <= session()[2] <= at + 6, (at, session()))
 
     def test_the_computer_has_another_address(self):
         sh(f"am force-stop {APP}")

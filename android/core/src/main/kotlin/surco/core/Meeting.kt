@@ -41,6 +41,8 @@ fun seek(socket: DatagramSocket, to: List<InetAddress>, port: Int = 4533, wait: 
                 found.putIfAbsent(url, FarPc(o.optString("name").split(BLANKS).joinToString(" ").strip().cut(40), url))
             }
         } catch (_: SocketTimeoutException) {
+        } catch (_: IOException) { // se fue la red
+            break
         }
     }
     return found.values.toList()

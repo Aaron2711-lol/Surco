@@ -3432,7 +3432,8 @@ MEET_P = int("ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc7402
              "98da48361c55d39a69163fa8fd24cf5f83655d23dca3ad961c62f356208552bb9ed529077096966d670c354e4abc9804f1746c08ca18217c32905e462e36ce3b"
              "e39e772c180e86039b2783a2ec07a28fb5c55df06f4c52c9de2bcbf6955817183995497cea956ae515d2261898fa051015728e5a8aacaa68ffffffffffffffff", 16)
 MEET_OPEN, MEET_QUIET, MEET_MANY = 300, 20, 5  # segundos que se aceptan relojes, segundos sin saber de uno para olvidarlo, y cuántos a la vez
-MEET = {"until": 0, "asks": {}, "done": ""}
+MEET_TRIES = 10  # cuántas veces se puede empezar: el de en medio también podría dejarlo a la mitad y repetir hasta que le toque el mismo número
+MEET = {"until": 0, "asks": {}, "done": "", "tries": 0}
 
 
 def meet_asks():
@@ -3452,7 +3453,7 @@ def meet_post(act, data):
     """Lo que decide su dueño: aceptar relojes o ya no, y si ese es el suyo."""
     with SUB_LOCK:
         if act == "meet":
-            MEET.update(until=time.time() + MEET_OPEN if data.get("open") else 0, done="", asks={i: a for i, a in meet_asks().items() if a["ok"]})
+            MEET.update(until=time.time() + MEET_OPEN if data.get("open") else 0, done="", tries=0, asks={i: a for i, a in meet_asks().items() if a["ok"]})
             return
         a = meet_asks().get(str(data.get("id")))
         if a and a["code"]:
@@ -3470,6 +3471,10 @@ def meet_hear(d):
     with SUB_LOCK:
         asks = meet_asks()
         if first and now < MEET["until"]:
+            MEET["tries"] += 1
+            if MEET["tries"] > MEET_TRIES:
+                MEET.update(until=0, asks={i: a for i, a in asks.items() if a["ok"]})
+                return {"closed": True}
             for i in list(asks)[:max(0, len(asks) - MEET_MANY + 1)]:  # el que más lleva deja su lugar
                 del asks[i]
             i, secret = secrets.token_hex(8), secrets.randbits(256)

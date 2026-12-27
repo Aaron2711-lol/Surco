@@ -146,6 +146,19 @@ class HaulTest {
         assertEquals(crate.packs[0].songs.map { it.id }.toSet(), files())
     }
 
+    /** El Wi-Fi parpadea justo al abrir la lista. */
+    @Test fun aBlinkIsNotTheEnd() {
+        make("Correr", "Uno")
+        want("Correr")
+        val once = AtomicInteger()
+        val blink = object : Web by Http {
+            override fun ask(url: String, body: ByteArray?, headers: Map<String, String>) =
+                if ("getPlaylist" in url && once.getAndIncrement() == 0) throw IOException("se cortó") else Http.ask(url, body, headers)
+        }
+        assertEquals("", haul(blink).run())
+        assertEquals(emptyList(), crate.missing())
+    }
+
     /** Una respuesta que dice medir más de lo que llegó. */
     @Test fun aShortAnswerIsNotASong() {
         java.net.ServerSocket(0).use { s ->

@@ -40,7 +40,7 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
         for (was in packs) {
             if (stopped) return
             asked += was.key
-            val now = pc.open(was.id, was.disc)
+            val now = patiently { pc.open(was.id, was.disc) }
             // si allá la borraron, el reloj se la queda, a menos que no haya llegado; y vacía puede ser que su carpeta de música esté desconectada
             if (now == null && was.songs.isEmpty()) crate.drop(was.key)
             else if (now != null && now.songs.isNotEmpty() && crate.packs.any { it.key == was.key }) crate.put(now)
@@ -85,14 +85,14 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
     @Synchronized private fun next() = if (stopped || wrong != null) null else crate.missing().find { it.id !in busy && it.id !in bad }?.also { busy += it.id }
 
     /** Si se corta insiste, cada vez con más calma. */
-    private fun patiently(what: () -> Unit) {
+    private fun <T> patiently(what: () -> T): T {
         for (wait in listOf(1_000L, 4_000L, 15_000L)) try {
             return what()
         } catch (e: Away) {
             if (stopped) throw e
             rest(wait)
         }
-        what()
+        return what()
     }
 
     private fun said(e: Exception) = e.message ?: e.toString()

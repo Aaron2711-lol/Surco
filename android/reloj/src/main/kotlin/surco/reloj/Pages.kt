@@ -27,7 +27,7 @@ abstract class Page : Activity() {
     protected fun draw() = pile.show(rows())
 
     /** Lo que se ve ahora es otra cosa: desde arriba. */
-    protected fun top() = pile.setSelection(0)
+    protected fun top() = pile.top()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -83,8 +83,7 @@ abstract class Page : Activity() {
 }
 
 internal fun songs(n: Int) = many(n, "1 canción", "{0} canciones")
-internal fun lasts(seconds: Int) = (seconds + 30) / 60 / 60 to (seconds + 30) / 60 % 60
-internal fun time(seconds: Int) = lasts(seconds).let { (h, m) -> if (h > 0) "$h h $m min" else "$m min" }
+internal fun time(seconds: Int) = maxOf(1, (seconds + 30) / 60).let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
 internal fun weight(bytes: Long) = if (bytes >= 1e9) String.format(Locale.getDefault(), "%.1f GB", bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
 
 /** La caja: lo que lleva el reloj. */

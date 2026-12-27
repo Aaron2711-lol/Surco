@@ -172,6 +172,15 @@ class Meet(Base):
         self.assertEqual(w.wait(), {"gone": True})
         self.assertEqual(self.state()["asks"], [])
 
+    def test_nobody_can_try_until_the_numbers_match(self):
+        """El de en medio también puede empezar, ver que no le salió el mismo número y dejarlo ahí, sin que nadie lo note. Son diez mil."""
+        for _ in range(surco.MEET_TRIES):
+            self.assertIn("key", Watch(self.base).ask())
+        self.assertEqual(Watch(self.base).ask(), {"closed": True})
+        self.assertFalse(self.state()["open"])
+        surco.sub_post("meet", {"open": True})
+        self.assertIn("key", Watch(self.base).ask())
+
     def test_a_key_that_gives_the_secret_away(self):
         for bad in (0, 1, P - 1, P, P + 1):
             w = Watch(self.base)

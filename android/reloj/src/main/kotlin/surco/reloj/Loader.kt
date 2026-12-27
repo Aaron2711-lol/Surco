@@ -105,7 +105,7 @@ internal class Radio(private val cm: ConnectivityManager, private val tell: () -
         if (!asked) ask()
         var left = PATIENCE * 1_000_000L
         while (net == null && !none && left > 0) left = news.awaitNanos(left)
-        if (net == null) throw Trouble(tr("No hay Wi-Fi. Revisa en los ajustes del reloj que tenga guardada la red de tu casa."))
+        if (net == null) throw Trouble(tr("No hay Wi-Fi. En los ajustes del reloj, revisa que esté encendido y que tenga guardada la red de tu casa."))
     }
 
     /** Las direcciones que oyen todos los de esta red. */

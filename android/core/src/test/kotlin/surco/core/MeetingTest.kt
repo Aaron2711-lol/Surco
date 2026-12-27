@@ -32,6 +32,12 @@ class MeetingTest {
 
     @Test fun nobodyAnswers() = assertEquals(emptyList(), DatagramSocket().use { seek(it, here, port = 9, wait = 300) })
 
+    /** Se va el Wi-Fi mientras pregunta. */
+    @Test fun theNetworkGoesAway() {
+        val gone = object : DatagramSocket() { override fun receive(p: java.net.DatagramPacket) = throw java.net.SocketException("se fue la red") }
+        assertEquals(emptyList(), gone.use { seek(it, here, wait = 300) })
+    }
+
     /** Cualquiera en la red puede contestar lo que quiera. */
     @Test fun nonsenseIsIgnored() {
         DatagramSocket(0, here[0]).use { other ->

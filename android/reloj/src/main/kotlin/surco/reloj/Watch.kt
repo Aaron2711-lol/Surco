@@ -21,7 +21,6 @@ import surco.core.Haul
 import surco.core.Link
 import surco.core.Pack
 import surco.core.Secrets
-import surco.core.Trouble
 import surco.core.Tune
 import surco.core.dominant
 import surco.core.seek
@@ -176,9 +175,9 @@ class Watch : Application() {
                     haul = h
                     barred = false
                     if (stopped) "" else h.run()
-                } catch (e: Trouble) {
+                } catch (e: Exception) {
                     barred = e is Barred
-                    e.message!!
+                    e.message ?: "$e"
                 }
             }
             if (!quiet) trouble = wrong
