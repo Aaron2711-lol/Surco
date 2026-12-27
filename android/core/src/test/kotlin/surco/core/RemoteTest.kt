@@ -136,6 +136,21 @@ class RemoteTest {
         assertTrue(store.plays().isEmpty())
     }
 
+    /** Para ListenBrainz cuenta lo que sonó, no en qué segundo va. */
+    @Test fun theEarHearsEachSong() {
+        val said = ArrayList<String>()
+        val remote = Remote(tape, store, { "pk-$it" }, ear = Ear({ 10.0 }, { 100.0 }, { said += "empieza $it" }, { id, _ -> said += id })) {}
+        remote.receive(JSONObject(open))
+        repeat(4) { remote.heard(1, 196.0 + it) } // la adelantaron casi al final
+        assertEquals(listOf("empieza b"), said)
+        remote.heard(1, 200.0, ended = true)
+        remote.moved()
+        repeat(6) { remote.heard(2, it + 1.0) }
+        remote.receive(JSONObject(open)) // la misma de antes, desde el principio
+        repeat(6) { remote.heard(1, it + 1.0) }
+        assertEquals(listOf("empieza b", "b", "empieza c", "c", "empieza b", "b"), said)
+    }
+
     @Test fun saysWhichSongFailed() {
         page("""{"op":"hola","v":1}""")
         page(open)

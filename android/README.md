@@ -55,6 +55,7 @@ Todos los mensajes son JSON en texto.
 - `/api/status` trae además `permiso`: `false` mientras la app no pueda leer la música.
 - Importar y exportar listas (`/api/playlists/import` y `/api/playlists/<id>/export`) no llevan ruta: la app abre el selector de archivos de Android. Si el usuario lo cierra sin elegir, `data` es `{cancelado:true}`.
 - `/api/sync` dice cómo va el complemento de sincronizar: `{enabled, url, last, busy, error}`. Se cambia con `POST /api/sync/config` (`enabled`, o `url` y `key`) y se pide con `POST /api/sync/now`. La contraseña entra, pero nunca sale.
+- `/api/listenbrainz`, igual: `{enabled, user, waiting, busy, error}`, y `POST /api/listenbrainz/config` con `enabled` o `token`. Acepta también `url`, para otro servidor que hable igual (uno propio, por ejemplo); la página no lo pregunta.
 - `v` numera las órdenes. La app contesta **cada orden** con un `estado` que lleva su número, y la página ignora los estados anteriores a su última orden. Así un aviso que venía en camino no deshace lo que el usuario acaba de tocar.
 
 ### De la app a la página
@@ -134,5 +135,15 @@ La app se conecta al «Servidor para otras apps» de `surco.py`, el mismo de Sub
 - **Reproducciones:** cada lado suma lo que se oyó en el otro. Se apunta antes de mandarlo, para que una respuesta perdida no cuente doble.
 
 `SyncTest.kt` lo prueba contra el `surco.py` de verdad, con dos bibliotecas que no son iguales.
+
+### ListenBrainz
+
+Apunta lo que se oye en la cuenta del usuario (`Listens.kt`), con las reglas de su documentación:
+
+- Una canción cuenta a la mitad o a los 4 minutos, lo que pase primero, con la hora en que empezó. Se cuentan los segundos que sonaron: adelantarla no es oírla. No es la misma cuenta que la de reproducciones de Surco, que es a los 30 segundos.
+- Sin conexión se guardan y se mandan después, hasta 100 por petición y nunca más de una petición por segundo. Si no aceptan un grupo se parte a la mitad hasta dar con la que está mal, y solo esa se descarta.
+- Solo va lo que dicen las etiquetas. Lo que Surco deduce de las carpetas no se manda, y sin artista tampoco.
+
+Las pruebas usan un servicio de mentiras que contesta lo que dice la documentación.
 
 `tests/app_simulada.js` es una versión mínima de este contrato y sirve de ejemplo; `tests/test_app_page.py` lo comprueba del lado de la página.

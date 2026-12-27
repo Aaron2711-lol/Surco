@@ -18,8 +18,9 @@ class Secrets(private val file: File) {
     /** Una copia de lo guardado con ese nombre. */
     @Synchronized operator fun get(name: String) = JSONObject((all.optJSONObject(name) ?: JSONObject()).toString())
 
-    @Synchronized operator fun set(name: String, value: JSONObject) {
-        all.put(name, value)
+    /** Cambia algo de lo guardado con ese nombre. */
+    @Synchronized fun edit(name: String, how: JSONObject.() -> Unit) {
+        all.put(name, get(name).apply(how))
         val new = File(file.path + ".nuevo")
         new.writeText(all.toString())
         if (!new.renameTo(file)) throw IOException(tr("No pude guardar el archivo."))
@@ -44,15 +45,15 @@ class Partner(
 
     /** Lo que se cambió en la página: enabled, o la dirección y la contraseña (url, key). */
     fun set(body: JSONObject): JSONObject {
-        val m = secrets[NAME]
-        if (body.has("enabled")) m.put("enabled", body.optBoolean("enabled"))
-        if (body.has("url")) {
-            val (url, inside) = readAddress(body.optString("url"))
-            val known = m.optString("key").takeIf { m.optString("url") == url }
-            val key = listOf(body.optString("key").strip(), inside, known).firstOrNull { !it.isNullOrEmpty() } ?: throw Refused(tr("Falta la contraseña."))
-            m.put("url", url).put("key", key).put("last", 0).put("enabled", true)
+        secrets.edit(NAME) {
+            if (body.has("enabled")) put("enabled", body.optBoolean("enabled"))
+            if (body.has("url")) {
+                val (url, inside) = readAddress(body.optString("url"))
+                val known = optString("key").takeIf { optString("url") == url }
+                val key = listOf(body.optString("key").strip(), inside, known).firstOrNull { !it.isNullOrEmpty() } ?: throw Refused(tr("Falta la contraseña."))
+                put("url", url).put("key", key).put("last", 0).put("enabled", true)
+            }
         }
-        secrets[NAME] = m
         error = ""
         start()
         return json()
@@ -83,9 +84,11 @@ class Partner(
         } catch (e: Exception) { // también si el teléfono está lleno
             e.message ?: e.toString()
         }
-        val m = secrets[NAME]
-        val same = m.optString("url") == url && m.optString("key") == key
-        if (same && error.isEmpty()) secrets[NAME] = m.put("last", now())
+        var same = false
+        secrets.edit(NAME) {
+            same = optString("url") == url && optString("key") == key
+            if (same && error.isEmpty()) put("last", now())
+        }
         busy = false
         tell(sync.news)
         if (!same) start() // escogieron otra mientras tanto

@@ -22,7 +22,8 @@ internal fun InputStream.atMost(max: Int): ByteArray? {
 }
 
 /** Contesta a la página con las mismas rutas y el mismo JSON que surco.py. null: esa ruta no existe. */
-class Api(private val library: Library, private val store: Store, private val version: String, private val partner: Partner? = null) {
+class Api(private val library: Library, private val store: Store, private val version: String, private val partner: Partner? = null,
+    private val listens: Listens? = null) {
     fun get(path: String): String? = when (path) {
         "/api/library" -> library.json()
         "/api/status" -> status().toString()
@@ -35,6 +36,7 @@ class Api(private val library: Library, private val store: Store, private val ve
         "/api/meta" -> off().put("history", JSONArray()).put("job", false).toString()
         "/api/subsonic" -> off().toString()
         "/api/sync" -> partner?.json()?.toString()
+        "/api/listenbrainz" -> listens?.json()?.toString()
         else -> if (path.startsWith("/api/lyrics/")) lyrics(path.substring(12)).toString() else null
     }
 
@@ -65,6 +67,7 @@ class Api(private val library: Library, private val store: Store, private val ve
             "/api/playlists" -> listed(store.create(name(body), if (body.has("keys")) keys(body) else emptyList()))
             "/api/sync/config" -> partner?.set(body)
             "/api/sync/now" -> partner?.run { start(); json() }
+            "/api/listenbrainz/config" -> listens?.set(body)
             "/api/playlists/star" -> listed(store.star(keys(body), body.optBoolean("on", true)))
             else -> LIST_ACTION.find(path)?.let { m -> change(m.groupValues[1].toLong(), m.groupValues[2], body) }
         }

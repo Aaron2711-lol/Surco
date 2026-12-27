@@ -254,6 +254,7 @@ class MainActivity : Activity() {
         app.remote.tell()
         refresh()
         app.partner.wake()
+        app.listens.wake()
     }
 
     override fun onStop() {

@@ -12,7 +12,9 @@ import org.json.JSONObject
 import surco.core.Api
 import surco.core.Disc
 import surco.core.English
+import surco.core.Ear
 import surco.core.Library
+import surco.core.Listens
 import surco.core.Partner
 import surco.core.Rack
 import surco.core.Remote
@@ -32,7 +34,8 @@ class App : Application() {
     val files by lazy { PhoneFiles(this) }
     val store by lazy { Store(PhoneSql(this)) }
     val library: Library by lazy { Library(store, files) { main(::changed) } }
-    val api by lazy { Api(library, store, packageManager.getPackageInfo(packageName, 0).versionName ?: "", partner) }
+    private val version by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }
+    val api by lazy { Api(library, store, version, partner, listens) }
     val covers by lazy { Covers(this) }
 
     /** Android no copia esa carpeta a la nube ni a otro teléfono. */
@@ -48,6 +51,9 @@ class App : Application() {
         }
     }
 
+    /** La cuenta de ListenBrainz. */
+    val listens: Listens by lazy { Listens(secrets, store, version, go = { net.execute(it) }) { main { remote.say("complementos") } } }
+
     /** Lo que se ve en el coche. */
     val rack by lazy { Rack(library::shelf, api::playlists) }
 
@@ -60,7 +66,9 @@ class App : Application() {
     // Lo de abajo, solo desde el hilo principal
     val engine by lazy { PhoneEngine(this) }
     val remote: Remote by lazy {
-        Remote(engine, store, { library.shelf().tracks[it]?.pk }, { SystemClock.elapsedRealtime() / 1000.0 }, ::alarm) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
+        fun track(id: String) = library.shelf().tracks[id]
+        val ear = Ear({ track(it)?.song?.duration }, { System.currentTimeMillis() / 1000.0 }, { track(it)?.let(listens::began) }) { id, at -> track(id)?.let { listens.heard(it, at) } }
+        Remote(engine, store, { track(it)?.pk }, { SystemClock.elapsedRealtime() / 1000.0 }, ::alarm, ear) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
     }
 
     /** Cómo quiere el usuario el sonido. */
@@ -103,7 +111,7 @@ class App : Application() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val net = Executors.newSingleThreadExecutor() // aparte: una computadora que no contesta no debe detener lo demás
+    private val net = Executors.newSingleThreadExecutor() // aparte: esperar a alguien que no contesta no debe detener lo demás
     private val meet = Runnable { partner.start() }
 
     /** El usuario cambió una lista: se sincroniza cuando deje de moverle. */

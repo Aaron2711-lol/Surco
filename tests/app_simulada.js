@@ -12,7 +12,8 @@ const send=m=>setTimeout(()=>native.onmessage&&native.onmessage({data:typeof m==
 const state=x=>{save();if(hi)send({ev:'estado',v:s.v,i:s.i,suena:s.suena,t:time(),d:s.cola?D:0,...x})};
 const native=window.SurcoNative={onmessage:null,postMessage(txt){const m=JSON.parse(txt);app.log.push(m);
  if(m.op==='post'){const a=app.answer[m.path]||{};if(a.cancelado)return send({n:m.n,data:a});
-  if(m.path.startsWith('/api/sync/')){if(a.error)return send({n:m.n,data:a});Object.assign(app.sync,m.body,a);delete app.sync.key;return send({n:m.n,data:app.sync})}
+  const add=app.addons[m.path.replace(/\/\w+$/,'')];
+  if(add){if(a.error)return send({n:m.n,data:a});const {key,token,...rest}=m.body;Object.assign(add,rest,a);return send({n:m.n,data:add})}
   fetch(m.path,{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1','X-Puente':'1'},body:JSON.stringify({...m.body,...a})}).then(r=>r.json()).then(data=>send({n:m.n,data}));return}
  if(m.v!==undefined)s.v=m.v;
  if(m.op==='hola'){hi=true;state(s.cola?{cola:s.cola}:{});return}
@@ -33,12 +34,12 @@ const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  status:null,
  /* las listas que la app encontró en archivos del teléfono; una propia con el mismo nombre las tapa */
  files:[],
- /* cómo va el complemento de sincronizar; las pruebas lo cambian y mandan «complementos» */
- sync:{enabled:false,url:'',last:0,busy:false,error:''},
+ /* cómo van los complementos; las pruebas lo cambian y mandan «complementos» */
+ addons:{'/api/sync':{enabled:false,url:'',last:0,busy:false,error:''},'/api/listenbrainz':{enabled:false,user:'',waiting:0,busy:false,error:''}},
  /* lo que el usuario eligió en el selector de archivos de Android, por ruta de la API */
  answer:{}};
 const real=window.fetch;
 window.fetch=(p,o)=>{
  if(p==='/api/playlists'&&!(o&&o.body))return real(p,o).then(r=>r.json()).then(own=>new Response(JSON.stringify([...own,...app.files.filter(f=>!own.some(x=>x.name===f.name))])));
- const x=p==='/api/sync'?app.sync:app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
+ const x=app.addons[p]||app.status&&{'/api/status':app.status,'/api/library':{version:0,albums:[]}}[p];return x?Promise.resolve(new Response(JSON.stringify(x))):real(p,o)};
 }

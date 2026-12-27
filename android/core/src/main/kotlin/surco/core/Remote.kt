@@ -33,12 +33,13 @@ interface Engine {
 data class Saved(val ids: List<String>, val i: Int, val t: Double)
 
 /**
- * La conversación con la página: el contrato está en android/README.md. key da la clave de una pista, para contarla; now y wake son para Sleep.
+ * La conversación con la página: el contrato está en android/README.md. key da la clave de una pista, para contarla; now y wake son para Sleep;
+ * ear quiere saber qué se oye.
  * Todo se llama desde el mismo hilo.
  */
 class Remote(
     private val engine: Engine, private val store: Store, private val key: (String) -> String?, now: () -> Double = { 0.0 }, wake: (Double) -> Unit = {},
-    private val send: (String) -> Unit,
+    private val ear: Ear? = null, private val send: (String) -> Unit,
 ) {
     val sleep = Sleep(engine, now, wake) { tell() }
     private var v = 0
@@ -99,6 +100,7 @@ class Remote(
 
     private fun start(i: Int) {
         counted = false
+        ear?.fresh()
         engine.open(ids, i)
     }
 
@@ -127,14 +129,16 @@ class Remote(
     /** El reproductor cambió de pista. */
     fun moved() {
         counted = false
+        ear?.fresh()
         tell(news)
         news = false
     }
 
     /** Se llama cada segundo mientras suena, y al terminar una pista. Cuenta a los 30 segundos o al final. */
     fun heard(i: Int, t: Double, ended: Boolean = false) {
-        if (counted || !ended && t < 30) return
         val id = ids.getOrNull(i) ?: return
+        ear?.second(id)
+        if (counted || !ended && t < 30) return
         counted = true
         store.played(key(id) ?: return)
         say("contada", id)

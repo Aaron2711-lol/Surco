@@ -10,6 +10,7 @@ Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantal
 import base64, glob, json, math, os, random, re, shlex, shutil, socket, subprocess, tempfile, threading, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from array import array
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tests.base import surco, sample
 from tests.browser import Tab
 from tests.contrato import music
@@ -129,6 +130,44 @@ def session():
 
 def key(name):
     sh(f"input keyevent KEYCODE_{name}")
+
+
+def here():
+    """Con qué dirección ve el celular a esta computadora."""
+    return re.search(r"default via (\S+)", sh("ip route show table all"))[1]
+
+
+class Brainz(ThreadingHTTPServer):
+    """Un ListenBrainz de mentiras: contesta como dice su documentación y apunta en got lo que le mandan."""
+    daemon_threads = allow_reuse_address = True
+
+    def __init__(self, port=0):
+        got = self.got = []
+
+        class Page(BaseHTTPRequestHandler):
+            def do_GET(self):
+                ok = self.headers["Authorization"] == "Token bueno"
+                self.say({"code": 200, "message": "Token valid.", "valid": True, "user_name": "ana"} if ok else {"code": 200, "message": "Token invalid.", "valid": False})
+
+            def do_POST(self):
+                m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                got.append((m["listen_type"], [(x["track_metadata"]["track_name"], x.get("listened_at")) for x in m["payload"]], dict(self.headers)))
+                self.say({"status": "ok"})
+
+            def say(self, o):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(o).encode())
+
+            def log_message(self, *a):
+                pass
+        super().__init__(("0.0.0.0", port), Page)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.shutdown()
+        self.server_close()
 
 
 class Base(unittest.TestCase):
@@ -724,7 +763,7 @@ class Phone(Base):
         pc, phone = lambda: name(surco.pl_all()), lambda: name(self.page.js("fetch('/api/playlists').then(r=>r.json())"))
         plays = lambda: {t: x["plays"] for t, x in self.tracks().items() if x["plays"]}
         say, song = "document.querySelector('#pcSay').textContent", {t["title"]: t["pk"] for a in self.want["albums"] for t in a["tracks"]}
-        home = re.search(r"default via (\S+)", sh("ip route show table all"))[1]
+        home = here()
         with socket.socket() as s:
             s.bind(("0.0.0.0", 0))
             port = s.getsockname()[1]
@@ -779,6 +818,65 @@ class Phone(Base):
         self.page.tap("#setBtn")
         self.switch("#pcOn", False)
         self.page.wait("!document.querySelector('#pcBody').checkVisibility()")
+
+    def test_32_listenbrainz(self):
+        """Contra un ListenBrainz de mentiras: qué se manda, cuándo, y qué pasa sin conexión."""
+        site = Brainz()
+        port, say = site.server_address[1], "document.querySelector('#lbSay').textContent"
+        listens = lambda s: [x for kind, some, _ in s.got if kind != "playing_now" for x in some]
+        now = lambda s: [some[0][0] for kind, some, _ in s.got if kind == "playing_now"]
+        self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'post',n:1e6,path:'/api/listenbrainz/config',body:{{token:'bueno',url:'http://{here()}:{port}'}}}}))")
+        try:
+            self.page.tap("#setBtn")
+            self.page.wait(f"{say}==='Conectado como ana.'")
+            self.page.tap("#setBtn")
+            self.disc("Faro largo")
+            self.track(0)
+            self.now("Norte")
+            until("«Norte» en «escuchando ahora»", lambda: now(site) == ["Norte"])
+            self.seek(970)  # brincarla no es oírla
+            self.now("Sur")
+            self.assertEqual(listens(site), [])
+            start = time.time()
+            self.track(2)  # dura 4 s: cuenta a los 2
+            self.now("Este")
+            key("SLEEP")
+            until("«Este»", lambda: [x[0] for x in listens(site)] == ["Este"])
+            self.assertAlmostEqual(listens(site)[0][1], start, delta=3)
+            until("«Oeste», con la pantalla apagada", lambda: [x[0] for x in listens(site)] == ["Este", "Oeste"])
+            self.assertEqual([x for x in now(site) if x != "Sur"], ["Norte", "Este", "Oeste"])  # «Sur» sonó un instante
+            head = site.got[-1][2]
+            self.assertEqual((head["Authorization"], head["Content-Type"]), ("Token bueno", "application/json"))
+            self.assertRegex(head["User-Agent"], r"^Surco/\d\S* \( https://github\.com/\S+ \)$")
+            # sin conexión se guardan, y se van al volver a abrir la app
+            site.stop()
+            key("WAKEUP")
+            sh("wm dismiss-keyguard")
+            start = time.time()
+            self.track(2)
+            self.now("Oeste", timeout=15)
+            self.now("Oeste", playing=False, timeout=15)
+            self.page.js("document.querySelector('#rClose').click()")
+            self.page.tap("#setBtn")
+            self.page.wait(f"{say}==='Conectado como ana. No pude conectarme a ListenBrainz. 2 canciones esperan a que se puedan mandar.'")
+            site = Brainz(port)
+            key("HOME")
+            time.sleep(1)
+            self.launch()
+            until("las que esperaban", lambda: [x[0] for x in listens(site)] == ["Este", "Oeste"])
+            self.assertEqual([kind for kind, *_ in site.got], ["import"])
+            self.assertAlmostEqual(listens(site)[0][1], start, delta=3)
+            self.assertAlmostEqual(listens(site)[1][1] - listens(site)[0][1], 4, delta=1.1)
+            self.page.wait(f"{say}==='Conectado como ana.'")
+            self.assertNotIn("bueno", self.page.js("fetch('/api/listenbrainz').then(r=>r.text())"))
+        finally:
+            key("WAKEUP")
+            sh("wm dismiss-keyguard")
+            self.page.js("document.querySelector('#rClose').click();if(document.querySelector('#settings').checkVisibility())document.querySelector('#setBtn').click()")
+            self.page.tap("#setBtn")
+            self.switch("#lbOn", False)
+            self.page.wait("!document.querySelector('#lbBody').checkVisibility()")
+            site.stop()
 
     def test_31_the_link_of_the_code(self):
         """El botón de la página que abre el código QR trae los datos. Conectarse lo decide el usuario."""

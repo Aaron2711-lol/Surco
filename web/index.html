@@ -297,8 +297,8 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .sw{display:flex;align-items:center;gap:12px;cursor:pointer;font:700 17px/1.2 Archivo,sans-serif}
 .sw input{position:absolute;opacity:0;width:1px;height:1px}
 .sw span{flex:none;width:46px;height:26px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
-.sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--panel);transition:transform .2s}
-.sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(20px)}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:light-dark(var(--panel),var(--mute));transition:transform .2s}
+.sw input:checked+span{background:var(--ink)}.sw input:checked+span::after{transform:translateX(20px);background:var(--panel)}
 #sleepSay{margin-top:8px}.sound>div{margin-top:14px}.sound p{margin:6px 0 0;font-size:14px;max-width:62ch}.sound input[type=range]:not([hidden]){display:block;width:100%;margin-top:6px}
 .sw input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
 .relart{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px}
@@ -308,7 +308,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
 .relart input{width:18px;height:18px;accent-color:var(--ink)}
 .relart .none{padding:12px;color:var(--mute)}
 .addon .btns{margin-top:12px}.addon .field{margin-top:14px}
-#appAdd form{margin-top:14px}#appAdd form p{margin:0;font-size:14px}#appAdd .stats{margin:14px 0 0;font-size:14px}#appAdd .btns[hidden],#appAdd .stats:empty{display:none}
+#appAdd form{margin-top:14px}#appAdd form p{margin:0;font-size:14px}#appAdd a{color:inherit}#appAdd .stats{margin:14px 0 0;font-size:14px}#appAdd .btns[hidden],#appAdd .stats:empty{display:none}
 .rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .rels li{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
 .rels li.new{border-color:var(--ink)}
@@ -498,6 +498,19 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
         </form>
         <p class="stats" id="pcSay" role="status"></p>
         <div class="btns" id="pcBtns"><button class="btn ghost" id="pcNow">Sincronizar ahora</button><button class="btn ghost" id="pcEdit">Cambiar de computadora</button></div>
+       </div>
+      </section>
+      <section class="addon">
+       <label class="sw"><input type="checkbox" id="lbOn"><span aria-hidden="true"></span>ListenBrainz</label>
+       <p>Apunta lo que oyes en este teléfono en tu cuenta de ListenBrainz, un historial de música abierto: el título, el artista, el disco y la hora. Ese historial es público.</p>
+       <div id="lbBody" hidden>
+        <form id="lbForm">
+         <p><a href="https://listenbrainz.org/settings/">Copia tu token de la página de ListenBrainz</a> y pégalo aquí.</p>
+         <input class="field" name="token" placeholder="Token" aria-label="Token" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+         <div class="btns"><button class="btn">Conectar</button></div>
+        </form>
+        <p class="stats" id="lbSay" role="status"></p>
+        <div class="btns" id="lbBtns"><button class="btn ghost" id="lbEdit">Cambiar de cuenta</button></div>
        </div>
       </section>
      </section>
@@ -841,7 +854,7 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
-  else if(m.ev==='complementos')pcLoad();else if(m.ev==='conectar')pcFill(m.url);
+  else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
   else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca')poll();else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
@@ -869,19 +882,31 @@ if(APP){$('#sleepBtn').hidden=$('#sleepSay').hidden=false;napSay();setInterval((
 $('#sleepBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Pausar la música en')},
  ...[[15,tr('15 minutos')],[30,tr('30 minutos')],[45,tr('45 minutos')],[60,tr('1 hora')],[90,tr('Hora y media')]].map(([min,label])=>({label,fn:()=>appDo('dormir',{min})})),
  {label:tr('Al terminar la canción'),fn:()=>appDo('dormir',{fin:true})},...napAt?[{label:tr('No pausar'),fn:()=>appDo('dormir')}]:[]]));
-/* complemento del celular: sincronizar con la computadora. Lo hace la app; aquí se piden los datos y se dice cómo va */
-let pc={},pcEdit=false;
-async function pcLoad(){const was=pc;try{pc=await fetch('/api/sync').then(r=>r.json())}catch(e){return}pcDraw();
- if(was.busy&&!was.last&&pc.last){pcEdit=false;$('#pcForm').reset();pcDraw();toast(tr('Listo: tus listas, favoritos y reproducciones ya son los mismos en los dos lados.'))}}
-function pcDraw(){const form=!pc.last||pcEdit,host=(pc.url||'').replace('http://',''),on=!!pc.enabled||pcEdit,f=$('#pcForm');$('#pcOn').checked=on;$('#pcBody').hidden=!on;f.hidden=!form;$('#pcBtns').hidden=form;
- f.querySelector('button').disabled=$('#pcNow').disabled=pc.busy;if(form&&!f.url.value)f.url.value=host;
- $('#pcSay').textContent=pc.busy?pc.last?tr('Sincronizando…'):tr('Conectando…'):[pc.error||(pc.last?tr`Con ${host}.`:''),pc.last?tr`Última vez: ${whenEnd(pc.last)}.`:''].join(' ').trim()}
-async function pcSet(path,body){const r=await api('/api/sync/'+path,body);if(r.error&&r.enabled===undefined){toast(r.error);return}pc=r;pcDraw()}
-function pcFill(url){const [host,key]=url.replace(/^\w+:\/\//,'').split('#'),f=$('#pcForm');pcEdit=true;setView('set');pcDraw();f.url.value=host.replace(/\/$/,'');f.key.value=decodeURIComponent(key||'');f.scrollIntoView({block:'center'})}
-$('#pcOn').addEventListener('change',e=>{pcEdit=false;pcSet('config',{enabled:e.target.checked})});
-$('#pcForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;pcEdit=false;pcSet('config',{url:f.url.value.trim(),key:f.key.value.trim()})});
-$('#pcNow').addEventListener('click',()=>pcSet('now',{}));
-$('#pcEdit').addEventListener('click',()=>{pcEdit=true;pcDraw();$('#pcForm').key.focus()});
+/* complementos del celular. Los lleva la app: aquí se piden los datos y se dice cómo van. draw recibe también cómo estaba antes */
+const addon=(path,draw)=>{const a={st:{},edit:false,now(s){const was=a.st;a.st=s;draw(s,a,was)},
+ async load(){try{a.now(await fetch(path).then(r=>r.json()))}catch(e){}},
+ async set(act,body){const r=await api(path+'/'+act,body);if(r.error&&r.enabled===undefined){toast(r.error);return}a.edit=false;a.now(r)}};return a};
+/* sincronizar con la computadora */
+const pc=addon('/api/sync',(s,a,was)=>{const f=$('#pcForm'),host=(s.url||'').replace('http://','');
+ if(was.busy&&!was.last&&s.last){a.edit=false;f.reset();toast(tr('Listo: tus listas, favoritos y reproducciones ya son los mismos en los dos lados.'))}
+ const form=!s.last||a.edit,on=!!s.enabled||a.edit;$('#pcOn').checked=on;$('#pcBody').hidden=!on;f.hidden=!form;$('#pcBtns').hidden=form;
+ f.querySelector('button').disabled=$('#pcNow').disabled=s.busy;if(form&&!f.url.value)f.url.value=host;
+ $('#pcSay').textContent=s.busy?s.last?tr('Sincronizando…'):tr('Conectando…'):[s.error||(s.last?tr`Con ${host}.`:''),s.last?tr`Última vez: ${whenEnd(s.last)}.`:''].join(' ').trim()});
+$('#pcOn').addEventListener('change',e=>{pc.edit=false;pc.set('config',{enabled:e.target.checked})});
+$('#pcForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;pc.set('config',{url:f.url.value.trim(),key:f.key.value.trim()})});
+$('#pcNow').addEventListener('click',()=>pc.set('now',{}));
+$('#pcEdit').addEventListener('click',()=>{pc.edit=true;pc.now(pc.st);$('#pcForm').key.focus()});
+/* abrieron el enlace del código QR: se ponen los datos y nada más */
+function pcFill(url){const [host,key]=url.replace(/^\w+:\/\//,'').split('#'),f=$('#pcForm');pc.edit=true;setView('set');pc.now(pc.st);
+ f.url.value=host.replace(/\/$/,'');f.key.value=decodeURIComponent(key||'');f.scrollIntoView({block:'center'})}
+/* lo que se escucha, en la cuenta de ListenBrainz */
+const lb=addon('/api/listenbrainz',(s,a,was)=>{const f=$('#lbForm');if(s.user&&(!was.user||was.busy&&!s.busy&&!s.error))f.reset();
+ const form=!s.user||a.edit;$('#lbOn').checked=s.enabled;$('#lbBody').hidden=!s.enabled;f.hidden=!form;$('#lbBtns').hidden=form;f.querySelector('button').disabled=s.busy;
+ $('#lbSay').textContent=s.busy?tr('Conectando…'):[s.user&&tr`Conectado como ${s.user}.`,s.error,s.waiting&&many(s.waiting,'1 canción espera a que se pueda mandar.','{0} canciones esperan a que se puedan mandar.')].filter(Boolean).join(' ')});
+$('#lbOn').addEventListener('change',e=>{lb.edit=false;lb.set('config',{enabled:e.target.checked})});
+$('#lbForm').addEventListener('submit',e=>{e.preventDefault();lb.set('config',{token:e.target.token.value.trim()})});
+$('#lbEdit').addEventListener('click',()=>{lb.edit=true;lb.now(lb.st);$('#lbForm').token.focus()});
+const addons=()=>{pc.load();lb.load()};
 if(APP)$('#appAdd').hidden=false;
 /* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
 function usb(m){const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
@@ -1265,7 +1290,7 @@ setTheme(document.documentElement.dataset.theme||'');
 function setSort(m){sortMode=m;$$('#sort button').forEach(x=>{const on=x.dataset.s===m;x.setAttribute('aria-pressed',on);if(on)$('#sortBtn span').textContent=x.textContent});try{localStorage.setItem('surco.sort',m)}catch(e){}}
 /* la configuración es una vista más, pero no se queda guardada, y al salir se vuelve a donde se estaba */
 let before='shelf';
-function drawSet(){if(APP){pcLoad();return}drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
+function drawSet(){if(APP){addons();return}drawDirs();drawM3u();$('#setBtn').classList.remove('dot');try{localStorage.setItem('surco.addonsSeen','1')}catch(e){}
  $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();
  $('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();
  $('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled;

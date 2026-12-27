@@ -200,6 +200,12 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
         }
     }
 
+    // ---------- lo que falta mandar a ListenBrainz
+    fun listen(body: String) = note("INSERT INTO listens(body) VALUES(?)", body)
+    fun listens(max: Int) = sql.query("SELECT id,body FROM listens ORDER BY id LIMIT ?", max) { Kept(it.long(0), it.text(1)!!) }
+    fun waiting() = sql.query("SELECT COUNT(*) FROM listens") { it.long(0).toInt() }.first()
+    fun sent(some: List<Kept>) = sql.atomic { for (k in some) sql.run("DELETE FROM listens WHERE id=?", k.id) }
+
     internal companion object {
         val LOUDNESS = listOf("gain", "peak", "album_gain", "album_peak")
         val TABLES = listOf(
@@ -214,6 +220,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
             "CREATE TABLE IF NOT EXISTS saved(key TEXT PRIMARY KEY, value TEXT)",
             "CREATE TABLE IF NOT EXISTS twins(list INTEGER PRIMARY KEY, far TEXT, made TEXT, name TEXT, far_name TEXT, items TEXT, far_items TEXT)",
             "CREATE TABLE IF NOT EXISTS shared(key TEXT PRIMARY KEY, n INTEGER)",
+            "CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)",
         )
     }
 }
