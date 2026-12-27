@@ -53,6 +53,22 @@ class Phone(PageBase):
         self.b.wait(f"{tall}<650")  # le deja su lugar a la barra
         self.b.wait("document.querySelector('.spine[data-id]').getBoundingClientRect().bottom<=document.querySelector('#bar').getBoundingClientRect().top")
 
+    def test_the_turning_disc_is_light(self):
+        """Es lo que más hace trabajar al teléfono. Gira a 30 pasos por segundo aunque la pantalla dé 120, sin nada alrededor que haya que
+        calcular en cada uno; y si la letra lo tapa, no gira."""
+        self.play(); self.now("Uno")
+        style = lambda sel, p: self.b.js(f"getComputedStyle(document.querySelector('#deck {sel}')).{p}")
+        self.assertEqual((style(".disc", "animationTimingFunction"), style(".vinyl", "filter")), ("steps(54)", "none"))
+        self.assertEqual(style(".disc", "animationPlayState"), "running")
+        self.b.tap("#rLyr")
+        self.hidden("#lyr", False)
+        covered = self.b.js("""{const d=document.querySelector('#deck .disc').getBoundingClientRect(),l=document.querySelector('#lyr').getBoundingClientRect();
+          l.left<=d.left&&l.right>=d.right&&l.top<=d.top}""")
+        self.assertEqual(covered, self.screen["width"] < 500)  # acostado, la letra va a un lado
+        self.assertEqual(style(".disc", "animationPlayState"), "paused" if covered else "running")
+        self.b.tap("#lyClose")
+        self.assertEqual(style(".disc", "animationPlayState"), "running")
+
     def test_menu(self):
         side = "getComputedStyle(document.querySelector('#side')).visibility"
         self.assertEqual(self.b.js(side), "hidden")

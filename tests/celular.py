@@ -590,6 +590,47 @@ class Phone(Base):
         self.assertEqual(sh(f"pidof {APP}"), pid)
         self.now("Norte")
 
+    def test_44_the_hidden_page_gives_up_its_memory(self):
+        """Fuera de la vista, si a Android le falta memoria suelta la página antes que la música, y la app no la abre hasta que se vuelve a ver."""
+        page = lambda: sh("ps -A -o PID,NAME | grep 'webview:sandboxed'").strip().split(" ")[0]
+        self.play()
+        self.now("Norte")
+        app, was = sh(f"pidof {APP}"), page()
+        key("HOME")
+        until("que Android pueda prescindir de la página", lambda: int(sh(f"su 0 cat /proc/{was}/oom_score_adj")) >= 900)
+        self.assertLess(int(sh(f"su 0 cat /proc/{app}/oom_score_adj")), 300)
+        sh(f"su 0 kill -9 {was}")
+        time.sleep(3)
+        self.assertEqual(page(), "")
+        self.sounds("Norte")
+        sh("cmd uimode night yes")  # y mientras no está, el teléfono puede cambiar
+        try:
+            type(self).page = self.page.close()
+            self.launch()
+            self.assertEqual(sh(f"pidof {APP}"), app)
+            self.now("Norte")
+            self.assertEqual(self.page.js("getComputedStyle(document.body).backgroundColor"), "rgb(19, 18, 16)")
+        finally:
+            sh("cmd uimode night no")
+        self.page.wait("getComputedStyle(document.body).backgroundColor==='rgb(242, 239, 233)'")
+
+    def test_45_saving_battery(self):
+        """Con el ahorro de batería de Android el disco no gira: es lo que más hace trabajar al teléfono."""
+        spin = "getComputedStyle(document.querySelector('#deck .disc')).animationPlayState"
+        self.play()
+        self.now("Norte")
+        self.assertEqual(self.page.js(spin), "running")
+        self.addCleanup(lambda: sh("cmd power set-mode 0; cmd battery reset"))
+        sh("cmd battery unplug; cmd battery set level 50; cmd battery set status 3")  # el celular virtual no tiene, y sin batería no hay ahorro
+        sh("cmd power set-mode 1")
+        self.page.wait(f"{spin}==='paused'")
+        sh("cmd power set-mode 0")
+        self.page.wait(f"{spin}==='running'")
+        key("HOME")
+        sh("cmd power set-mode 1")  # o cambió mientras no se veía
+        self.launch()
+        self.page.wait(f"{spin}==='paused'")
+
     def test_15_damaged_file_is_skipped(self):
         """Un archivo que no suena se avisa y la música sigue con la que viene."""
         bad = os.path.join(self.d, "mala.mp3")

@@ -72,9 +72,22 @@ Todos los mensajes son JSON en texto.
 | `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
 | `{ev:"sonido", parejo, mezcla, medidas, pistas}` | Cómo quedó el sonido, y cuántas de las pistas traen su volumen medido. Se manda al saludar, al cambiarlo y cuando cambia la biblioteca |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
+| `{ev:"ahorro", on}` | El teléfono está ahorrando batería: el disco y las barritas se quedan quietos. Se manda al saludar, al volver a la app y cuando cambia |
 | `{ev:"complementos"}` | Cambió cómo va un complemento: la página lo vuelve a preguntar |
 | `{ev:"conectar", url}` | Abrieron un enlace `surco://dirección/#contraseña`. La página pone los datos en el formulario; conectarse lo decide el usuario |
 | `{ev:"pantalla", pliegue, camaras}` | Por dónde se dobla el teléfono, `{eje, de, a, separa}`, y qué tapan las cámaras de afuera, `[x, y, ancho, alto]`: en píxeles de la pantalla, contados desde la esquina de la página. `null` si no hay. Se manda al saludar y cuando cambia |
+
+## Que gaste poca batería
+
+Con la pantalla apagada, la app solo lee y decodifica. Con ella encendida lo caro es dibujar: cada cuadro cuesta casi lo mismo, aunque solo cambie un número. Por eso:
+
+- **El reloj se pinta una vez por segundo** (`AppPlayer.tick`) y la letra, cuando le toca a la línea que sigue. Nada sigue a la música con `requestAnimationFrame` ni con `setInterval`.
+- **El disco gira a 30 pasos por segundo**, aunque la pantalla dé 120, y sin `filter` a su alrededor: una sombra hecha así se vuelve a calcular en cada paso, y una con `box-shadow`, no. Se queda quieto si la letra lo tapa y con el ahorro de batería de Android.
+- **Fuera de la vista, la página es prescindible** (`setRendererPriorityPolicy`). Si falta memoria, Android la cierra antes que la música, y la app la abre otra vez cuando se vuelve a ver.
+
+Android puede dejarle la decodificación al chip de audio («audio offload»), pero no con FLAC, y no se lleva con el volumen parejo, la mezcla ni la salida exacta. No se usa.
+
+Para medir, `dumpsys gfxinfo <paquete>` dice cuántos cuadros van («Total frames rendered») y `/proc/<pid>/task/*/schedstat`, cuánto procesador. Un celular virtual dibuja sin tarjeta gráfica: sirve para comparar dos versiones, no para saber cuánta batería se va. Y las pruebas lo dejan sin animaciones; para medirlas, `settings put global animator_duration_scale 1`.
 
 ## Teléfonos que se doblan
 

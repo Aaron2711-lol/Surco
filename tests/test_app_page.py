@@ -44,6 +44,35 @@ class App(PageBase):
         # ni audio en la página, ni la conexión que mantiene vivo el servidor de escritorio
         self.assertFalse([u for _, u in self.b.urls if "/audio/" in u or "/api/alive" in u])
 
+    def test_draws_only_what_changes(self):
+        """Cada dibujo gasta batería: la hora va de segundo en segundo, y la letra, de línea en línea."""
+        self.b.js("{const f=requestAnimationFrame;window.loops=0;window.requestAnimationFrame=c=>{loops++;return f(c)}}")
+        self.play()
+        self.now("Uno")
+        self.b.tap("#bLyr")
+        self.b.wait("(document.querySelector('.ln.on')||{}).textContent==='0:00: Primera línea'")
+        self.b.js("""window.loops=0;window.drawn=[];new MutationObserver(()=>drawn.push([performance.now(),document.querySelector('#bCur').textContent]))
+          .observe(document.querySelector('#bSeek'),{attributes:true,attributeFilter:['style']})""")
+        self.b.wait("(document.querySelector('.ln.on')||{}).textContent==='0:04: Segunda línea'")
+        self.b.wait("document.querySelector('#bCur').textContent==='0:07'")
+        drawn = self.b.js("drawn")
+        self.assertEqual([t for _, t in drawn], [f"0:0{i}" for i in range(8 - len(drawn), 8)])  # ni uno repetido ni uno que falte
+        self.assertLess(abs((drawn[-1][0] - drawn[0][0]) / (len(drawn) - 1) - 1000), 60)
+        self.assertEqual(self.b.js("loops"), 0)
+        self.seek(0)  # hacia atrás no espera a la línea que seguía
+        self.b.wait("(document.querySelector('.ln.on')||{}).textContent==='0:00: Primera línea'", 1)
+
+    def test_battery_saver_stops_the_disc(self):
+        """Con el ahorro de batería de Android, lo que se mueve todo el tiempo se queda quieto."""
+        self.play()
+        self.now("Uno")
+        spin = "getComputedStyle(document.querySelector('#deck .disc')).animationPlayState"
+        self.assertEqual(self.b.js(spin), "running")
+        self.send({"ev": "ahorro", "on": True})
+        self.b.wait(f"{spin}==='paused'")
+        self.send({"ev": "ahorro", "on": False})
+        self.b.wait(f"{spin}==='running'")
+
     def test_desktop_only_controls_are_hidden(self):
         self.play()
         self.now("Uno")

@@ -4,14 +4,18 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Insets
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -74,8 +78,7 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
         paint()
-        val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
-        if (version < OLDEST || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) outdated() else open()
+        if (old) outdated() // si no, la página se abre al verse la ventana
         if (state == null) asked(intent) // al rehacerse la ventana llega otra vez el mismo
     }
 
@@ -115,6 +118,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** El WebView del teléfono es muy viejo para la página: en su lugar va un aviso. */
+    private val old by lazy {
+        val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        version < OLDEST || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    }
+
     @SuppressLint("SetJavaScriptEnabled") // es la página de Surco, y no puede cargar otra
     private fun open() {
         if (packageName.endsWith(".prueba")) WebView.setWebContentsDebuggingEnabled(true)
@@ -126,9 +135,10 @@ class MainActivity : Activity() {
         w.setBackgroundColor(getColor(R.color.fondo))
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
+        w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true) // si falta memoria y no se ve, que se vaya antes que la música
         w.webViewClient = Site(app) {
             close()
-            open()
+            if (player != null) open() // si no se ve, espera a onStart
         }
         WebViewCompat.addWebMessageListener(w, "SurcoNative", setOf(Site.ORIGIN)) { _, message, _, _, reply -> hear(message.data ?: "", reply) }
         frame.addView(w)
@@ -162,6 +172,7 @@ class MainActivity : Activity() {
             "hola" -> {
                 app.page = { s: String -> to.postMessage(s) }.also { talk = it }
                 tellScreen()
+                tellThrift()
                 app.remote.receive(m)
                 app.usb?.tell()
                 app.tellTaste()
@@ -292,6 +303,15 @@ class MainActivity : Activity() {
         if (app.page === talk) talk?.invoke(screen(bend, cameras, frame.paddingLeft, frame.paddingTop))
     }
 
+    // ---------- con el ahorro de batería, la página deja quieto lo que se mueve todo el tiempo
+    private val thrift = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = tellThrift()
+    }
+
+    private fun tellThrift() {
+        if (app.page === talk) talk?.invoke(JSONObject().put("ev", "ahorro").put("on", getSystemService(PowerManager::class.java).isPowerSaveMode).toString())
+    }
+
     // ---------- «atrás», ir y venir, girar y cambiar de tema
     private fun back() {
         if (app.page == null) moveTaskToBack(true) else app.remote.say("atras")
@@ -305,6 +325,9 @@ class MainActivity : Activity() {
         // Mientras la ventana esté a la vista, el reproductor existe. Al sonar, se queda solo.
         player = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlayerService::class.java))).buildAsync()
         folds.addWindowLayoutInfoListener(this, mainExecutor, folded)
+        registerReceiver(thrift, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        if (web == null && !old) open()
+        tellThrift()
         app.remote.tell()
         refresh()
         app.partner.wake()
@@ -315,6 +338,7 @@ class MainActivity : Activity() {
         player?.let(MediaController::releaseFuture)
         player = null
         folds.removeWindowLayoutInfoListener(folded)
+        unregisterReceiver(thrift)
         super.onStop()
     }
 
@@ -325,8 +349,8 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(new: Configuration) {
         super.onConfigurationChanged(new)
-        val w = web ?: return recreate() // el aviso de abajo no sabe cambiar de tema
-        w.settings.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
+        if (old) return recreate() // el aviso de abajo no sabe cambiar de tema
+        web?.settings?.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
         frame.requestApplyInsets()
         paint()
     }
@@ -339,7 +363,7 @@ class MainActivity : Activity() {
         window.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
     }
 
-    /** El WebView del teléfono es muy viejo para la página. */
+    /** El aviso, y el botón para actualizarlo. */
     private fun outdated() {
         val pad = (24 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this)

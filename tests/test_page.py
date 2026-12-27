@@ -281,7 +281,7 @@ class Desktop(PageBase):
         self.b.wait("(document.querySelector('.ln.on')||{}).textContent==='0:00: Primera línea'")
         self.b.tap('.ln[data-t="8"]')
         self.b.wait("(document.querySelector('.ln.on')||{}).textContent==='0:08: Tercera línea'")
-        self.assertGreaterEqual(self.cur(), 7)
+        self.b.wait("document.querySelector('#bCur').textContent==='0:08'")
         self.b.key("Escape", vk=27)
         self.assertTrue(self.b.js("document.querySelector('#lyr').hidden&&!document.querySelector('#rec').hidden"))
         self.b.key("Escape", vk=27)

@@ -18,6 +18,7 @@ BAD = """((sel,min)=>{const bad=[],R=[...document.querySelectorAll(sel)].filter(
   for(const b of R.slice(i+1))if(Math.min(a.X,b.X)-Math.max(a.x,b.x)>1&&Math.min(a.Y,b.Y)-Math.max(a.y,b.y)>1)bad.push(a.n+' y '+b.n+' se enciman')}
  return bad})(%s,%d)"""
 BIG = "document.body.classList.contains('big')"
+SPIN = "getComputedStyle(document.querySelector('#bCover .disc')).animationPlayState"
 
 
 class FoldBase(PageBase):
@@ -433,9 +434,11 @@ class Half(FoldBase):
                 self.size(w, h)
                 self.fold("h", a, b)
                 self.b.wait(BIG)
+                self.assertEqual(self.b.js(SPIN), "running")
                 self.b.tap("#bLyr")
                 self.lyrics()
                 self.assertEqual(self.box("#lyr"), [0, 0, w, a])
+                self.assertEqual(self.b.js(SPIN), "paused")  # la letra lo tapa: girar sería gastar batería para nadie
                 self.assertTrue(self.b.js(BIG))
                 self.b.wait("!!document.querySelector('.ln.on')")
                 self.b.tap("#bPlay")  # los controles siguen a la mano
@@ -444,6 +447,7 @@ class Half(FoldBase):
                 self.now("Uno")
                 self.b.tap("#bLyr")
                 self.sees("#lyr", False)
+                self.assertEqual(self.b.js(SPIN), "running")
                 self.assertTrue(self.b.js(BIG))
                 self.flat()
 

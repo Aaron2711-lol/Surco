@@ -110,7 +110,7 @@ body.dragging .wall::after{content:"Suelta la carpeta";position:absolute;inset:1
 .stage{display:grid;place-items:center;overflow:hidden;padding:24px}
 .deck{--s:clamp(200px,min(58vh,calc((100vw - 460px)/1.7)),560px);--out:.5;position:relative;width:calc(var(--s)*(1 + var(--out)));height:var(--s)}
 .sleeve{position:absolute;inset:0 auto auto 0;width:var(--s);height:var(--s);z-index:2;background:var(--bg2) center/cover;box-shadow:0 30px 60px -24px rgb(0 0 0/.6),inset 0 0 0 1px rgb(255 255 255/.06);animation:rise .5s ease both}
-.vinyl{position:absolute;top:2%;left:2%;width:96%;width:calc(var(--s)*.96);height:calc(var(--s)*.96);border-radius:50%;transform:translateX(0);transition:transform .8s cubic-bezier(.2,.7,.2,1) .15s;filter:drop-shadow(0 20px 30px rgb(0 0 0/.45))}
+.vinyl{position:absolute;top:2%;left:2%;width:96%;width:calc(var(--s)*.96);height:calc(var(--s)*.96);border-radius:50%;transform:translateX(0);transition:transform .8s cubic-bezier(.2,.7,.2,1) .15s;box-shadow:0 20px 60px rgb(0 0 0/.45)}
 :is(.rec.open,.big .bc) .vinyl{transform:translateX(calc(var(--s)*var(--out)))}
 .disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,transparent 0 31%,#111 31.3% 33%,transparent 33.5%),repeating-radial-gradient(circle,#0d0d0d 0 1.2px,#1b1b1b 1.6px 2.8px);animation:spin 1.8s linear infinite;animation-play-state:paused}
 .lbl{position:absolute;inset:34%;border-radius:50%;background:#333 center/cover;box-shadow:0 0 0 2px #0b0b0b}
@@ -377,6 +377,7 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  .spine:hover{transform:rotate(180deg)}.slab:hover{transform:none}
  .spine.out{transform:rotate(180deg) translateY(14px)}
  .peek{width:min(230px,56vw,44vh)}.peek.show{pointer-events:auto}
+ .disc{animation-timing-function:steps(54)}.eq i{animation-timing-function:steps(9,jump-none)} /* 30 y 10 dibujos por segundo: la pantalla da hasta 120, y cada uno gasta batería */
  .peek b{margin:0;padding:9px 11px 10px;background:var(--panel);text-shadow:none;font:700 14px/1.25 Archivo,sans-serif;box-shadow:0 18px 40px -12px rgb(0 0 0/.5)}
  .peek b span{display:block;font:400 13px/1.3 "Courier Prime",monospace;color:var(--mute)}
  .ctl button,.round{width:48px;height:48px}.more{width:48px;height:48px}
@@ -385,6 +386,9 @@ body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican
  input[type=range]{height:44px}
  input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
 }
+/* lo que se mueve todo el tiempo descansa si el teléfono ahorra batería, o si la letra lo tapa */
+[data-calm] :is(.disc,.eq i),[data-fold=h] body:has(.lyr:not([hidden])) :is(.disc,.eq i){animation-play-state:paused!important}
+@media (hover:none) and (max-width:440px){body:has(.lyr:not([hidden])) :is(.disc,.eq i){animation-play-state:paused!important}}
 /* celular: el estante llena la pantalla y el panel de la izquierda es un menú */
 @media (hover:none) and (max-width:860px),(hover:none) and (max-height:500px){
  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh;min-height:0}
@@ -852,11 +856,13 @@ $('#stage').addEventListener('click',e=>{if(e.target.id==='stage')closeAlbum()})
 /* ---------- reproducción ---------- */
 /* se usa como un <audio>, pero quien suena es la app. Si ella cambia de pista sola (terminó, o la cambiaron en la pantalla de bloqueo), avisa con «track» */
 class AppPlayer extends EventTarget{
- paused=true;duration=NaN;volume=1;src='app';t0=0;at=0;
- constructor(){super();setInterval(()=>{if(!this.paused&&!document.hidden)this.say('timeupdate')},250)}
+ paused=true;duration=NaN;volume=1;src='app';t0=0;at=0;wake=0;
+ constructor(){super();document.addEventListener('visibilitychange',()=>{this.say('timeupdate');this.tick()})}
  say(n,detail){this.dispatchEvent(new CustomEvent(n,{detail}))}
- clock(t){this.t0=t;this.at=performance.now()}
- turn(paused){if(this.paused!==paused){this.paused=paused;this.say(paused?'pause':'play')}}
+ /* cada dibujo gasta batería: solo cuando cambia el segundo */
+ tick(){clearTimeout(this.wake);if(!this.paused&&!document.hidden)this.wake=setTimeout(()=>{this.say('timeupdate');this.tick()},1005-this.currentTime%1*1000)}
+ clock(t){this.t0=t;this.at=performance.now();this.tick()}
+ turn(paused){if(this.paused!==paused){this.paused=paused;this.tick();this.say(paused?'pause':'play')}}
  get currentTime(){return this.paused?this.t0:Math.min(this.t0+(performance.now()-this.at)/1000,this.duration||Infinity)}
  set currentTime(t){this.clock(t);appDo('ir',{t});this.say('timeupdate');this.say('seeked')}
  async play(){this.clock(this.currentTime);this.turn(false);appDo('play')}
@@ -905,7 +911,7 @@ function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);
 const MS=!APP&&navigator.mediaSession; /* en el celular, la pantalla de bloqueo es cosa de la app */
 function session(){if(!MS||!cur)return;const {al,t}=cur,u=coverUrl(al);try{MS.metadata=new MediaMetadata({title:t.title,artist:t.artist||al.artist,album:al.title,artwork:u?[{src:location.origin+u,sizes:'512x512'}]:[]})}catch(e){}}
 if(MS){const set=(a,f)=>{try{MS.setActionHandler(a,f)}catch(e){}};set('play',()=>au.play());set('pause',()=>au.pause());set('previoustrack',()=>next(-1));set('nexttrack',()=>next(1));set('seekto',d=>{au.currentTime=d.seekTime})}
-au.addEventListener('play',()=>{syncDeck();lyKick()});au.addEventListener('pause',syncDeck);au.addEventListener('seeked',()=>lyKick());
+au.addEventListener('play',()=>{syncDeck();lyTick()});au.addEventListener('pause',syncDeck);au.addEventListener('seeked',()=>lyTick());document.addEventListener('visibilitychange',()=>lyTick());
 au.addEventListener('ended',()=>{count();next(1)});au.addEventListener('track',e=>{const fix=follow(e.detail);take();drawNow();syncDeck();if(fix)au.sync()});
 au.addEventListener('loadedmetadata',()=>{if(cur&&!cur.t.duration){cur.t.duration=au.duration;drawTracks()}$('#bDur').textContent=fmtT(au.duration)});
 au.addEventListener('error',()=>{if(cur&&au.src)unsupported(cur.t)});
@@ -960,7 +966,7 @@ if(APP){document.body.classList.add('inapp');
  APP.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){}if(!m)return;const x=tById.get(m.id);
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
-  else if(m.ev==='pantalla')pose(m);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
+  else if(m.ev==='pantalla')pose(m);else if(m.ev==='ahorro')root.toggleAttribute('data-calm',m.on);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
   else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
@@ -1046,10 +1052,10 @@ document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='E
 /* ---------- letras ---------- */
 const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const LYSRC={lrclib:'LRCLIB',lrc:tr('archivo .lrc junto a la pista'),txt:tr('archivo .txt junto a la pista'),sylt:tr('etiqueta SYLT'),uslt:tr('etiqueta USLT'),vorbis:tr('etiqueta LYRICS'),mp4:tr('etiqueta ©lyr')};
-let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyRaf=0,lyOpener=null;
+let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyNext=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
 function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;grow();lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
-function closeLyrics(){lyr.hidden=true;grow();lyPressed();cancelAnimationFrame(lyRaf);lyRaf=0;if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
+function closeLyrics(){lyr.hidden=true;grow();lyPressed();clearTimeout(lyNext);if(lyOpener&&lyOpener.isConnected&&lyOpener.focus)lyOpener.focus({preventScroll:true})}
 const toggleLyrics=()=>lyr.hidden?openLyrics():closeLyrics();
 function lyEmpty(h,p){lyBody.innerHTML=`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${esc(h)}</h3><p>${esc(p)}</p></div></div>`}
 async function lyLoad(){if(lyr.hidden)return;
@@ -1069,17 +1075,16 @@ function lyActs(){const d=lyData,el=$('#lyAct');if(!el)return;let h='';
   if(cur.al.tracks.length>1)h+=`<button class="pill" data-lyall${lyNet.job?' disabled':''}>${lyNet.job?tr`Buscando ${num(lyNet.done)} de ${num(lyNet.total)}…`:tr('Buscar y guardar las que faltan en este disco')}</button>`}
  el.innerHTML=h}
 function lyDraw(){const d=lyData;$('#lySrc').textContent=d.source&&(d.synced.length||d.plain)?tr`Fuente: ${LYSRC[d.source]||d.source}`+(d.synced.length?' · '+tr('sincronizada'):'')+(d.saved?' · '+tr('guardada en el archivo'):''):'';lyActs();
- if(d.synced.length){lyBody.innerHTML=`<ol class="lines">${d.synced.map((l,i)=>`<li><button class="ln${l.line?'':' gap'}" data-t="${l.t}"><span class="sr">${fmtT(l.t)}: </span>${l.line?esc(l.line):'♪'}</button></li>`).join('')}</ol>`;lyBody.scrollTop=0;lyKick();return}
+ if(d.synced.length){lyBody.innerHTML=`<ol class="lines">${d.synced.map((l,i)=>`<li><button class="ln${l.line?'':' gap'}" data-t="${l.t}"><span class="sr">${fmtT(l.t)}: </span>${l.line?esc(l.line):'♪'}</button></li>`).join('')}</ol>`;lyBody.scrollTop=0;lyTick();return}
  if(d.plain){lyBody.innerHTML=`<p class="plain">${esc(d.plain)}</p>`;lyBody.scrollTop=0;return}
  lyEmpty(tr('Esta pista no tiene letra'),d.note||d.netNote||tr('No trae letra en sus etiquetas. Puedes poner un archivo .lrc o .txt con el mismo nombre que la pista, en su carpeta.'))}
-function lyKick(){if(!lyRaf&&!lyr.hidden&&lyData&&lyData.synced.length)lyRaf=requestAnimationFrame(lyTick)}
-function lyTick(){lyRaf=0;if(lyr.hidden||!lyData||!lyData.synced.length||!cur||lyFor!==cur.t.id)return;
+function lyTick(){clearTimeout(lyNext);if(lyr.hidden||document.hidden||!lyData||!lyData.synced.length||!cur||lyFor!==cur.t.id)return;
  const L=lyData.synced,now=au.currentTime+.12;let lo=0,hi=L.length-1,k=-1;while(lo<=hi){const m=lo+hi>>1;if(L[m].t<=now){k=m;lo=m+1}else hi=m-1}
- if(k!==lyIdx)lySet(k);if(!au.paused)lyRaf=requestAnimationFrame(lyTick)}
+ if(k!==lyIdx)lySet(k);if(!au.paused&&L[k+1])lyNext=setTimeout(lyTick,Math.max(20,(L[k+1].t-now)*1000))} /* duerme hasta la línea que sigue */
 function lySet(k){const B=lyBody.querySelectorAll('.ln'),old=B[lyIdx];if(old){old.classList.remove('on');old.removeAttribute('aria-current')}lyIdx=k;const b=B[k];if(!b)return;
  b.classList.add('on');b.setAttribute('aria-current','true');
  if(Date.now()-lyHold>3000)lyBody.scrollTo({top:b.offsetTop-lyBody.clientHeight/2+b.offsetHeight/2,behavior:reduceMotion.matches?'auto':'smooth'})}
-lyBody.addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b||!cur)return;au.currentTime=+b.dataset.t;if(au.paused)au.play().catch(()=>{});lyHold=0;lyKick()});
+lyBody.addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b||!cur)return;au.currentTime=+b.dataset.t;if(au.paused)au.play().catch(()=>{});lyHold=0;lyTick()});
 ['wheel','touchmove'].forEach(ev=>lyBody.addEventListener(ev,()=>{lyHold=Date.now()},{passive:true}));
 lyBody.addEventListener('keydown',e=>{if(/^(Arrow|Page|Home|End|Tab)/.test(e.key))lyHold=Date.now()});
 if(window.ResizeObserver)new ResizeObserver(()=>{if(!grown())document.documentElement.style.setProperty('--barh',bar.offsetHeight+'px')}).observe(bar);
