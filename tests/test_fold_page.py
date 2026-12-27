@@ -7,6 +7,7 @@ from tests.test_page import PageBase
 
 COVERS = [(339, 352), (352, 339), (384, 376), (411, 461), (446, 493), (493, 446), (464, 379), (255, 456), (493, 300)]
 NARROW = [(280, 600), (320, 780), (344, 800)]
+WIDE = [(440, 696), (480, 764), (520, 832), (460, 620)]  # de una pieza, y la pantalla de afuera de los que se abren como pasaporte
 OPEN = [(690, 780), (780, 690), (832, 700), (700, 832), (852, 830)]
 
 # lo que se sale de la pantalla, es muy chico para un dedo, no le cabe su texto o se encima con otra cosa
@@ -281,6 +282,36 @@ class Narrow(FoldBase):
                 self.fits("#bar button,#bar input,#bar .bt")
                 self.assertGreater(self.box("#bTitle")[2], 80)
                 self.assertGreater(self.box("#bSeek")[2], w * .35)
+
+
+class Wide(FoldBase):
+    """Más anchos que un teléfono normal, y menos altos."""
+
+    def test_the_tracks_are_in_sight(self):
+        """La portada, tan ancha como la pantalla, no dejaba ver ni una."""
+        self.listen()
+        self.b.tap("#bCover")
+        self.sees("#rec")
+        self.b.js("document.querySelector('#rTitle').textContent='Un nombre tan largo que ocupa dos renglones'")
+        for w, h in [*WIDE, (780, 432), (850, 390)]:  # los últimos, acostados
+            with self.subTest(f"{w}×{h}"):
+                self.size(w, h)
+                seen = self.b.js("[...document.querySelectorAll('#rec .tl li')].filter(e=>e.getBoundingClientRect().bottom<=document.querySelector('#bar').getBoundingClientRect().top).length")
+                self.assertGreaterEqual(seen, 1 if h < w * 1.4 else 2)
+                self.assertGreater(self.box("#rec .sleeve")[2], 150)
+        self.size(411, 910)
+        self.assertAlmostEqual(self.box("#rec .sleeve")[2], (411 - 48) / 1.62, delta=1)  # en uno normal, como estaba
+
+    def test_the_lyrics_take_it_all(self):
+        """Quedaba una rendija del disco a la izquierda."""
+        self.listen()
+        self.b.tap("#bLyr")
+        self.lyrics()
+        for w, h in [*WIDE, (411, 910)]:
+            with self.subTest(f"{w}×{h}"):
+                self.size(w, h)
+                self.assertEqual(self.box("#lyr")[:3], [0, 0, w])
+                self.assertEqual(self.b.js("getComputedStyle(document.querySelector('#rec .disc')).animationPlayState"), "paused")  # tapado, no gasta
 
 
 class Open(FoldBase):
