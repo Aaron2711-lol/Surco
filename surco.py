@@ -11,12 +11,13 @@ ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
 import argparse, base64, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, select, shutil, signal, socket, socketserver, sqlite3
-import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
+import math, struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlparse
+from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlparse
 from xml.etree import ElementTree
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -594,6 +595,8 @@ CREATE TABLE IF NOT EXISTS rel_artists(name TEXT PRIMARY KEY, mb_id TEXT, mb_nam
 CREATE TABLE IF NOT EXISTS meta_undo(batch TEXT, path TEXT, before TEXT, after TEXT, time REAL);
 CREATE TABLE IF NOT EXISTS meta_ignore(album_key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key));
+CREATE TABLE IF NOT EXISTS sug_no(key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS sug_artist(artist TEXT PRIMARY KEY, playlist_id INTEGER);
 CREATE TABLE IF NOT EXISTS playqueue(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT);
 CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS history(at INTEGER, by TEXT, song TEXT, PRIMARY KEY(at, by, song)) WITHOUT ROWID;
@@ -1488,6 +1491,193 @@ def import_m3u(path, name=None):
         info = None
     pl = pl_create(name or title or os.path.splitext(os.path.basename(p))[0], keys)
     return {"playlist": pl, "matched": len(keys), "total": len(keys) + len(missing), "missing": missing[:100]}
+
+
+# ---------------------------------------------------------------- sugerencias para las listas
+# Cada lista de género («mix») aprende de lo que ya tiene (artistas, géneros y décadas) y propone canciones de la biblioteca que
+# no están en ninguna lista. Solo propone de artistas que ya están en ella; por los nuevos se pregunta una vez y se recuerda.
+SUG_MIN, SUG_SURE, SUG_PAGE, SUG_ASK = 10, .85, 15, 4
+SUG_W = {"a": 3.0, "g": 1.0, "d": .35, "gd": .6}  # cuánto pesan artista, género, década y género en esa década
+SUG_VARIOUS = {"", "various", "various artists", "unknown artist", *(x.casefold() for x in UNNAMED)}
+SUG_SPLIT = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|with)\s+", re.I)
+SUG_PART = re.compile(r"[(\[]([^)\]]*)[)\]]| [-–] (.*)")
+SUG_OTHER = re.compile(r"\b(live|en\s+vivo|en\s+directo|unplugged|acoustic|acústic[oa]|demo|remix|karaoke|instrumental|commentary|reprise|a\s?cappella|"
+                       r"rehearsal|outtake|alternate|take|intro|outro|interlud[ei]o?|skit|prelud[ei]o?)\b", re.I)
+SUG_BIT = re.compile(r"(intro|outro|interlud[ei]o?|skit|prelud[ei]o?)(?!\w)[\W\d]*", re.I)
+SUG_LIVE = re.compile(r"\b(unplugged|en\s+vivo|en\s+directo|live\s+(at|in|from|on))\b|[(\[]live\b", re.I)
+
+
+def sug_fold(s):
+    return nkey(str(s or "").translate({0x2010: "-", 0x2011: "-", 0x2019: "'"}))
+
+
+def sug_song(t):
+    """Lo que se compara de una canción: artistas (los nombres enteros y cada invitado), género, década y si es otra versión."""
+    whole = [x for x in (t["albumartist"], t["artist"]) if sug_fold(x) not in SUG_VARIOUS]
+    names = {}
+    for x in whole + [p for x in whole for p in SUG_SPLIT.split(x)]:
+        if sug_fold(x) not in SUG_VARIOUS:
+            names.setdefault(sug_fold(x), x.strip())
+    G = {sug_fold(g) for g in re.split(r"[;/]", str(t["genre"] or "")) if g.strip()}
+    y = re.search(r"\d{4}", str(t["year"] or ""))
+    d = int(y[0]) // 10 if y else None
+    title, album = str(t["title"] or ""), str(t["album"] or "")
+    F = [("a", a) for a in names] + [("g", g) for g in G] + ([("d", d)] + [("gd", g, d) for g in G] if d else [])
+    first = next(iter(names), "")
+    plain = re.sub(r"[^\w]+", " ", sug_fold(SUG_PART.sub(" ", title))).strip() or sug_fold(title)
+    other = (any(SUG_OTHER.search(a or b) for a, b in SUG_PART.findall(title)) or SUG_BIT.fullmatch(title.strip()) or re.search(r"\bremix\s*$", title, re.I) or SUG_LIVE.search(album)
+             or not 100 <= (t["duration"] or 0) <= 600)
+    return {"pk": t["pk"], "names": names, "first": first, "F": F, "same": (first, plain), "other": bool(other), "title": title, "genre": t["genre"]}
+
+
+def sug_mixes(lists, songs, told):
+    """Las listas que reciben sugerencias. No cuentan las cortas, las de casi puro un artista ni las que repiten lo de otras (unos éxitos)."""
+    sets = {}
+    for pid, items in lists.items():
+        S = [songs[k] for k in items if k in songs]
+        most_of = max(Counter(a for s in S for a in s["names"]).values(), default=0)
+        if pid in told or len(S) >= SUG_MIN and most_of <= len(S) * .7:
+            sets[pid] = {s["pk"] for s in S}
+    while True:
+        shared = {p: len([k for k in S if any(k in o for q, o in sets.items() if q != p)]) / len(S) for p, S in sets.items() if S and p not in told}
+        worst = max(shared, key=lambda p: (shared[p], p), default=None)
+        if worst is None or shared[worst] <= .5:
+            return sets
+        del sets[worst]
+
+
+def sug_state():
+    """Todo de una vez: {lista: sugerencias en orden} y los artistas por los que hay que preguntar."""
+    lib, plays = build_library(), plays_all()
+    songs = {}
+    for t in lib["tracks"].values():
+        if t["pk"] not in songs:
+            songs[t["pk"]] = sug_song(t)
+    with DBLOCK:
+        fav = fav_id()
+        lists = {r[0]: [] for r in CON.execute("SELECT id FROM playlists ORDER BY id")}
+        for r in CON.execute("SELECT playlist_id,track_key FROM playlist_items ORDER BY playlist_id,pos"):
+            if r[0] in lists:
+                lists[r[0]].append(r[1])
+        no = {r[0] for r in CON.execute("SELECT key FROM sug_no")}
+        told = {r[0]: r[1] for r in CON.execute("SELECT artist,playlist_id FROM sug_artist") if not r[1] or r[1] in lists}
+    lists.pop(fav, None)
+    mixes = sug_mixes(lists, songs, set(told.values()))
+    seen, size, total = {}, {}, 0
+    for pid, S in mixes.items():
+        size[pid] = len(S) + 1
+        total += len(S) + 1
+        for k in S:
+            for f in songs[k]["F"]:
+                seen.setdefault(f, Counter())[pid] += 1
+    taken = {songs[k]["same"] for items in lists.values() for k in items if k in songs}
+    out, new = {p: [] for p in mixes}, {}
+    if mixes:
+        for s in sorted(songs.values(), key=lambda s: (-plays.get(s["pk"], (0,))[0], hid(s["pk"], 8))):
+            if s["other"] or s["same"] in taken or s["pk"] in no or not s["first"]:
+                continue
+            taken.add(s["same"])  # la misma canción en dos discos se propone una vez
+            if s["first"] in told:
+                if told[s["first"]] in out:
+                    out[told[s["first"]]].append((s, seen.get(("a", s["first"]), {}).get(told[s["first"]], 0), s["first"], True))
+                continue
+            if not any(("a", a) in seen for a in s["names"]):
+                new.setdefault(s["first"], []).append(s)
+                continue
+            points = {}
+            for p in mixes:
+                share = size[p] / total
+                points[p] = .3 * math.log(share)
+                for f in s["F"]:
+                    c = seen.get(f)
+                    if c:
+                        points[p] += SUG_W[f[0]] * math.log((c[p] + .5 * share) / (sum(c.values()) + .5) / share)
+            best = max(points, key=points.get)
+            n, _, a = max((seen.get(("a", a), {}).get(best, 0), len(a), a) for a in s["names"])
+            if n > 1 and 1 / sum(math.exp(v - points[best]) for v in points.values()) >= SUG_SURE:
+                out[best].append((s, n, a, False))
+    for p, L in out.items():  # variado: un artista no sale seguido, y van antes los que tienen menos canciones en la lista
+        turn, order = Counter(), {}
+        for s, n, a, _ in L:
+            order[s["pk"]] = 3 * turn[a] + n + 6 * int(hid(s["pk"], 4), 16) / 65536 - 2 * min(plays.get(s["pk"], (0,))[0], 5)
+            turn[a] += 1
+        L.sort(key=lambda x: order[x[0]["pk"]])
+    asks = [{"key": a, "name": S[0]["names"][a], "n": len(S), "songs": [s["title"] for s in S[:3]],
+             "genre": most(s["genre"] for s in S) or ""} for a, S in sorted(new.items(), key=lambda x: (-len(x[1]), x[0])) if len(S) >= SUG_ASK]
+    return {"songs": songs, "lists": lists, "mixes": out, "asks": asks}
+
+
+def sug_place(items, s, songs, fresh=()):
+    """Dónde entra: lo más lejos posible de otra del mismo artista y de lo recién agregado, sin tocar la primera ni la última."""
+    if len(items) < 2:
+        return len(items)
+    same = [i for i, k in enumerate(items) if k in songs and songs[k]["names"].keys() & s["names"].keys()]
+    new = [i for i, k in enumerate(items) if k in fresh]
+    gap = lambda A, p: min((p - i if i < p else i - p + 1 for i in A), default=99)
+    turn = int(hid(s["pk"], 6), 16)  # si varios lugares valen igual, no siempre el primero
+    spots = [1 + (i + turn) % (len(items) - 1) for i in range(len(items) - 1)]
+    return max(spots, key=lambda p: 3 * min(gap(same, p), 30) + min(gap(new, p), 12))
+
+
+def sug_page(st, pid, skip=0):
+    L, items, out = st["mixes"][pid], st["lists"][pid], []
+    for s, n, a, told in L[skip:skip + SUG_PAGE]:
+        at = sug_place(items, s, st["songs"])
+        out.append({"pk": s["pk"], "n": n, "artist": s["names"][a], "told": told, "after": items[at - 1] if at else None})
+    return {"total": len(L), "items": out, "asks": st["asks"], "mixes": list(st["mixes"])}
+
+
+def sug_get(pid, skip=0):
+    """Una tanda de sugerencias de una lista; None si es de las que no reciben."""
+    st = sug_state()
+    if pid in st["mixes"]:
+        return sug_page(st, pid, skip)
+    with DBLOCK:
+        pl_get(pid)
+    return None
+
+
+def sug_all():
+    """La primera tanda de cada lista, en una sola petición: así el panel abre aunque las portadas tengan ocupada la conexión."""
+    st = sug_state()
+    return {str(p): sug_page(st, p) for p in st["mixes"]}
+
+
+def sug_post(path, data):
+    if path == "artist":
+        who, pid = sug_fold(data.get("artist")), data.get("list")
+        if not who or not (pid is None or type(pid) is int):
+            raise Bad(tr("Acción desconocida."))
+        with DBLOCK:
+            if pid:
+                pl_get(pid)
+            CON.execute("DELETE FROM sug_artist WHERE artist=?", (who,))
+            if pid is not None:  # 0 es «a ninguno»; sin lista, se olvida la respuesta
+                CON.execute("INSERT INTO sug_artist VALUES(?,?)", (who, pid))
+            CON.commit()
+        return {"ok": True}
+    m = re.fullmatch(r"(\d{1,18})/(add|no)", path)
+    if not m:
+        raise Bad(tr("Acción desconocida."))
+    pid, keys = int(m[1]), list(dict.fromkeys(pl_keys(data.get("keys"))))
+    if m[2] == "no":
+        with DBLOCK:
+            pl_get(pid)
+            CON.executemany("INSERT OR IGNORE INTO sug_no VALUES(?)" if data.get("on", True) else "DELETE FROM sug_no WHERE key=?", [(k,) for k in keys])
+            CON.commit()
+        return {"ok": True}
+    lib = build_library()
+    with DBLOCK:
+        items = pl_get(pid)["items"]
+        songs = {k: sug_song(lib["tracks"][lib["bypk"][k]]) for k in items + keys if k in lib["bypk"]}
+        added = [k for k in keys if k in songs and k not in items]
+        for i, k in enumerate(added):
+            items.insert(sug_place(items, songs[k], songs, added[:i]), k)
+        pl_save(pid, items)
+        CON.commit()
+        pl = pl_get(pid)
+    m3u_bg(pid)
+    return {"playlist": pl, "added": added}
 
 
 # ---------------------------------------------------------------- escritura de etiquetas
@@ -4624,6 +4814,16 @@ class H(BaseHTTPRequestHandler):
                 return self.wfile.write(lib["json"])
             if path == "/api/playlists":
                 return self.send_json(pl_shown())
+            if path == "/api/suggest":
+                return self.send_json(sug_all())
+            if path.startswith("/api/suggest/"):
+                pid, skip = path[13:], (parse_qs(urlparse(self.path).query).get("skip") or ["0"])[0]
+                try:
+                    if not re.fullmatch(r"[0-9]{1,18}", pid) or not re.fullmatch(r"[0-9]{1,9}", skip):
+                        raise Bad(tr("Esa lista ya no existe."))
+                    return self.send_json(sug_get(int(pid), int(skip)))
+                except Bad as e:
+                    return self.send_json({"error": str(e)}, 400)
             if path == "/api/listenbrainz":
                 return self.send_json(lb_state())
             if path == "/api/lyricsnet":
@@ -4718,6 +4918,11 @@ class H(BaseHTTPRequestHandler):
                 count_play(pk, at)
                 lb_heard(pk, at)
             return self.send_json({"ok": True})
+        if path.startswith("/api/suggest/"):
+            try:
+                return self.send_json(sug_post(path[13:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/playlists"):
             data = data if isinstance(data, dict) else {}
             try:
@@ -4796,7 +5001,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         if ctype.startswith("text/html"):
-            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Content-Security-Policy", CSP.replace("img-src 'self'", f"img-src 'self' http://localhost:{self.server.server_address[1]}"))  # las portadas de las listas
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         self.end_headers()

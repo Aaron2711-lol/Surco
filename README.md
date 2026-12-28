@@ -205,6 +205,22 @@ En la vista **Listas**, cada lista es una caja con las portadas de sus canciones
 
 **Más escuchadas** se arma sola: son las 30 canciones que más has oído, de la primera a la última. Aparece antes que tus listas en cuanto Surco cuenta la primera.
 
+### Sugerencias para completar una lista
+
+Las listas con 10 canciones o más reciben **sugerencias**: canciones de tu biblioteca que van con ellas y que no están en ninguna otra lista. Debajo de cada caja dice cuántas hay; ábrela para verlas.
+
+| Botón | Qué hace |
+| --- | --- |
+| La portada | La reproduce, para que decidas. |
+| **✓** | La agrega, lejos de otras del mismo artista y sin mover el orden de las demás. |
+| **✕** | No la vuelve a sugerir. |
+| **Agregar las 15** · **Ver otras** | Para ir más rápido. |
+| **Deshacer** | Regresa lo último que hiciste. |
+
+Surco aprende de lo que ya pusiste en cada lista: artistas, géneros y décadas. Todo se calcula en tu computadora. Si tienes varias canciones de un artista que no está en ninguna lista, te **pregunta una vez** a cuál va, y lo recuerda.
+
+No reciben sugerencias los favoritos, las listas de casi puro un artista ni las que repiten lo que ya está en otras. En el celular no se ven las sugerencias, pero las canciones que agregues llegan al sincronizar.
+
 > Tus listas **no se rompen** si mueves o renombras tus archivos: Surco recuerda cada canción por su artista, disco y título.
 >
 > ¿Usas un reproductor portátil? Surco puede guardar una [copia de tus listas](#copia-de-tus-listas) para pasarlas.

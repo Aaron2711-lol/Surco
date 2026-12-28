@@ -367,6 +367,23 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 .note{font-size:14px;margin:16px 0 0;padding:10px 14px;background:var(--bg2);border-radius:8px;overflow-wrap:anywhere;max-width:860px}
 .note code{font:inherit;font-weight:700}
 .hint{color:var(--mute);font-size:13px;margin:24px 0 6px}
+.cmeta strong{display:block;color:light-dark(#a63d20,#f08a6b)}.cmeta strong:empty{display:none}
+.sug{max-width:860px;margin-top:24px}
+.sugb{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.sug h3{font:800 20px/1.2 Archivo,sans-serif;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sug p{margin:4px 0 0;color:var(--mute);font-size:14px}.sug .btns{margin:14px 0 0}
+.sug ol{list-style:none;margin:14px 0 0;padding:0}
+.sug li{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.sug .mc{width:44px;height:44px;display:grid;place-items:center;color:#fff}.sug .mc svg{opacity:0;background:rgb(0 0 0/.6);border-radius:50%;padding:6px;box-sizing:content-box}
+.sug .mc:hover svg,.sug .mc:focus-visible svg,.sug .now .mc svg{opacity:1}@media (hover:none){.sug .mc svg{opacity:1}}
+.sug li div{min-width:0;font-size:14px;line-height:1.35;color:var(--mute);overflow-wrap:anywhere}.sug li b{display:block;font-size:16px;line-height:1.25;color:var(--ink)}
+.sug .yes{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sug .done{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:14px;padding:4px 14px;min-height:48px;border-radius:8px;background:var(--bg2);color:var(--ink);overflow-wrap:anywhere}
+.sug .done button{font:700 14px/1 Archivo,sans-serif;text-decoration:underline;min-height:40px}
+.askb{margin-top:18px;padding:18px;border-radius:12px;background:var(--bg2)}
+.pli li.neu{background:color-mix(in srgb,#d65a3a 16%,transparent)}
+@media (min-width:1180px){.plcols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:30px;align-items:start}.plcols .pli{max-height:calc(100vh - 260px);min-height:320px;overflow-y:auto}.plcols .runout{display:none}.plcols>div:last-child{position:sticky;top:0}}
+@media (max-width:560px){.sugb,.askb{padding:14px}.sug li{gap:8px}}
 .pli{list-style:none;margin:0;padding:0;max-width:860px}
 .pli li{display:grid;grid-template-columns:auto 40px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:3px 6px;border-radius:8px;border-block:2px solid transparent}
 .pli li:hover,.pli li.now{background:var(--bg2)}
@@ -804,6 +821,8 @@ const alPlays=al=>al.tracks.reduce((s,t)=>s+(t.plays||0),0);
 const UNSORTED=tr('Sin clasificar');
 function fmtOf(t){if(!t)return'';const c=t.codec||'';if(LOSSLESS.has(c)&&t.sr)return`${c} · ${t.bits?t.bits+' bit · ':''}${+(t.sr/1000).toFixed(1)} kHz`;if(t.kbps)return`${c} · ${t.kbps} kbps`;return c}
 const coverUrl=al=>al.cover?`/cover/${al.id}`:null;
+/* las listas enseñan cientos de portadas y, con la música en la nube, cada una tarda. El navegador solo abre 6 conexiones por servidor: pedidas a «localhost», que es esta misma computadora, no hacen esperar a los botones */
+const COVERS=!APP&&location.hostname==='127.0.0.1'?`http://localhost:${location.port}`:'',listCover=al=>al.cover?COVERS+coverUrl(al):null;
 
 async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json());libVer=d.version;
  albums=d.albums;albums.forEach((al,i)=>{al.idx=i;al.fb=FALL[hash(al.title+al.artist)%FALL.length]});byId=new Map(albums.map(a=>[a.id,a]));
@@ -1234,13 +1253,56 @@ const durTxt=s=>!s?'':s<3600?Math.max(1,Math.round(s/60))+' min':(s/3600).toFixe
 const plLen=pl=>pl.items.reduce((s,k)=>s+((pkMap.get(k)||{t:{}}).t.duration||0),0);
 /* las que traen «archivo» salen de un .m3u8 del teléfono y no se tocan; una propia con el mismo nombre las tapa. La que trae «auto» se arma sola */
 function plSet(p){lists=lists.filter(x=>!x.archivo||x.name.toLowerCase()!==p.name.toLowerCase());const i=lists.findIndex(x=>x.id===p.id);if(i>=0)lists[i]=p;else lists.push(p)}
+/* sugerencias: las calcula la computadora; el celular solo recibe la lista ya cambiada */
+let sugAll={},sug=null,sugSkip=0,sugAsk=0,sugDone=null,sugNew=new Set,sugOn=true;try{sugOn=localStorage.getItem('surco.sug')!=='0'}catch(e){}
+const sugTxt=n=>n?many(n,'1 sugerencia','{0} sugerencias'):'';
+async function sugCount(){if(APP)return;try{const r=await api('/api/suggest');sugAll=r.error?{}:r}catch(e){return}$$('[data-sugn]').forEach(b=>{b.textContent=sugTxt(sugAll[b.dataset.sugn]?.total)});if(openList&&!sug&&sugAll[openList]){sug={...sugAll[openList],id:openList};sugDraw()}}
+/* vuelve a pintar la lista sin perder el foco ni el lugar */
+function sugDraw(focus){const a=document.activeElement,was=!a||!listsEl.contains(a)?'':a.id?'#'+a.id:a.tagName.toLowerCase()+[...a.attributes].filter(x=>x.name.startsWith('data-')).map(x=>`[${x.name}="${CSS.escape(x.value)}"]`).join(''),y=listsEl.scrollTop,o=$('#pli'),oy=o?o.scrollTop:0;if(view!=='lists'||openList===null)return;drawListDetail();listsEl.scrollTop=y;if($('#pli'))$('#pli').scrollTop=oy;
+ const f=focus?$(focus)||$('#sugT')||$('#plT'):was?listsEl.querySelector(was):null;if(f)f.focus({preventScroll:true})}
+async function sugLoad(focus){const id=openList;if(APP||!id)return;let r=null;try{r=await api(`/api/suggest/${id}?skip=${sugSkip}`)}catch(e){}if(openList!==id)return;
+ if(r&&!r.error&&!r.items.length&&r.total&&sugSkip){sugSkip=0;return sugLoad(focus)}
+ sug=r&&!r.error?{...r,id}:null;if(sug&&!sugSkip)sugAll[id]=sug;else if(!sug)delete sugAll[id];sugDraw(focus)}
+const sugIt=()=>sug.items.filter(x=>pkMap.has(x.pk));
+const OKS='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+function sugPanel(){const L=sugIt(),q=sug.asks.length?sug.asks[sugAsk%sug.asks.length]:null;
+ return`<div class="sug" id="sug"><section class="sugb" aria-labelledby="sugT"><h3 id="sugT" tabindex="-1">${L.length?many(L.length,'1 para completar esta lista','{0} para completar esta lista'):tr('Por ahora no hay sugerencias')}</h3>
+ <p>${L.length?many(sug.total,'Encontré 1 en tu biblioteca.','Encontré {0} en tu biblioteca.')+' '+tr('Ninguna está en otra lista.'):tr('Cuando agregues música que le quede, aparecerá aquí.')}</p>
+ ${sugDone?`<p class="done" role="status"><span>${esc(sugDone.text)}</span><button data-sug="undo">${tr('Deshacer')}</button></p>`:''}
+ ${L.length?`<div class="btns"><button class="btn" data-sug="all">${many(L.length,'Agregar esta','Agregar las {0}')}</button>${sug.total>sug.items.length?`<button class="btn ghost" data-sug="more">${tr('Ver otras')}</button>`:''}</div>
+ <ol>${L.map((x,i)=>{const {t,al}=pkMap.get(x.pk),u=listCover(al),af=x.after&&pkMap.get(x.after),ti=esc(t.title);
+  return`<li data-tid="${t.id}" class="${cur&&cur.t.id===t.id?'now':''}"><button class="mc" data-sug="play" data-i="${i}" aria-label="${esc(tr`Escuchar «${t.title}»`)}" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg></button><div><b>${ti}</b>${esc((t.artist||al.artist)+' — '+al.title)}<br>${x.told?esc(tr`Dijiste que ${x.artist} va aquí.`):esc(many(x.n,'Ya hay 1 de {1}.','Ya hay {0} de {1}.',x.artist.replace(/\.+$/,'')))}${af?' '+esc(tr`Entra después de «${af.t.title}».`):''}</div>
+  <button class="round yes" data-sug="yes" data-i="${i}" title="${tr('Agregar')}" aria-label="${esc(tr`Agregar «${t.title}»`)}">${OKS}</button><button class="round" data-sug="no" data-i="${i}" title="${tr('No volver a sugerir')}" aria-label="${esc(tr`No volver a sugerir «${t.title}»`)}">${XS}</button></li>`}).join('')}</ol>`:''}</section>
+ ${q?`<section class="askb" aria-labelledby="askbT"><h3 id="askbT" tabindex="-1">${esc(tr`¿A qué lista va ${q.name}?`)}</h3><p>${esc(tr`Tienes ${num(q.n)} canciones y ninguna está en una lista: ${q.songs.join(', ')}. Te pregunto una vez y lo recuerdo.`)}</p>
+ <div class="btns">${sug.mixes.map(plById).filter(Boolean).map(p=>`<button class="btn ghost" data-sug="to" data-to="${p.id}">${esc(p.name)}</button>`).join('')}<button class="btn" data-sug="fresh">+ ${tr('Nueva lista')}</button><button class="btn ghost" data-sug="to" data-to="0">${tr('Ninguna')}</button>${sug.asks.length>1?`<button class="btn ghost" data-sug="later">${tr('Después')}</button>`:''}</div></section>`:''}</div>`}
+async function sugAct(b){const act=b.dataset.sug,pl=plById(openList),i=+b.dataset.i,L=sugIt();
+ if(act==='toggle'){sugOn=!sugOn;try{localStorage.setItem('surco.sug',sugOn?'1':'0')}catch(e){}sugDraw('[data-sug="toggle"]');return}
+ if(act==='play'){playQueue(L.map(x=>pkMap.get(x.pk)),i,{});return}
+ if(act==='more'){sugSkip+=sug.items.length;if(sugSkip>=sug.total)sugSkip=0;await sugLoad('#sugT');return}
+ if(act==='later'){sugAsk++;sugDraw('#askbT');return}
+ $$('#sug button').forEach(x=>{if(x.dataset.sug!=='play')x.disabled=true});const at=`/api/suggest/${pl.id}`;let focus='#sugT',show=-1;
+ try{
+  if(act==='undo'){const u=sugDone;sugDone=null;await u.fn()}
+  else if(act==='yes'||act==='all'){const xs=act==='all'?L:[L[i]],keys=xs.map(x=>x.pk),r=await plCall(at+'/add',{keys});plSet(r.playlist);r.added.forEach(k=>sugNew.add(k));
+   const pos=r.playlist.items.indexOf(r.added[0]);show=pos;focus=act==='yes'?`[data-sug="yes"][data-i="${Math.min(i,L.length-1)}"]`:'#sugT';
+   sugDone={text:keys.length===1?tr`«${pkMap.get(keys[0]).t.title}» quedó en el lugar ${pos+1}.`:many(r.added.length,'1 pista agregada.','{0} pistas agregadas.'),
+    fn:async()=>{const now=plById(pl.id),positions=r.added.map(k=>now.items.indexOf(k)).filter(p=>p>=0);plSet((await plCall(`/api/playlists/${pl.id}/remove`,{positions})).playlist);r.added.forEach(k=>sugNew.delete(k))}}}
+  else if(act==='no'){const x=L[i];await plCall(at+'/no',{keys:[x.pk]});focus=`[data-sug="no"][data-i="${Math.min(i,L.length-1)}"]`;
+   sugDone={text:tr`«${pkMap.get(x.pk).t.title}» no se volverá a sugerir.`,fn:()=>plCall(at+'/no',{keys:[x.pk],on:false})}}
+  else{const q=sug.asks[sugAsk%sug.asks.length];let to=+b.dataset.to,made=null;
+   if(act==='fresh'){made=await newList([],q.genre);if(!made){sugDraw('#askbT');return}to=made.id}
+   await plCall('/api/suggest/artist',{artist:q.key,list:to});focus='#askbT';
+   sugDone={text:to?tr`${q.name} va en «${plById(to).name}».`:tr`No se sugerirá nada de ${q.name}.`,fn:async()=>{await plCall('/api/suggest/artist',{artist:q.key,list:null});
+    if(made&&!plById(made.id)?.items.length){await plCall(`/api/playlists/${made.id}/delete`,{});lists=lists.filter(p=>p.id!==made.id)}}}}
+ }catch(e){toast(e.message||tr('No pude guardar el cambio.'))}
+ await sugLoad(focus);const li=show>=0&&$('#pli')&&$('#pli').children[show];if(li&&matchMedia('(min-width:1180px)').matches)$('#pli').scrollTop=li.offsetTop-$('#pli').offsetTop-120}
 /* las peticiones que cambian listas van en fila para que el servidor las reciba en orden */
 function plCall(path,body){const r=plChain.then(()=>api(path,body)).then(r=>{if(r.error)throw new Error(r.error);return r});plChain=r.catch(()=>{});return r}
-async function loadLists(){try{lists=await api('/api/playlists')}catch(e){lists=[]}if(view==='lists')drawLists()}
+async function loadLists(){try{lists=await api('/api/playlists')}catch(e){lists=[]}sugCount();if(view==='lists')drawLists()}
 function crateArt(pl){const m=new Map;for(const k of pl.items){const x=pkMap.get(k);if(x&&!m.has(x.al.id))m.set(x.al.id,x.al);if(m.size>=5)break}
  const als=[...m.values()],n=als.length;
- return`<span class="recs" aria-hidden="true">${als.map((al,i)=>{const u=coverUrl(al);return`<i style="--i:${i};left:${n>1?i*40/(n-1):20}%;--r:${((i-(n-1)/2)*3.2).toFixed(1)}deg;background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></i>`}).join('')}</span>`}
-function crate(pl){const len=plLen(pl);return`<button class="crate" data-pl="${pl.id}">${crateArt(pl)}<span class="front"><b>${pl.fav?'★ ':''}${esc(pl.name)}</b></span><span class="cmeta">${pistas(pl.items.length)}${len?' · '+durTxt(len):''}</span></button>`}
+ return`<span class="recs" aria-hidden="true">${als.map((al,i)=>{const u=listCover(al);return`<i style="--i:${i};left:${n>1?i*40/(n-1):20}%;--r:${((i-(n-1)/2)*3.2).toFixed(1)}deg;background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></i>`}).join('')}</span>`}
+function crate(pl){const len=plLen(pl);return`<button class="crate" data-pl="${pl.id}">${crateArt(pl)}<span class="front"><b>${pl.fav?'★ ':''}${esc(pl.name)}</b></span><span class="cmeta">${pistas(pl.items.length)}${len?' · '+durTxt(len):''}<strong data-sugn="${pl.id}">${sugTxt(sugAll[pl.id]?.total)}</strong></span></button>`}
 function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();return}openList=null;
  const L=lists.filter(p=>!query||p.name.toLowerCase().includes(query)),mine=lists.filter(p=>!p.auto).length;
  listsEl.innerHTML=`<div class="lhead"><div><h2>${tr('Listas')}</h2><p>${mine?many(mine,'1 caja de discos armada a mano','{0} cajas de discos armadas a mano'):tr('Junta pistas de cualquier disco en una caja propia.')}</p></div>
@@ -1250,19 +1312,20 @@ function drawLists(){if(openList!==null&&plById(openList)){drawListDetail();retu
   ${query&&!L.length?`<p class="stats" style="margin-top:24px">${tr('Ninguna lista coincide con la búsqueda.')}</p>`:''}`}
 function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLists();return}
  const n=pl.items.length,ok=pl.items.filter(k=>pkMap.has(k)).length,len=plLen(pl),own=!pl.archivo&&!pl.auto,drag=own?' draggable="true"':'';
- const quit=(pos,ti)=>own?`<button class="round sm" data-plrm="${pos}" aria-label="${esc(tr`Quitar «${ti}» de la lista`)}">${XS}</button>`:'';
+ const sugs=own&&sug&&sug.id===pl.id,quit=(pos,ti)=>own?`<button class="round sm" data-plrm="${pos}" aria-label="${esc(tr`Quitar «${ti}» de la lista`)}">${XS}</button>`:'';
  const row=(k,pos)=>{const x=pkMap.get(k),grip=!own?'<span></span>':`<button class="grip" data-grip="${pos}" aria-label="${esc(tr`Mover «${x?x.t.title:k.split('|')[2]||k}», posición ${pos+1} de ${n}. Usa las flechas arriba y abajo.`)}">${GRIP}</button>`;
   if(!x){const [a,,ti]=k.split('|');return`<li${drag} data-pos="${pos}" class="miss">${grip}<span class="mc"></span><span class="plt"><span>${esc(ti||k)}</span><i>${esc(a||'')} · ${tr('no está en la biblioteca')}</i></span><span></span>${quit(pos,ti||k)}</li>`}
-  const {t,al}=x,u=coverUrl(al),now=cur&&cur.t.id===t.id;
-  return`<li${drag} data-pos="${pos}" data-tid="${t.id}" class="${now?'now':''}">${grip}<span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-play="${pos}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time>${quit(pos,t.title)}</li>`};
+  const {t,al}=x,u=listCover(al),now=cur&&cur.t.id===t.id;
+  return`<li${drag} data-pos="${pos}" data-tid="${t.id}" class="${now?'now':''}${sugNew.has(k)?' neu':''}">${grip}<span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-play="${pos}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time>${quit(pos,t.title)}</li>`};
  listsEl.innerHTML=`<button class="back" data-back>${tr('← Todas las listas')}</button>
   <div class="pldh"><span class="crate" aria-hidden="true">${crateArt(pl)}<span class="front"></span></span><div><p class="eyebrow">${tr('Lista')}</p><h2 id="plT" tabindex="-1">${esc(pl.name)}</h2><p class="stats">${pistas(n)}${len?' · '+durTxt(len):''}${ok<n?' · '+many(n-ok,'1 no está en la biblioteca','{0} no están en la biblioteca'):''}</p></div></div>
-  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}${tr('Reproducir')}</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>${tr('Aleatorio')}</button>${own?`<button class="btn ghost" data-act="rename">${tr('Renombrar')}</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>${tr('Exportar .m3u8')}</button><button class="btn ghost" data-act="delete">${tr('Borrar')}</button><button class="btn ghost" data-new>+ ${tr('Nueva lista')}</button>`:pl.auto?'':`<button class="btn ghost" data-act="edit">${tr('Editar')}</button>`}</div>
+  <div class="btns"><button class="btn" data-act="play"${ok?'':' disabled'}>${PLAY}${tr('Reproducir')}</button><button class="btn ghost" data-act="shuffle"${ok>1?'':' disabled'}>${tr('Aleatorio')}</button>${own?`<button class="btn ghost" data-act="rename">${tr('Renombrar')}</button><button class="btn ghost" data-act="export"${n?'':' disabled'}>${tr('Exportar .m3u8')}</button><button class="btn ghost" data-act="delete">${tr('Borrar')}</button>${sugs?`<button class="btn ghost" data-sug="toggle" aria-expanded="${sugOn}">${sugOn?tr('Ocultar sugerencias'):tr('Ver sugerencias')}</button>`:''}<button class="btn ghost" data-new>+ ${tr('Nueva lista')}</button>`:pl.auto?'':`<button class="btn ghost" data-act="edit">${tr('Editar')}</button>`}</div>
   ${listNote?`<p class="note" role="status">${listNote}</p>`:''}
+  <div class="${sugs&&sugOn&&n?'plcols':''}">${sugs&&sugOn?sugPanel():''}<div>
   ${n?`<p class="hint" id="plHint">${own?`<span class="tap">${tr('Mantén presionada una pista y arrástrala para cambiar el orden.')}</span><span class="mouse">${tr('Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.')}</span>`:pl.auto?tr('Se arma sola con las canciones que más has escuchado.'):tr`Viene del archivo «${esc(pl.archivo)}» y cambia con él.`+(pl.faltan?' '+many(pl.faltan,'Falta 1 pista que no está aquí.','Faltan {0} pistas que no están aquí.'):'')}</p><ol class="pli" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>${tr('surco de salida')}</span></div>`
-   :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${tr('Esta caja está vacía')}</h3><p>${tr('Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.')}</p></div></div>`}`}
-function markList(){$$('#pli li[data-tid]').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
-function openPl(id){openList=id;listNote='';drawLists();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
+   :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${tr('Esta caja está vacía')}</h3><p>${tr('Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.')}</p></div></div>`}</div></div>`}
+function markList(){$$('#pli li[data-tid],#sug li').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
+function openPl(id){openList=id;listNote='';sug=sugDone=null;sugSkip=sugAsk=0;sugNew=new Set;if(!APP&&id&&sugAll[id])sug={...sugAll[id],id};drawLists();sugLoad();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
 function playList(pl,pos,shuffle){const rows=pl.items.map((k,p)=>({p,x:pkMap.get(k)})).filter(r=>r.x);if(!rows.length)return;
  let items=rows.map(r=>r.x),start=Math.max(0,rows.findIndex(r=>r.p===pos));
  if(shuffle){for(let i=items.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[items[i],items[j]]=[items[j],items[i]]}start=0}
@@ -1278,12 +1341,13 @@ async function plMove(pl,from,to,keyboard){if(from===to||to<0||to>=pl.items.leng
 listsEl.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.matches('[data-new]')){const p=await newList([],'');if(p)openPl(p.id);return}
  if(b.matches('.crate[data-pl]')){openPl(+b.dataset.pl);return}
- if(b.matches('[data-back]')){const id=openList;openList=null;drawLists();const c=listsEl.querySelector(`.crate[data-pl="${id}"]`);if(c)c.focus();return}
+ if(b.matches('[data-back]')){const id=openList;openList=null;drawLists();sugCount();const c=listsEl.querySelector(`.crate[data-pl="${id}"]`);if(c)c.focus();return}
  const pl=plById(openList);if(!pl)return;
+ if(b.dataset.sug){sugAct(b);return}
  if(b.dataset.play){playList(pl,+b.dataset.play,false);return}
  if(b.dataset.plrm){const pos=+b.dataset.plrm,k=pl.items[pos],x=pkMap.get(k);pl.items.splice(pos,1);drawListDetail();
   const next=$(`#pli [data-plrm="${Math.min(pos,pl.items.length-1)}"]`);(next||$('#plT')).focus();live(tr`«${x?x.t.title:tr('Pista')}» quitada de la lista.`);
-  try{const r=await plCall(`/api/playlists/${pl.id}/remove`,{positions:[pos]});Object.assign(pl,r.playlist)}catch(err){toast(tr('No pude quitar la pista.'));loadLists()}return}
+  try{const r=await plCall(`/api/playlists/${pl.id}/remove`,{positions:[pos]});Object.assign(pl,r.playlist);sugLoad()}catch(err){toast(tr('No pude quitar la pista.'));loadLists()}return}
  const act=b.dataset.act;
  if(act==='play'||act==='shuffle')playList(pl,0,act==='shuffle');
  else if(act==='edit'){try{const r=await plCall('/api/playlists',{name:pl.name,keys:pl.items});plSet(r.playlist);openList=r.playlist.id;listNote=tr('Esta copia es tuya: ya no cambia con el archivo. Si la borras, vuelve la del archivo.');drawLists();$('#plT').focus()}catch(err){toast(err.message)}}
