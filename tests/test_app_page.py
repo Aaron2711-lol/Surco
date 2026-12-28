@@ -489,6 +489,25 @@ class App(PageBase):
         self.b.wait("!" + body)
         self.assertEqual(self.ops("post")[-1]["body"], {"enabled": False})
 
+    def test_a_late_answer_does_not_undo_a_switch(self):
+        """Al abrir la configuración se pregunta cómo están los complementos. Si se mueve uno antes de que contesten, esa respuesta ya es vieja."""
+        on = "['pc','lb'].map(x=>document.querySelector(`#${x}On`).checked&&document.querySelector(`#${x}Body`).checkVisibility()).join()"
+        self.tuned()
+        self.b.js("""{const f=window.fetch;window.late=[];window.fetch=(p,o)=>/sync|listenbrainz/.test(p)&&!o
+          ?f(p).then(r=>r.text()).then(t=>new Promise(r=>late.push(()=>r(new Response(t))))):f(p,o)}""")
+        self.send({"ev": "complementos"})
+        self.b.wait("late.length===2")
+        self.b.js("document.querySelector('#pcOn').click();document.querySelector('#lbOn').click()")
+        self.b.wait(f"{on}==='true,true'")
+        self.b.js("late.splice(0).forEach(go=>go());new Promise(r=>setTimeout(r,80))")
+        self.assertEqual(self.b.js(on), "true,true")
+        # lo que contesten después sí vale
+        self.b.js("Object.values(app.addons).forEach(a=>a.enabled=false)")
+        self.send({"ev": "complementos"})
+        self.b.wait("late.length===2")
+        self.b.js("late.splice(0).forEach(go=>go())")
+        self.b.wait(f"{on}==='false,false'")
+
     def test_listenbrainz(self):
         say, body = "document.querySelector('#lbSay').textContent", "document.querySelector('#lbBody').checkVisibility()"
         shown = lambda sel: self.b.js(f"document.querySelector('{sel}').checkVisibility()")

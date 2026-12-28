@@ -1038,10 +1038,11 @@ async function drawTree(){const n=++treeN;let html;try{html=await treeIn()}catch
  $('#appDirs').hidden=!html;tree.innerHTML=tree.html=html;if(at)tree.querySelector(`[data-${key}="${CSS.escape(at)}"]`)?.focus({preventScroll:true})}
 tree.addEventListener('change',async e=>{const c=e.target,r=await api('/api/folders',{path:c.dataset.dir,on:c.checked});if(r.error)toast(r.error);tree.html='';drawTree()});
 tree.addEventListener('click',e=>{const b=e.target.closest('[data-in]');if(!b)return;const p=b.dataset.in;if(!treeOpen.delete(p))treeOpen.add(p);drawTree()});
-/* complementos del celular. Los lleva la app: aquí se piden los datos y se dice cómo van. draw recibe también cómo estaba antes */
-const addon=(path,draw)=>{const a={st:{},edit:false,now(s){const was=a.st;a.st=s;draw(s,a,was)},
- async load(){try{a.now(await fetch(path).then(r=>r.json()))}catch(e){}},
- async set(act,body){const r=await api(path+'/'+act,body);if(r.error&&r.enabled===undefined){toast(r.error);return}a.edit=false;a.now(r)}};return a};
+/* complementos del celular. Los lleva la app: aquí se piden los datos y se dice cómo van. draw recibe también cómo estaba antes.
+   Si algo se cambió mientras llegaba una respuesta, esa respuesta ya es vieja */
+const addon=(path,draw)=>{let n=0;const a={st:{},edit:false,now(s){const was=a.st;a.st=s;draw(s,a,was)},
+ async load(){const at=n;try{const s=await fetch(path).then(r=>r.json());if(at===n)a.now(s)}catch(e){}},
+ async set(act,body){n++;const r=await api(path+'/'+act,body);n++;if(r.error&&r.enabled===undefined){toast(r.error);a.load();return}a.edit=false;a.now(r)}};return a};
 /* sincronizar con la computadora */
 const pc=addon('/api/sync',(s,a,was)=>{const f=$('#pcForm'),host=(s.url||'').replace('http://','');
  if(was.busy&&!was.last&&s.last){a.edit=false;f.reset();toast(tr('Listo: tus listas, favoritos y reproducciones ya son los mismos en los dos lados.'))}
