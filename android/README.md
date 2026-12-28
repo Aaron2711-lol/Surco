@@ -37,7 +37,7 @@ Las dos llevan el número de versión de `surco.py` y se firman con una llave qu
 gradle :app:assembleRelease :reloj:assembleRelease
 apksigner sign --ks llave.p12 --out Surco-android.apk app/build/outputs/apk/release/app-release-unsigned.apk
 apksigner sign --ks llave.p12 --out Surco-reloj.apk reloj/build/outputs/apk/release/reloj-release-unsigned.apk
-gh release upload v1.3.0 Surco-android.apk Surco-reloj.apk
+gh release upload v1.4.0 Surco-android.apk Surco-reloj.apk
 ```
 
 ## Cómo se hablan la página y la app

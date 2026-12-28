@@ -150,7 +150,7 @@ La primera vez, Surco lee la canción completa para sacar su forma, y la guarda.
 | # | Qué es | Qué hace |
 | --- | --- | --- |
 | **1** | ⏮ ⏯ ⏭ | Anterior, pausa o reproducir, y siguiente. |
-| **2** | Barra de tiempo | Arrástrala para adelantar o regresar. |
+| **2** | Barra de tiempo | Tiene la forma de la canción. Arrástrala para adelantar o regresar. |
 | **3** | Calidad | La calidad real del archivo que suena, por ejemplo «FLAC · 24 bit · 96 kHz». |
 | **4** | Volumen | Arrastra para subir o bajar. |
 | **5** | Letra | Abre la letra de la canción que suena. |
@@ -220,10 +220,11 @@ Haz clic en **Configuración**, arriba a la derecha. Para volver a tus discos, h
 | # | Qué es | Para qué sirve |
 | --- | --- | --- |
 | **1** | Tema | Claro, oscuro, o el mismo de tu sistema. |
-| **2** | Carpetas de música | Dónde busca Surco tus canciones. |
-| **3** | Copia de tus listas | Para llevarlas a otro reproductor. |
-| **4** | Acerca de Surco | Qué versión tienes. |
-| **5** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). |
+| **2** | Tocadiscos | Las agujas de volumen, por si no las quieres. |
+| **3** | Carpetas de música | Dónde busca Surco tus canciones. |
+| **4** | Copia de tus listas | Para llevarlas a otro reproductor. |
+| **5** | Acerca de Surco | Qué versión tienes. |
+| **6** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). |
 
 ### Tema
 
@@ -523,7 +524,7 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 <summary><b>Para quien publica versiones nuevas</b></summary>
 
 1. Cambia `VERSION` en `surco.py`.
-2. Sube una etiqueta con el mismo número: `git tag v1.3.0 && git push origin v1.3.0`.
+2. Sube una etiqueta con el mismo número: `git tag v1.4.0 && git push origin v1.4.0`.
 3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
 4. Arma, firma y agrega las dos apps de Android a esa misma versión ([cómo](android/README.md#publicarlas)): sin ellas, sus enlaces de este manual no bajan nada.
 
