@@ -3424,6 +3424,33 @@ def alac_to_flac(t):
     return out
 
 
+# La forma de una canción: lo fuerte que está cada lado, 50 veces por segundo (izquierdo, derecho, izquierdo…; un byte cada uno). La calcula la página
+# la primera vez que suena y aquí se guarda, porque leer la canción completa otra vez cuesta si la música está en la red.
+SHAPE_BYTES = 2 * 50 * 3600
+
+
+def shape_file(t):
+    return CACHE / f"forma-{t['id']}.bin"
+
+
+def shape_load(t):
+    try:
+        f = shape_file(t)
+        return f.read_bytes() if f.stat().st_mtime >= t["mtime"] else None
+    except OSError:
+        return None
+
+
+def shape_save(t, data):
+    if not data or len(data) % 2 or len(data) > SHAPE_BYTES:
+        return False
+    CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = CACHE / f"forma-{t['id']}.{threading.get_ident()}.tmp"
+    tmp.write_bytes(data)
+    tmp.replace(shape_file(t))
+    return True
+
+
 # ---------------------------------------------------------------- complemento: ListenBrainz
 # Apunta lo que se escucha en la cuenta del usuario y lee de ahí lo que oyó en otras apps, para saber cuáles son sus más escuchadas. Lo que falta
 # mandar está en «listens»; lo leído, en «history». El teléfono manda lo suyo por su cuenta (Listens.kt).
@@ -4604,6 +4631,16 @@ class H(BaseHTTPRequestHandler):
             if path.startswith("/api/lyrics/"):
                 t = build_library()["tracks"].get(path[12:])
                 return self.send_json(find_lyrics(t)) if t else self.send_json({"error": tr("No encontré esa pista.")}, 404)
+            if path.startswith("/api/shape/"):
+                t = build_library()["tracks"].get(path[11:])
+                b = shape_load(t) if t else None
+                self.send_response(200 if b else 204)  # 204: todavía no se calcula
+                self.send_header("Content-Type", "application/octet-stream")
+                if b:
+                    self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return self.wfile.write(b or b"")
             if path.startswith("/cover/"):
                 return self.cover(path[7:])
             if path.startswith("/audio/"):
@@ -4616,6 +4653,19 @@ class H(BaseHTTPRequestHandler):
         if not self.ok_host() or self.headers.get("X-Surco") != "1":
             return self.send_error(403)
         path = urlparse(self.path).path
+        if path.startswith("/api/shape/"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            t = build_library()["tracks"].get(path[11:])
+            if not t or not 0 < n <= SHAPE_BYTES:
+                self.close_connection = True  # lo que venga no se lee
+                return self.send_error(400)
+            try:
+                return self.send_json({"ok": shape_save(t, self.rfile.read(n))})
+            except OSError:  # disco lleno o caché de solo lectura: se vuelve a calcular la próxima vez
+                return self.send_json({"ok": False})
         try:
             data = self.body()
         except Exception:

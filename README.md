@@ -139,6 +139,10 @@ Cada barra de color es **un disco**, visto de lado como en un estante de verdad.
 | **6** | ✕ | Regresa el disco al estante. También con la tecla **Esc**. |
 | **7** | Canciones | Haz clic en una para empezar desde ahí. El **⋯** de cada una tiene más opciones, como agregarla a una lista. |
 
+**Mientras suena, en la computadora:** la barra de avance tiene la forma de la canción, así que se ve dónde está quedita y dónde fuerte. Debajo del disco, dos agujas se mueven con el lado izquierdo y el derecho. Si no las quieres, apágalas en **Configuración → Tocadiscos**.
+
+La primera vez, Surco lee la canción completa para sacar su forma, y la guarda. Si tu música está en la red tarda un poco más en aparecer. Lo que oyes no pasa por ahí: suena igual que siempre. Las canciones muy largas se quedan con la barra sencilla.
+
 **Paso 3.** Mientras suena, el disco gira y abajo aparece la barra de reproducción.
 
 ![La barra de reproducción, con sus partes numeradas](docs/img/05-sonando.webp)

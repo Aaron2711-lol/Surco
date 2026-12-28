@@ -163,6 +163,21 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none} /* en el celular no aplican: el volumen y el tema son los del teléfono y las rutas no se escriben */
 .toast{position:fixed;z-index:50;left:50%;bottom:calc(var(--barh) + 14px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(90vw,520px);opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+/* en la computadora, la barra de avance tiene la forma de la canción y el tocadiscos lleva dos agujas de volumen */
+.trk{flex:1;min-width:0;position:relative;display:flex}.trk i{display:none}
+.trk.on i{display:block;position:absolute;inset:0 7px;background:linear-gradient(var(--ink),var(--ink)) 0/var(--p,0%) 100% no-repeat,color-mix(in srgb,var(--ink) 30%,transparent)}
+.trk.on input{height:38px;z-index:1;cursor:pointer}
+.trk.on input::-webkit-slider-runnable-track{height:38px;background:none}.trk.on input::-moz-range-track{height:38px;background:none}
+.trk.on input::-webkit-slider-thumb{width:14px;height:38px;margin:0;border-radius:0;background:linear-gradient(var(--ink),var(--ink)) center/2px 100% no-repeat}
+.trk.on input::-moz-range-thumb{width:14px;height:38px;border-radius:0;background:linear-gradient(var(--ink),var(--ink)) center/2px 100% no-repeat}
+.vu{display:none}
+@media (min-width:861px) and (min-height:640px) and (prefers-reduced-motion:no-preference){
+ .stage:has(.vu:not([hidden])){align-content:center;gap:min(4vh,34px)}
+ .vu:not([hidden]){display:flex;gap:6px;padding:7px;border-radius:8px;background:#171512;box-shadow:0 18px 40px -20px rgb(0 0 0/.6),inset 0 0 0 1px rgb(255 255 255/.08)}
+}
+.vu svg{display:block;height:clamp(84px,13vh,116px);border-radius:3px;background:radial-gradient(ellipse at 50% 100%,#fbf0d2,#e6d5ab)}
+.vu text{font:700 9px "Courier Prime",monospace;fill:#2a2418;text-anchor:middle}.vu .vn{font:800 13px Archivo,sans-serif}.vu .hot{fill:#b3261e;stroke:#b3261e}
+.vu path{fill:none;stroke:#2a2418}.vu path.hot{fill:none}.vu text.hot{stroke:none}.vu .needle{transform-origin:80px 104px;stroke:#171512;stroke-width:1.4}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes rise{from{opacity:0;transform:translateY(24px)}}
 @keyframes eq{from{transform:scaleY(.25)}to{transform:none}}
@@ -559,6 +574,10 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
       <p>Auto sigue el de tu sistema.</p>
       <div class="seg" role="group" aria-labelledby="thT" id="theme"><button data-t="">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div>
      </section>
+     <section class="desk"><h3>Tocadiscos</h3>
+      <label class="sw"><input type="checkbox" id="vuOn"><span aria-hidden="true"></span>Agujas de volumen</label>
+      <p class="stats">Se mueven con la música cuando abres el disco que suena. El 0 es lo más fuerte de cada canción.</p>
+     </section>
      <section class="desk"><h3>Carpetas de música</h3>
       <p>Surco escanea estas carpetas y todo lo que tienen dentro.</p>
       <ul class="dirs" id="dirs"></ul>
@@ -903,6 +922,8 @@ const au=APP?new AppPlayer:new Audio();let cur=null,counted=false,back=null,ear=
 if(!APP){au.preload='auto';au.sync=()=>{};
  au.open=()=>{const {t}=cur;au.src=`/audio/${t.id}`;
   au.play().catch(err=>{if(err.name==='NotSupportedError')unsupported(t);else if(err.name!=='AbortError')toast(tr('No pude iniciar la reproducción. Toca reproducir de nuevo.'))})}}
+const SHAPE_HZ=16000,SHAPE_FPS=50,SHAPE_MAX=6e8,VU0=10**(-3/20),vuNow=[0,0],vuAngle=v=>v*90-45,box=()=>wave.parentNode; /* SHAPE_MAX: lo que ocuparía la canción abierta, en bytes. VU0: dónde queda el 0; el tope es +3 */
+let wave=null,shape=null,shapeId=null,shapeStop=null,vu=null,vuNeedles=[],vuFrame=0,vuAt=0;
 /* cola: lista de {t,al}; qi es la posición actual; upNext es «Reproducir después» */
 let queue=[],qi=-1,qctx={},upNext=[];
 try{au.volume=+(localStorage.getItem('surco.vol')??1)}catch(e){}
@@ -914,7 +935,7 @@ function playLater(items){if(!items.length)return;if(!cur){playQueue(items,0,{})
  toast(items.length===1?tr`Sonará después: «${items[0].t.title}»`:tr`${num(items.length)} pistas sonarán después de esta.`)}
 function playAt(i){if(!queue[i])return;qi=i;take();au.open();drawNow()}
 function take(){const {t,al}=queue[qi];cur={al,t};counted=!!APP;ear=0} /* en el celular las reproducciones las cuenta la app, aunque la página esté dormida */
-function drawNow(){const {al}=cur;showBar();if(qMode()&&!rec.hidden&&openAl!==al){fillAlbum(al);syncDeck()}else drawTracks();session();lyLoad();markList()}
+function drawNow(){const {al}=cur;showBar();if(qMode()&&!rec.hidden&&openAl!==al){fillAlbum(al);syncDeck()}else drawTracks();session();lyLoad();markList();loadShape()}
 /* lleva la cola a la posición i de la app, que cuenta de corrido: lo que ya sonó, la actual, «Reproducir después» y el resto.
    Devuelve true si retrocedió con pistas pendientes: la app tiene que volver a ponerlas después de la actual */
 function follow(i){if(i<qi){qi=Math.max(0,i);return upNext.length>0}
@@ -933,7 +954,7 @@ function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;retur
 function showBar(){const {al,t}=cur;bar.hidden=false;document.body.classList.add('has-bar');dress([$('#bCover'),...bDeck.querySelectorAll('.sleeve,.lbl')],al);tint(bar,al);grow();
  $('#bTitle').textContent=t.title;$('#bArtist').textContent=(t.artist||al.artist)+' — '+al.title;const f=fmtOf(t);$('#bFmt').textContent=f;$('#bFmt').classList.toggle('hi',LOSSLESS.has(t.codec));$('#bFmt').hidden=!f;document.title=t.title+' · Surco'}
 function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);deck.classList.toggle('on',on);bDeck.classList.toggle('on',!au.paused);$('#rPlay').innerHTML=on?PAUSE:PLAY;$('#rPlay').setAttribute('aria-label',on?tr('Pausar'):tr('Reproducir disco'));
- $('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?tr('Reproducir'):tr('Pausar'));$('#rTracks').classList.toggle('paused',au.paused);if(MS)MS.playbackState=au.paused?'paused':'playing'}
+ vuRun();$('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?tr('Reproducir'):tr('Pausar'));$('#rTracks').classList.toggle('paused',au.paused);if(MS)MS.playbackState=au.paused?'paused':'playing'}
 const MS=!APP&&navigator.mediaSession; /* en el celular, la pantalla de bloqueo es cosa de la app */
 function session(){if(!MS||!cur)return;const {al,t}=cur,u=coverUrl(al);try{MS.metadata=new MediaMetadata({title:t.title,artist:t.artist||al.artist,album:al.title,artwork:u?[{src:location.origin+u,sizes:'512x512'}]:[]})}catch(e){}}
 if(MS){const set=(a,f)=>{try{MS.setActionHandler(a,f)}catch(e){}};set('play',()=>au.play());set('pause',()=>au.pause());set('previoustrack',()=>next(-1));set('nexttrack',()=>next(1));set('seekto',d=>{au.currentTime=d.seekTime})}
@@ -941,18 +962,59 @@ au.addEventListener('play',()=>{syncDeck();lyTick()});au.addEventListener('pause
 au.addEventListener('ended',()=>{hear();next(1)});au.addEventListener('track',e=>{const fix=follow(e.detail);take();drawNow();syncDeck();if(fix)au.sync()});
 au.addEventListener('loadedmetadata',()=>{if(cur&&!cur.t.duration){cur.t.duration=au.duration;drawTracks()}$('#bDur').textContent=fmtT(au.duration)});
 au.addEventListener('error',()=>{if(cur&&au.src)unsupported(cur.t)});
-let seeking=false;const sk=$('#bSeek');
-au.addEventListener('timeupdate',()=>{const d=au.duration||0,p=d?au.currentTime/d*100:0;if(!seeking){sk.value=p*10;setP(sk,p)}$('#bCur').textContent=fmtT(au.currentTime);hear()});
+let seeking=false;const sk=$('#bSeek'),seekP=p=>{setP(sk,p);if(wave)setP(wave,p)};
+au.addEventListener('timeupdate',()=>{const d=au.duration||0,p=d?au.currentTime/d*100:0;if(!seeking){sk.value=p*10;seekP(p)}$('#bCur').textContent=fmtT(au.currentTime);hear()});
 /* una canción cuenta a la mitad o a los 4 minutos de lo que de verdad sonó: adelantarla no es oírla */
 au.addEventListener('play',()=>{spot=au.currentTime;tick=Date.now()/1000});
 function hear(){const at=au.currentTime,now=Date.now()/1000,more=Math.max(0,Math.min(at-spot,now-tick));spot=at;tick=now;if(!cur||counted)return;
  if(!ear)began=Math.round(now-more);ear+=more;const d=au.duration||cur.t.duration;if(ear<Math.min(240,d?d/2:240))return;
  counted=true;api('/api/play',{pk:cur.t.pk,at:began}).catch(()=>{});bump(cur)}
 function bump({al,t}){t.plays=(t.plays||0)+1;const s=document.querySelector(`.spine[data-id="${al.idx}"]`);if(s)s.style.setProperty('--w',width(al)+'px')}
-sk.addEventListener('input',()=>{seeking=true;setP(sk,sk.value/10);$('#bCur').textContent=fmtT(sk.value/1000*(au.duration||0))});
+sk.addEventListener('input',()=>{seeking=true;seekP(sk.value/10);$('#bCur').textContent=fmtT(sk.value/1000*(au.duration||0))});
 sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
 $('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
 $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click',()=>next(-1));$('#bNext').addEventListener('click',()=>next(1));
+/* ---------- la forma de la canción y las agujas (solo en la computadora) ----------
+ Cada canción se lee otra vez, aparte de la que suena: pasar la música por un analizador del navegador la convertiría a la frecuencia de la salida.
+ De esa lectura sale lo fuerte que está cada instante, y con eso se dibuja la barra y se mueven las agujas */
+if(!APP){const box=document.createElement('span');box.className='trk';sk.before(box);box.append(wave=document.createElement('i'),sk);wave.id='bWave';
+ const X=(r,db)=>{const a=(vuAngle(10**(db/20)*VU0)-90)*Math.PI/180;return(80+r*Math.cos(a)).toFixed(1)+' '+(104+r*Math.sin(a)).toFixed(1)},
+  marks=[-20,-10,-7,-5,-3,-2,-1,0,1,2,3].map(d=>{const [x,y]=X(80,d).split(' '),hot=d>0?' class="hot"':'';
+   return`<path${hot} d="M${X(68,d)}L${X(74,d)}"/>`+([-20,-10,-5,-3,0,3].includes(d)?`<text${hot} x="${x}" y="${y}">${Math.abs(d)}</text>`:'')}).join('');
+ vu=document.createElement('div');vu.id='vu';vu.className='vu';vu.setAttribute('aria-hidden','true');
+ vu.innerHTML=`<svg viewBox="0 0 160 96"><path d="M${X(68,-20)}A68 68 0 0 1 ${X(68,0)}"/><path class="hot" stroke-width="3" d="M${X(68,0)}A68 68 0 0 1 ${X(68,3)}"/>${marks}<text class="vn" x="80" y="66">VU</text><line class="needle" x1="80" y1="104" x2="80" y2="32"/></svg>`.repeat(2);
+ $('#stage').append(vu);vuNeedles=[...vu.querySelectorAll('.needle')];vuDraw();
+ const say=on=>{vu.hidden=!on;$('#vuOn').checked=on;vuRun()};let on=true;try{on=localStorage.getItem('surco.vu')!=='0'}catch(e){}say(on);
+ $('#vuOn').addEventListener('change',e=>{say(e.target.checked);try{localStorage.setItem('surco.vu',e.target.checked?'1':'0')}catch(x){}});
+ document.addEventListener('visibilitychange',loadShape)}
+async function loadShape(){const t=cur&&cur.t;if(APP||document.hidden||!t||t.id===shapeId)return;
+ shapeId=t.id;shape=null;box().classList.remove('on');if(shapeStop)shapeStop.abort();
+ if(!t.duration||t.duration*(t.sr||48000)*8>SHAPE_MAX)return;
+ shapeStop=new AbortController;const signal=shapeStop.signal,url='/api/shape/'+t.id;let got;
+ try{let r=await fetch(url,{signal});
+  if(r.status===200)got=new Uint8Array(await r.arrayBuffer());
+  else{if(au.readyState<3)await new Promise(ok=>au.addEventListener('canplay',ok,{once:true}));if(signal.aborted)return; /* primero que suene */
+   r=await fetch('/audio/'+t.id,{signal});if(!r.ok)return;
+   got=measure(await new OfflineAudioContext(1,1,SHAPE_HZ).decodeAudioData(await r.arrayBuffer()));fetch(url,{method:'POST',headers:{'X-Surco':'1'},body:got}).catch(()=>{})}
+ }catch(e){return} /* sin forma queda la barra de siempre; si la canción no se puede leer, ya lo avisa quien la toca */
+ if(shapeId!==t.id||got.length<200)return;
+ shape=got;wave.style.clipPath=outline(got);box().classList.add('on');vuRun()}
+/* lo fuerte (RMS) de cada lado, 50 veces por segundo, como altura de la aguja. El 0 es lo más fuerte de la canción, sin contar los golpes sueltos */
+function measure(a){const step=SHAPE_HZ/SHAPE_FPS,n=Math.floor(a.length/step),o=new Float32Array(n*2);
+ for(const c of[0,1]){const x=a.getChannelData(Math.min(c,a.numberOfChannels-1));for(let i=0,k=0;i<n;i++){let s=0;for(const end=k+step;k<end;k++)s+=x[k]*x[k];o[i*2+c]=Math.sqrt(s/step)}}
+ const loud=o.filter((v,i)=>i%2===0).map((v,i)=>Math.max(v,o[i*2+1])).sort()[Math.floor(n*.95)];
+ return Uint8Array.from(o,v=>loud>1e-4?Math.min(255,v/loud*VU0*255):0)}
+function outline(m){const n=m.length/2,N=Math.min(n,240),bars=Array.from({length:N},(_,b)=>{const from=Math.floor(b*n/N)*2,to=Math.floor((b+1)*n/N)*2;let s=0;for(let i=from;i<to;i++)s+=m[i]**2;return Math.sqrt(s/(to-from))}),top=Math.max(...bars,1);
+ const at=(b,k)=>`${(b/(N-1)*100).toFixed(2)}% ${(50-k*Math.max(4,bars[b]/top*50)).toFixed(1)}%`;
+ return`polygon(${bars.map((_,b)=>at(b,1)).concat(bars.map((_,b)=>at(N-1-b,-1)))})`}
+/* la aguja tiene peso: tarda unos 300 ms en llegar, como las de verdad. Solo se dibuja mientras se ve y se mueve */
+function vuDraw(){vuNeedles.forEach((e,c)=>{e.style.transform=`rotate(${vuAngle(vuNow[c]).toFixed(2)}deg)`})}
+const vuLive=()=>deck.classList.contains('on')&&!!shape;
+function vuRun(){if(vu&&!vuFrame&&!rec.hidden&&vu.offsetWidth&&(vuLive()||vuNow.some(Boolean))){vuAt=performance.now();vuFrame=requestAnimationFrame(vuTick)}}
+function vuTick(now){vuFrame=0;const dt=now-vuAt;
+ if(dt>=15){const live=vuLive(),i=Math.floor(au.currentTime*SHAPE_FPS),k=1-Math.exp(-Math.min(dt,100)/65);vuAt=now;
+  vuNow.forEach((v,c)=>{const to=live?(shape[i*2+c]||0)/255:0;v+=(to-v)*k;vuNow[c]=!live&&v<.002?0:v});vuDraw()}
+ if(!rec.hidden&&vu.offsetWidth&&(vuLive()||vuNow.some(Boolean)))vuFrame=requestAnimationFrame(vuTick)}
 /* teléfonos que se doblan: en la pantalla de afuera, y a medio doblar como laptop, la barra crece y se vuelve el reproductor completo.
  big es lo que se quiere; se ve cuando hay algo puesto y no hay otra cosa abierta (como laptop, la letra cabe arriba del doblez).
  Mientras se escribe no se mueve nada: el teclado deja la página del tamaño de una pantalla de afuera */

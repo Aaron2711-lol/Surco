@@ -90,6 +90,10 @@ class App(PageBase):
         check("#theme", "#dirs", "#m3u", "#updOn", "#relOn", "#lnOn", "#mtOn", "#sbOn", "#settings [data-pickdir]")
         self.assertEqual(self.b.js("[...document.querySelectorAll('#settings h3')].filter(e=>e.checkVisibility()).map(e=>e.textContent)"), ["Sonido", "Complementos", "Acerca de Surco"])  # sin música en el teléfono no hay carpetas que escoger
 
+    def test_no_needles_nor_wave(self):
+        """La forma de la canción y las agujas son de la computadora: aquí leer la canción otra vez gastaría batería."""
+        self.assertFalse(self.b.js("!!document.querySelector('.trk,#bWave,#vu')"))
+
     def test_licenses(self):
         """La app lleva adentro código de otros, y sus licencias piden que quien la recibe las pueda leer."""
         texts = {}
