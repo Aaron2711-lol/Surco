@@ -72,6 +72,31 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
+        <!-- El widget, y el mismo para la pantalla de afuera de un Galaxy Z Flip -->
+        <receiver
+            android:name=".Widget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget" />
+        </receiver>
+        <receiver
+            android:name=".WidgetOutside"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_afuera" />
+            <meta-data
+                android:name="com.samsung.android.appwidget.provider"
+                android:resource="@xml/widget_afuera_samsung" />
+        </receiver>
+
         <!-- Android Auto: la app aparece en el coche, y el dibujo que la identifica -->
         <meta-data
             android:name="com.google.android.gms.car.application"

@@ -22,6 +22,7 @@ import surco.core.Library
 import surco.core.Listens
 import surco.core.Partner
 import surco.core.Rack
+import surco.core.Recent
 import surco.core.Remote
 import surco.core.Secrets
 import surco.core.Store
@@ -68,6 +69,9 @@ class App : Application() {
     /** La cuenta de ListenBrainz. */
     val listens: Listens by lazy { Listens(secrets, store, version, go = { net.execute(it) }) { main { remote.say("complementos") } } }
 
+    /** Lo último que se puso a sonar, para la pantalla de inicio. */
+    val recent by lazy { Recent(store) }
+
     /** Lo que se ve en el coche. */
     val rack by lazy { Rack(library::shelf, api::playlists) }
 
@@ -82,7 +86,7 @@ class App : Application() {
     val remote: Remote by lazy {
         fun track(id: String) = library.shelf().tracks[id]
         val ear = Ear({ track(it)?.song?.duration }, { System.currentTimeMillis() / 1000.0 }, { track(it)?.let(listens::began) }) { id, at -> track(id)?.let { listens.heard(it, at) } }
-        Remote(engine, store, { track(it)?.pk }, { SystemClock.elapsedRealtime() / 1000.0 }, ::alarm, ear) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
+        Remote(engine, store, { track(it)?.pk }, { SystemClock.elapsedRealtime() / 1000.0 }, ::alarm, ear, recent::put) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
     }
 
     /** Cómo quiere el usuario el sonido. */
@@ -93,6 +97,9 @@ class App : Application() {
 
     /** La canción junto a la hora; antes de Android 16 no existe. */
     val isle by lazy { if (Build.VERSION.SDK_INT >= 36) Isle(this) else null }
+
+    /** El widget de la pantalla de inicio. */
+    val front by lazy { Front(this) }
 
     /** Le manda un mensaje a la página, si hay una abierta. */
     var page: ((String) -> Unit)? = null
@@ -105,7 +112,10 @@ class App : Application() {
     private fun changed() {
         remote.say("biblioteca")
         tellTaste()
-        if (library.status.version != seen) car?.invoke()
+        if (library.status.version != seen) {
+            car?.invoke()
+            front.soon()
+        }
         seen = library.status.version
     }
 
@@ -180,13 +190,21 @@ class App : Application() {
 
     override fun onConfigurationChanged(now: Configuration) {
         super.onConfigurationChanged(now)
-        if (speak() && trouble() == null) library.relabel()
+        if (speak() && trouble() == null) {
+            library.relabel()
+            front.soon()
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         speak()
-        work { if (trouble() == null) library.shelf() } // que ya esté armada cuando la pidan
+        work {
+            if (trouble() == null) {
+                library.shelf() // que ya esté armada cuando la pidan
+                main(front::soon) // si Android cerró la app de golpe, el widget se quedó en lo que sonaba
+            }
+        }
         files.watch(handler) { if (trouble() == null) library.rescan() }
     }
 }

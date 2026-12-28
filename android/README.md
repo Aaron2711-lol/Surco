@@ -14,6 +14,7 @@ La app muestra la misma página que el escritorio (`web/index.html`) dentro de u
 | `reloj/` | La app para relojes con Wear OS. Es otra: con vistas de Android, porque un reloj no tiene WebView (ver abajo) |
 | `icono/` | El icono, el mismo en las dos |
 | `coche/` | Un coche de mentiras para las pruebas (ver abajo). No va dentro de la app |
+| `inicio/` | Una pantalla de inicio de mentiras, para probar el widget. Tampoco va dentro |
 
 `core/` tiene que llegar a lo mismo que `surco.py`, letra por letra: de ahí salen los identificadores y las claves con que se guardan las listas y las reproducciones. Lo comprueba `tests/contrato.py`, que inventa música en todos los formatos y apunta lo que entiende `surco.py`; Gradle lo corre antes de las pruebas de Kotlin. **Si cambias cómo se leen las etiquetas o se arman los discos en `surco.py`, corre también estas pruebas.**
 
@@ -200,6 +201,19 @@ Lo contrario de lo exacto: encender una cosa apaga la otra (`Taste.kt`), y con l
 - Media3 no puede tener dos pistas a la vez. Por eso los últimos segundos de la que suena se guardan hasta que llega la siguiente; si no llega a tiempo, salen solos.
 - A la salida se le da un solo flujo con su propio reloj, y `Marks` dice qué segundo de qué pista es lo que se oye. La clase `Arranged` de `tests/celular.py` comprueba contra el DAC simulado que la barra no mienta.
 - Para que haya con qué mezclar, la app carga la canción que sigue 20 segundos antes; lo normal en Media3 es uno.
+
+## En la pantalla de inicio
+
+El widget enseña lo que suena y una repisa con lo último que se puso. Tocar un lomo pone ese disco o esa lista, desde el principio; si es lo que ya estaba, lo pausa o lo sigue. Funciona con la app cerrada.
+
+- **Qué cabe** lo decide `arrange` (`core/…/Widget.kt`) con la medida que da el lanzador, de 110×40 dp en adelante: todo en un renglón, la funda arriba o la funda a un lado.
+- **La repisa** (`Recent.kt`): lo nuevo entra por la izquierda, y lo que ya estaba no cambia de lugar. Si faltan, la completan los discos que se oyeron al último y los más nuevos.
+- **Los dibujos** (`Brush.kt`) son imágenes, porque un widget no admite vistas ni letras propias; encima va un botón transparente por lomo. Android no acepta más de pantalla y media de imágenes por widget: si uno se pasa, se dibuja a la mitad de fino.
+- **Los toques** llegan como un aviso (`Widget.kt`), y al servicio se le manda lo mismo que el botón de unos audífonos. Después de eso algo tiene que sonar, o Android cierra la app con un error: primero va la cola y luego el botón (`Front.kt`).
+- **Se dibuja** cuando cambia la canción, la biblioteca, una lista o un color, y cuando Android lo pide. Nunca por tiempo, y si no hay ninguno puesto, nada.
+- **En la pantalla de afuera de un Galaxy Z Flip** va el mismo, declarado aparte como lo pide Samsung (`WidgetOutside`). Se enciende en los ajustes del teléfono: Pantalla de cubierta → Widgets. Los demás lanzadores no lo enseñan.
+
+Las pruebas son la clase `Home` de `tests/celular.py`, y piden construir aparte `gradle :inicio:assembleDebug`. `widget_muestra.webp`, lo que se ve al escogerlo, es una captura con música inventada.
 
 ## En el coche
 

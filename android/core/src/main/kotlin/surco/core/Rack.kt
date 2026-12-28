@@ -18,6 +18,14 @@ data class Choice(
 /** Qué poner a sonar: la cola, desde cuál, y de dónde salió, dicho igual que la página. */
 class Order(val ids: List<String>, val i: Int, val ctx: JSONObject)
 
+/** Un lomo de la pantalla de inicio: un disco, o la caja de una lista con algunos de los discos que trae. songs: cuántas canciones son. */
+data class Spine(val id: String, val title: String, val artist: String, val discs: List<Disc>, val songs: Int) {
+    val list get() = id.startsWith("lista:")
+
+    /** Qué tan grueso es, al lado de los demás. Lo que dura más es más grueso, como en el estante. */
+    val width get() = if (songs < 7) 5 else if (songs < 15) 6 else 7
+}
+
 /** Lo que alguien pidió hablando: lo que se oyó y, si Android ya lo entendió, qué es cada cosa. */
 data class Wish(
     val text: String = "", val artist: String? = null, val album: String? = null, val title: String? = null, val genre: String? = null, val playlist: String? = null,
@@ -179,8 +187,19 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         }?.ifEmpty { null }
     }
 
-    /** Lo que hay que poner a sonar al tocar un renglón. */
+    /** Un disco o una lista, para la repisa; null si ya no existe o no tiene nada que tocar. */
+    fun spine(id: String): Spine? {
+        val key = id.substringAfter(':', "")
+        return when (id.substringBefore(':')) {
+            "disco" -> index().shelf.byId[key]?.let { Spine(id, it.title, it.artist, listOf(it), it.tracks.size) }
+            "lista" -> list(key)?.let { p -> tracks(p).ifEmpty { null }?.let { all -> Spine(id, p.name, "", all.map { it.home }.distinct().take(BOX), all.size) } }
+            else -> null
+        }
+    }
+
+    /** Lo que hay que poner a sonar al tocar un renglón, o un disco o una lista completos. */
     fun order(id: String): Order? {
+        if (id.startsWith("disco:") || id.startsWith("lista:")) return whole(id)
         val from = id.substringAfter(':', "")
         val all = songs(from) ?: return null
         if (id.startsWith("~:")) return Order(all.shuffled(chance).take(LONGEST).map { it.id }, 0, ctx(from))
@@ -267,13 +286,14 @@ class Rack(private val shelf: () -> Shelf, private val lists: () -> List<Playlis
         return pick(Kind.GENRE) { x.byGenre }?.let { order("~:genero:$it") }
     }
 
-    private fun whole(id: String) = Order(songs(id)!!.map { it.id }, 0, ctx(id))
+    private fun whole(id: String) = songs(id)?.let { all -> Order(all.map { it.id }, 0, ctx(id)) }
 
     companion object {
         const val ROOT = "surco"
         const val MOST = 200 // los renglones que el coche enseña de una vez: Media3 corta sin avisar lo que pase de 256 KB
         const val LONGEST = 500 // para más de un día de música
         private const val FOUND = 20
+        private const val BOX = 6 // los discos que se asoman de una caja
         private val TABS = listOf("listas", "discos", "artistas", "generos")
         val PAGES = listOf(ROOT) + TABS // lo que ya no es cierto cuando cambia la biblioteca
         private const val NOTHING = "nada"

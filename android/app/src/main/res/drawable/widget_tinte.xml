@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Se pinta del color de la portada, encima del fondo -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#fff" />
+    <corners android:radius="@dimen/esquina" />
+</shape>

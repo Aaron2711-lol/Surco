@@ -41,6 +41,7 @@ tasks.test {
     inputs.dir(layout.buildDirectory.dir("contrato"))
     val english = rootDir.parentFile.resolve("web/en.json")
     inputs.file(english)
+    inputs.file(english.resolveSibling("index.html")) // de ahí salen los colores de los discos sin portada
     systemProperty("surco.ingles", english.path)
     systemProperty("surco.programa", rootDir.parentFile.resolve("surco.py").path) // la sincronización se prueba contra el Surco de verdad
     maxHeapSize = "256m" // como la memoria de una app en un celular

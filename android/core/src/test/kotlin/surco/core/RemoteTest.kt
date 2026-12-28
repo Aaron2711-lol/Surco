@@ -65,6 +65,26 @@ class RemoteTest {
         assertNull(remote.album)
     }
 
+    /** Lo que se pone completo, venga de la página o de otro lado, va a la repisa de la pantalla de inicio. */
+    @Test fun whereTheMusicCameFrom() {
+        val put = ArrayList<String>()
+        val remote = Remote(Tape(), store, { it }, chosen = { put += it }) {}
+        fun open(ctx: String) = remote.receive(JSONObject("""{"op":"abrir","v":3,"ids":["a"],"i":0,"luego":0,"ctx":$ctx}"""))
+        assertNull(remote.from)
+        open("""{"album":"x"}""")
+        assertEquals("disco:x", remote.from)
+        open("""{"list":7}""")
+        assertEquals("lista:7", remote.from)
+        assertEquals("lista:7", Remote(Tape(), store, { it }) {}.from) // también al volver a abrir la app
+        open("{}")
+        assertNull(remote.from)
+        remote.adopt(Order(listOf("b"), 0, JSONObject("""{"list":-4}""")))
+        assertEquals("lista:-4", remote.from)
+        assertEquals(listOf("disco:x", "lista:7", "lista:-4"), put)
+        remote.receive(JSONObject("""{"op":"abrir","v":4,"ids":["a"],"i":9,"ctx":{"album":"y"}}""")) // no se entiende: no hay pista 9
+        assertEquals(3, put.size)
+    }
+
     @Test fun someoneChoosesTheMusicFromTheCar() {
         page("""{"op":"hola","v":1}""")
         page(open)
@@ -127,6 +147,7 @@ class RemoteTest {
         remote.heard(2, 12.0, ended = true) // corta: cuenta al terminar
         assertEquals(listOf("b", "c"), sent.filter { it.getString("ev") == "contada" }.map { it.getString("id") })
         assertEquals(mapOf("pk-b" to 1, "pk-c" to 1), store.plays())
+        assertEquals(setOf("pk-b", "pk-c"), store.lately(9).toSet())
     }
 
     @Test fun skippingEarlyDoesNotCount() {

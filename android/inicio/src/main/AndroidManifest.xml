@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Como cualquier lanzador: sin él, Android 16 no le deja abrir los diseños de otra app -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <application
+        android:allowBackup="false"
+        android:label="Inicio de mentiras"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        tools:ignore="DataExtractionRules,MissingApplicationIcon">
+        <activity
+            android:name=".Inicio"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:exported="true"
+            android:launchMode="singleTask" />
+    </application>
+</manifest>

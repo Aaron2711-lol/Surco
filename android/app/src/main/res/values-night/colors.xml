@@ -2,4 +2,6 @@
 <resources>
     <color name="fondo">#131210</color>
     <color name="tinta">#ece7de</color>
+    <color name="repisa">#33ece7de</color>
+    <color name="onda">#4dffffff</color>
 </resources>

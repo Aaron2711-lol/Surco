@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="esquina">24dp</dimen> <!-- las esquinas de un widget; desde Android 12 las pone el teléfono -->
+</resources>

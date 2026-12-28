@@ -40,6 +40,7 @@ class PlayerService : MediaLibraryService() {
         app.remote // que recuerde la cola antes de recibir el reproductor
         app.engine.attach(player)
         app.isle?.attach(session)
+        app.front.attach(player)
         app.car = { for (id in Rack.PAGES) session.notifyChildrenChanged(id, Int.MAX_VALUE, null) }
         player.addListener(object : Player.Listener {
             /** Si la quitaron de las recientes con el coche conectado, el servicio sigue pero ya no tenía notificación: sin ella Android la calla. */
@@ -64,6 +65,7 @@ class PlayerService : MediaLibraryService() {
     override fun onDestroy() {
         app.engine.detach()
         app.isle?.detach()
+        app.front.detach()
         app.car = null
         session?.run {
             player.release()

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Las medidas y la categoría que pide Samsung para la pantalla de afuera de un Galaxy Z Flip -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget"
+    android:initialLayout="@layout/widget_vacio"
+    android:previewImage="@drawable/widget_muestra"
+    android:minHeight="339dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="352dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="keyguard"
+    tools:targetApi="31" />

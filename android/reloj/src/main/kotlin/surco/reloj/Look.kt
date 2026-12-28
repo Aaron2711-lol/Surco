@@ -16,7 +16,6 @@ import android.graphics.fonts.FontFamily
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.TextView
-import kotlin.math.abs
 import kotlin.math.pow
 
 /* Lo mismo que la página en oscuro (web/index.html), sobre negro de verdad. */
@@ -25,10 +24,6 @@ internal const val DIM = 0xFF9D968A.toInt()
 internal const val BLANK = 0xFF1A1916.toInt()
 internal const val GROOVE = 0xFF2E2B26.toInt()
 internal const val INK = 0xFF15130F.toInt()
-
-/** Para los discos sin portada: los de la página. */
-private val PLAIN = intArrayOf(0x2F4A5C, 0x8C3B2E, 0xC9A24A, 0x3F5E45, 0x6B4A7A, 0xB35D3F, 0x25303B, 0x9A8F7A, 0x425B8A, 0x7D2E3E, 0x4B6B6B, 0xD08A3A, 0x5C5146, 0xA24B6A)
-internal fun plain(name: String) = PLAIN[abs(name.hashCode() % PLAIN.size)] or (0xFF shl 24)
 
 private fun dim(c: Int, f: Double) = Color.rgb((Color.red(c) * f).toInt(), (Color.green(c) * f).toInt(), (Color.blue(c) * f).toInt())
 

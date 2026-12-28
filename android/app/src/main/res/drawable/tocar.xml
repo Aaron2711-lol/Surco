@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El círculo con el triángulo hueco: así se achica completo cuando el widget es más bajo que el botón -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#000" android:fillType="evenOdd" android:pathData="M2,24a22,22 0,1 1,44 0a22,22 0,1 1,-44 0zM20,18v12l11,-6z" />
+</vector>

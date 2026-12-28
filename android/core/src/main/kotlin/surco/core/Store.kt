@@ -95,6 +95,9 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
 
     fun played(key: String) = note("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last", key, now())
 
+    /** Las últimas n canciones que se oyeron en este dispositivo, de la más a la menos reciente. */
+    fun lately(n: Int) = sql.query("SELECT key FROM plays WHERE last>0 ORDER BY last DESC LIMIT ?", n) { it.text(0)!! }
+
     fun colors() = sql.query("SELECT album,color FROM colors") { it.text(0)!! to it.text(1)!! }.toMap()
 
     fun paint(colors: Map<String, String>) = sql.atomic { for ((disc, c) in colors) sql.run("INSERT OR REPLACE INTO colors VALUES(?,?)", disc, c) }

@@ -194,6 +194,7 @@ class MainActivity : Activity() {
             else -> work({
                 answer(it)
                 if (path.startsWith("/api/playlists")) app.edited()
+                if (path.startsWith("/api/playlists") || path == "/api/colors") app.main(app.front::soon)
             }) { app.api.post(path, body) ?: error(tr("Esta parte todavía no está en la app.")) }
         }
     }

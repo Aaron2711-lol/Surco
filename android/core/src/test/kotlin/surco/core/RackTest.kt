@@ -81,6 +81,19 @@ class RackTest {
         assertEquals("", row(row.id, "Uno").sub)
     }
 
+    /** Un lomo de la pantalla de inicio: se toca y suena completo. */
+    @Test fun wholeDiscsAndLists() {
+        val faro = disc("Faro largo")
+        val o = rack.order("disco:${faro.id}")!!
+        assertEquals(listOf("Norte", "Sur") to 0, songs(o) to o.i)
+        assertEquals("""{"album":"${faro.id}"}""", o.ctx.toString())
+        val list = rack.order("lista:5")!!
+        assertEquals(listOf("Dos", "Otra", "Norte") to """{"list":5}""", songs(list) to list.ctx.toString())
+        assertEquals(Spine("disco:${faro.id}", "Faro largo", "Los Faros", listOf(faro), 2), rack.spine("disco:${faro.id}"))
+        assertEquals(Spine("lista:5", "Ruta del sur", "", listOf(disc("Marea alta"), disc("Mezcla"), faro), 3), rack.spine("lista:5"))
+        for (id in listOf("disco:nada", "lista:77", "lista:-9", "artista:los faros", "~:todo", "")) assertNull(rack.spine(id), id)
+    }
+
     @Test fun artists() {
         assertEquals(listOf("Björk", "Los Faros", "Ñandú", "Varios artistas"), titles("artistas"))
         val faros = row("artistas", "Los Faros")
@@ -109,7 +122,7 @@ class RackTest {
     @Test fun whatIsNoLongerThere() {
         for (id in listOf("disco:nada", "lista:77", "lista:x", "artista:Nadie", "genero:Nada", "", "otra cosa", "+5:disco:nada", "+x:discos")) assertNull(rack.rows(id), id)
         val gone = row("discos", "Marea alta").id
-        for (id in listOf(">nada:$gone", "~:lista:77", ">x", "~", "discos", "", "disco:nada")) assertNull(rack.order(id), id)
+        for (id in listOf(">nada:$gone", "~:lista:77", ">x", "~", "discos", "", "disco:nada", "lista:-9", "lista:x", "artista:los faros")) assertNull(rack.order(id), id)
         assertNull(rack.item("disco:nada"))
         assertEquals("Marea alta", rack.item(gone)!!.title)
         assertEquals("Tres", rack.item(row(gone, "Tres").id)!!.title)

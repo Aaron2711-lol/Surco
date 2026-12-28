@@ -115,7 +115,8 @@ class Texts(unittest.TestCase):
 
     def test_the_app_does_not_forget_either(self):
         """Lo mismo para Kotlin: un texto entre comillas con palabras en español tiene que ir en tr() o en many()."""
-        inside = {"Una etiqueta no mide $len bytes", "Sin portada", "varios artistas", "Contestó demasiado"}  # nadie los lee
+        inside = {"Una etiqueta no mide $len bytes", "Sin portada", "varios artistas", "Contestó demasiado",
+                  "No se pudo dibujar el widget", "Android no dejó empezar la música"}  # nadie los lee, o solo quien revise el registro
         left = [f"{os.path.basename(f)}: {s}" for f, src in app_code().items() for s in re.findall(r'"((?:[^"\\\n]|\\.)*)"', APP_TEXT.sub("", src))
                 if SPANISH.search(s) and " " in s.strip() and s not in surco.UNNAMED and s not in inside
                 and not re.search(r"SELECT|INSERT|DELETE|UPDATE |CREATE|^# |^<|\bTEXT\b|^Blues,|^Psychedelic,", s)]

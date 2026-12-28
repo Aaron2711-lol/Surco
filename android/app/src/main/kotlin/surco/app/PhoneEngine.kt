@@ -65,6 +65,12 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
 
     /** ¿Hay una cola, aunque la app estuviera cerrada? */
     val has get() = ids.isNotEmpty()
+
+    /** ¿Ya hay con qué tocarla? */
+    val awake get() = player != null
+
+    /** La pista que suena, o la que va a sonar. */
+    val song get() = ids.getOrNull(index)
     fun items() = items(ids)
 
     private fun load(p: ExoPlayer) {
@@ -108,6 +114,20 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     override fun pause() {
         wanted = false
         player?.pause()
+    }
+
+    /** La que sigue o la de antes, desde un botón de fuera de la app, que puede estar cerrada. Si ya va avanzada, «antes» la empieza otra vez. false: no hay más. */
+    fun step(by: Int): Boolean {
+        if (if (by > 0) index >= ids.lastIndex else ids.isEmpty()) return false
+        val p = live
+        if (p != null) {
+            if (by > 0) p.seekToNext() else p.seekToPrevious()
+            return true
+        }
+        if (by > 0 || t <= 3 && i > 0) i += by
+        t = 0.0
+        app.remote.mark()
+        return true
     }
 
     override fun seek(t: Double) {

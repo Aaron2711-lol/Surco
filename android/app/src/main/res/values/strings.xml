@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app">Surco</string>
+    <string name="app" translatable="false">Surco</string>
     <string name="idioma">en</string> <!-- de aquí sale el idioma de toda la app: español en values-es, inglés para los demás -->
     <string name="viejo">Surco needs a newer version of “Android System WebView”, the part of Android that shows pages.</string>
     <string name="actualizar">Update</string>
+    <string name="widget">What’s playing, and a shelf with the last albums and playlists you put on: tap one to play it.</string>
 </resources>

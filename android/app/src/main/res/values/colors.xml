@@ -3,4 +3,6 @@
 <resources>
     <color name="fondo">#f2efe9</color>
     <color name="tinta">#171512</color>
+    <color name="repisa">#2e171512</color> <!-- transparente, para que tome el tinte de la portada -->
+    <color name="onda">#33000000</color>
 </resources>

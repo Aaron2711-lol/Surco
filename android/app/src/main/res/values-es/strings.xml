@@ -3,4 +3,5 @@
     <string name="idioma">es</string>
     <string name="viejo">Surco necesita una versión más nueva de «Android System WebView», la parte de Android que muestra páginas.</string>
     <string name="actualizar">Actualizar</string>
+    <string name="widget">Lo que suena, y una repisa con los últimos discos y listas que pusiste: toca uno y se pone.</string>
 </resources>

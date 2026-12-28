@@ -21,6 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APK = os.environ.get("SURCO_APK") or os.path.join(REPO, "android/app/build/outputs/apk/debug/app-debug.apk")
 TASTE = os.environ.get("SURCO_SONIDO")
 CAR = os.path.join(REPO, "android/coche/build/outputs/apk/debug/coche-debug.apk")
+HOME = os.path.join(REPO, "android/inicio/build/outputs/apk/debug/inicio-debug.apk")
 APP, MUSIC, MARK = "io.github.aaron2711_lol.surco.prueba", "/storage/emulated/0/Music", ".musica-inventada"
 
 
@@ -393,6 +394,13 @@ class Base(unittest.TestCase):
     def menu(self, label):
         self.page.wait("!document.querySelector('#menu').hidden")
         self.page.js(f"[...document.querySelectorAll('#menu button')].find(b=>b.textContent==={json.dumps(label)}).click()")
+
+    @staticmethod
+    def kill():
+        """Android cierra la app, como cuando le falta memoria. No debe estar a la vista."""
+        sh(f"am stop-app {APP} >/dev/null 2>&1 || su 0 kill $(pidof {APP})")  # los Android de antes no tienen esa orden
+        until("que Android cierre la app", lambda: not sh(f"pidof {APP}"))
+        time.sleep(1.5)  # Android tarda un momento en saber que ya no está
 
     @staticmethod
     def remove():
@@ -823,9 +831,7 @@ class Phone(Base):
         self.page.tap("#bPlay")
         self.now("Norte", playing=False)
         key("HOME")
-        sh(f"am stop-app {APP} >/dev/null 2>&1 || su 0 kill $(pidof {APP})")  # los Android de antes no tienen esa orden
-        until("que Android cierre la app", lambda: not sh(f"pidof {APP}"))
-        time.sleep(1.5)  # Android tarda un momento en saber que ya no está
+        self.kill()
         key("MEDIA_PLAY")
         self.sounds("Norte")
         self.assertLess(abs(session()[2] - 16), 4)
@@ -1739,6 +1745,206 @@ class Car(Base):
 
 
 DAC, HEARD = "/data/local/tmp/conectar.jar", "/data/local/tmp/dac"
+
+
+@unittest.skipUnless(CONNECTED and os.path.exists(HOME), "hacen falta un celular conectado por adb y android/inicio construida")
+class Home(Base):
+    """El widget, en una pantalla de inicio de mentiras."""
+    USUAL = 345, 200  # cuatro por dos
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        adb("install", "-r", HOME, check=True)
+        sh("appwidget grantbind --package surco.inicio --user 0")
+
+    def setUp(self):
+        super().setUp()
+        self.page.js("{const b=document.querySelector('#bPlay');if(b.getAttribute('aria-label')==='Pausar')b.click()}")
+
+    def put(self, *sizes, kind="Widget", quiet=False):
+        """Pone widgets de estos tamaños, en dp. quiet: sin decirle a la app cuánto miden."""
+        sh(f"am start -W -n surco.inicio/.Inicio -e de {APP}/surco.app.{kind} -e medidas '{json.dumps(sizes or [self.USUAL])}'{' -e calla si' if quiet else ''}")
+
+    def back(self):
+        """Regresa a la pantalla de inicio, con lo que ya tenía."""
+        sh("am start -W -n surco.inicio/.Inicio")
+
+    def reads(self, *want, no=(), timeout=12):
+        """El widget dice todo esto."""
+        seen = [{}]
+
+        def there():
+            seen.append(windows())
+            return all(t in seen[-1] for t in want) and not any(t in seen[-1] for t in no)
+        try:
+            until(f"el widget con {want} y sin {no}", there, timeout)
+        except AssertionError as e:
+            raise AssertionError(f"{e}. Decía {[*seen[-1]]}") from None
+        return seen[-1]
+
+    def poke(self, name):
+        x, y = self.reads(name)[name]
+        sh(f"input tap {x} {y}")
+
+    def test_01_nothing_was_playing(self):
+        """Recién instalada: la repisa trae lo más nuevo, y el botón pone todo en aleatorio, con la app cerrada."""
+        self.put()
+        self.reads("Todo en aleatorio", "Reproducir", "Faro largo, de Los Faros", no=("Siguiente", "Anterior"))
+        self.kill()
+        self.poke("Reproducir")
+        until("que suene algo", lambda: session()[0] == "PLAYING")
+        until("que diga lo que suena", lambda: {session()[1], "Pausar", "Siguiente"} <= {*windows()})  # casi todas duran un segundo
+
+    def test_02_a_spine_with_the_app_closed(self):
+        self.put()
+        self.kill()
+        self.poke("Faro largo, de Los Faros")
+        self.sounds("Norte")
+        self.reads("Norte", "Los Faros", "Pausar")
+        self.assertIsNotNone(red())  # su portada
+        self.poke("Faro largo, de Los Faros")  # el mismo lomo: pausa, y luego sigue donde iba
+        self.sounds("Norte", playing=False)
+        self.reads("Reproducir", no=("Pausar",))
+        at = session()[2]
+        self.assertGreater(at, 1)
+        self.kill()
+        self.reads("Norte", "Reproducir")
+        self.poke("Faro largo, de Los Faros")
+        self.sounds("Norte")
+        self.assertLess(abs(session()[2] - at), 4)
+        self.assertNotIn("MainActivity", sh(f"dumpsys activity activities | grep {APP}"))  # todo eso, sin abrir la ventana
+
+    def test_03_the_buttons(self):
+        self.play()
+        self.now("Norte")
+        self.put()
+        self.poke("Siguiente")
+        self.sounds("Sur")
+        self.reads("Sur")
+        time.sleep(3)
+        x, y = self.reads("Anterior")["Anterior"]
+        sh(f"input tap {x} {y}")  # ya avanzada, la empieza otra vez
+        until("que «Sur» empiece otra vez", lambda: session()[2] < 2)
+        sh(f"input tap {x} {y}")
+        self.sounds("Norte")
+        self.poke("Pausar")
+        self.sounds("Norte", playing=False)
+        self.kill()
+        self.poke("Siguiente")  # cerrada también, y empieza a sonar
+        self.sounds("Sur")
+        self.launch()
+        self.now("Sur")
+        self.disc("Faro largo")
+        self.track(3)
+        self.now("Oeste")
+        self.page.tap("#bPlay")
+        self.now("Oeste", playing=False)
+        self.back()
+        self.poke("Siguiente")  # ya no hay más
+        time.sleep(2)
+        self.sounds("Oeste", playing=False)
+
+    def test_04_a_list(self):
+        """Su caja queda al frente de la repisa, y al borrarla se va."""
+        self.new_list("Paseo")
+        self.open_list("Paseo")
+        self.page.tap('#lists [data-act="play"]')
+        self.now("Norte")
+        self.put()
+        self.reads("Norte", "Lista · Paseo")
+        self.poke("Faro largo, de Los Faros")  # el disco, aunque suene la misma canción
+        self.reads("Norte", "Lista · Paseo", "Pausar")
+        self.kill()
+        self.poke("Lista · Paseo")
+        self.sounds("Norte")
+        self.launch()
+        id = self.page.js("fetch('/api/playlists').then(r=>r.json()).then(l=>l.find(p=>p.name==='Paseo').id)")
+        self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'post',n:9001,path:'/api/playlists/{id}/delete',body:{{}}}}))")
+        self.back()
+        self.reads("Norte", no=("Lista · Paseo",))
+
+    def test_05_without_permission(self):
+        self.put()
+        self.reads("Faro largo, de Los Faros")
+        sh(f"pm revoke {APP} {permission()}")
+        self.kill()
+        self.launch()  # Android avisa hasta que la app vuelve a correr
+        self.back()
+        self.poke("Toca para buscar tu música")
+        until("que se abra la app", lambda: "MainActivity" in front())
+        self.attach()
+        self.page.wait("!document.querySelector('#drop').hidden")
+        sh(f"pm grant {APP} {permission()}")
+        self.back()
+        self.launch()
+        self.back()
+        self.reads("Faro largo, de Los Faros", no=("Toca para buscar tu música",))
+
+    def test_06_in_english(self):
+        self.play()
+        self.now("Norte")
+        self.page.tap("#bPlay")
+        self.now("Norte", playing=False)
+        self.put()
+        self.speak("en-US")
+        self.addCleanup(self.speak, "es-MX")
+        self.reads("Norte", "Play", "Next", "Previous", "Faro largo, by Los Faros", no=("Reproducir",))
+
+    def test_07_every_size(self):
+        """Siempre está el botón. Lo demás, según quepa."""
+        self.play()
+        self.now("Norte")
+        for size, want, no in (((110, 40), ["Pausar", "Norte"], ["Los Faros", "Siguiente"]), ((250, 58), ["Pausar", "Norte"], ["Faro largo, de Los Faros"]),
+                               ((345, 77), ["Pausar", "Norte", "Siguiente"], ["Faro largo, de Los Faros"]), ((130, 130), ["Pausar", "Norte"], ["Siguiente"]),
+                               ((165, 300), ["Pausar", "Norte", "Faro largo, de Los Faros"], ["Anterior"]), ((352, 339), ["Pausar", "Norte", "Siguiente", "Anterior", "Faro largo, de Los Faros"], []),
+                               ((380, 700), ["Pausar", "Norte", "Siguiente", "Anterior", "Faro largo, de Los Faros"], [])):
+            with self.subTest(size):
+                self.put(size)
+                self.reads(*want, no=no)
+                self.assertIsNotNone(red())
+
+    def test_08_an_enormous_one(self):
+        """Android no acepta imágenes que pesen más que pantalla y media: en una tableta se puede llegar."""
+        self.play()
+        self.now("Norte")
+        self.put((1000, 1300))
+        until("que se vea la portada", red)
+
+    def test_09_outside(self):
+        """El de la pantalla de afuera de un Galaxy Z Flip es el mismo."""
+        self.put((352, 339), kind="WidgetOutside", quiet=True)
+        self.poke("Faro largo, de Los Faros")
+        self.sounds("Norte")
+        self.poke("Norte")
+        until("que se abra la app", lambda: "MainActivity" in front())
+
+    def test_10_a_disc_leaves_the_library(self):
+        """También de la repisa, sin abrir la app."""
+        self.put()
+        self.reads("Faro largo, de Los Faros")
+        sh(f"su 0 mv '{MUSIC}/Los Faros/Faro largo' /data/local/tmp/largo")
+        self.addCleanup(self.scan_media)
+        self.addCleanup(sh, f"su 0 mv /data/local/tmp/largo '{MUSIC}/Los Faros/Faro largo'")
+        self.scan_media()
+        self.reads("Reproducir", no=("Faro largo, de Los Faros",), timeout=30)
+
+    def test_11_the_songs_are_gone(self):
+        """Se borraron, o estaban en una memoria que ya no está. Tocar el widget no debe cerrar la app con un error."""
+        self.play()
+        self.now("Norte")
+        self.page.tap("#bPlay")
+        self.now("Norte", playing=False)
+        self.put()
+        self.reads("Norte", "Reproducir")
+        self.kill()
+        sh(f"su 0 mv '{MUSIC}/Los Faros' /data/local/tmp/faros")
+        self.addCleanup(self.scan_media)
+        self.addCleanup(sh, f"su 0 mv /data/local/tmp/faros '{MUSIC}/Los Faros'")
+        self.poke("Reproducir")
+        time.sleep(35)  # lo que Android espera antes de cerrarla
+        self.assertNotEqual(session()[0], "PLAYING")
+        self.assertTrue(sh(f"pidof {APP}"))
 
 
 class Listening(Base):
