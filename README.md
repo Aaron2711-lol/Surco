@@ -20,10 +20,11 @@ Surco es un reproductor para **la música que ya tienes en tu computadora**: arc
 6. [La pila](#parte-6--la-pila)
 7. [Listas de reproducción](#parte-7--listas-de-reproducción)
 8. [Configuración](#parte-8--configuración): tema claro u oscuro, carpetas de música, copia de tus listas e idioma
-9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, lanzamientos nuevos y letras de internet
-10. [Teclas](#parte-10--teclas)
-11. [Si algo sale mal](#si-algo-sale-mal)
-12. [Para curiosos](#para-curiosos): cómo funciona por dentro, el código, opciones
+9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, lanzamientos nuevos, letras de internet y ListenBrainz
+10. [En el celular y en el reloj](#parte-10--en-el-celular-y-en-el-reloj): las apps para Android y Wear OS
+11. [Teclas](#parte-11--teclas)
+12. [Si algo sale mal](#si-algo-sale-mal)
+13. [Para curiosos](#para-curiosos): cómo funciona por dentro, el código, opciones
 
 ---
 
@@ -41,6 +42,8 @@ Surco es **un solo archivo**. No hay que instalar nada más.
 | **Linux** (Ubuntu 22.04 o más nuevo, Fedora, Arch…) | [⬇ Surco-linux-x86_64](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-linux-x86_64) |
 
 > ¿Tu Mac es Apple o Intel? Menú  → **Acerca de esta Mac**. Si dice «Chip Apple M…», es Apple; si dice «Procesador Intel», es Intel. Los Mac necesitan macOS 15 o más nuevo.
+
+> ¿Tienes un celular, una tableta o un reloj con Android? Sus apps están en la [Parte 10](#parte-10--en-el-celular-y-en-el-reloj).
 
 **Paso 2.** Sigue las instrucciones de tu sistema. Surco no está firmado (firmarlo cuesta dinero), así que la primera vez tu computadora va a desconfiar. Es normal y solo pasa una vez.
 
@@ -112,7 +115,7 @@ Cada barra de color es **un disco**, visto de lado como en un estante de verdad.
 | **5** | Configuración | El tema, tus carpetas de música y los complementos ([Parte 8](#parte-8--configuración)). El punto rojo indica que hay una recomendación. |
 | **6** | Un disco | Pasa el cursor para ver la portada; haz clic para sacarlo. |
 
-> Los lomos se hacen **más gruesos** con más canciones y con las veces que escuchas el disco.
+> Los lomos se hacen **más gruesos** con más canciones y con las veces que escuchas el disco. Una canción cuenta cuando ya sonó la mitad, o 4 minutos.
 
 ---
 
@@ -195,6 +198,8 @@ En la vista **Listas**, cada lista es una caja con las portadas de sus canciones
 3. Elige la lista, o crea una nueva desde ahí.
 
 **Para ordenar una lista:** arrastra una canción a su nuevo lugar. Con el teclado: **Tab** hasta su asa (⠿) y muévela con **↑ ↓**. La **✕** la quita de la lista.
+
+**Más escuchadas** se arma sola: son las 30 canciones que más has oído, de la primera a la última. Aparece antes que tus listas en cuanto Surco cuenta la primera.
 
 > Tus listas **no se rompen** si mueves o renombras tus archivos: Surco recuerda cada canción por su artista, disco y título.
 >
@@ -319,20 +324,20 @@ Los **metadatos** son los datos guardados dentro de cada archivo: título, artis
 
 ### Servidor para otras apps
 
-Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu misma red**, con cualquier app compatible con **Subsonic** (por ejemplo Tempo o Symfonium en Android, Amperfy en iPhone o Feishin en la computadora).
+Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu misma red**, con cualquier app compatible con **Subsonic** (por ejemplo Tempo o Symfonium en Android, Amperfy en iPhone o Feishin en la computadora). También es lo que usan las [apps de Surco](#parte-10--en-el-celular-y-en-el-reloj) para conectarse con tu computadora.
 
 **Paso 1.** Enciende **Servidor para otras apps** en Configuración. Aparecen la dirección, el usuario y la contraseña.
 
 **Paso 2.** Escanea el **código QR** con la cámara del celular. Se abre una página con esos tres datos y un botón para copiar cada uno.
 
-**Paso 3.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y pégalos.
+**Paso 3.** En tu app, agrega un servidor **Subsonic** o **Navidrome** y pégalos. Si tu app es la de Surco, toca **Abrir en la app de Surco**: los pone sola.
 
 - Funciona **mientras Surco esté abierto**. Para dejarlo siempre disponible, corre `surco --no-window`.
 - Se envía el archivo original, sin bajar la calidad. Para gastar menos datos, pon un límite de calidad en tu app (por ejemplo, Opus o MP3 a 128 kbps): Surco convierte la canción y guarda la versión ligera, hasta 2 GB. Esto necesita ffmpeg.
 - Lo que escuchas en el celular cuenta en tus reproducciones. También puedes ver las letras y **crear, editar y borrar tus listas**.
 - Las canciones que marcas con estrella o corazón se guardan en la lista **Favoritos**, que también ves en Surco. En la computadora, usa el menú **⋯** de una pista.
 - Las apps no pueden cambiar ni borrar tus **archivos de música**. **Cambiar contraseña** desconecta todas las apps.
-- **Agregar un reloj** conecta la app de Surco para relojes con Wear OS, que está en desarrollo: los dos enseñan el mismo número y no hay que escribir la contraseña.
+- **Agregar un reloj** conecta la [app para relojes](#en-el-reloj-wear-os) sin escribir la contraseña.
 - Si no conecta, revisa que los dos aparatos estén en la misma red y que el firewall de la computadora permita el puerto 4533 (TCP, y también UDP para que el reloj la encuentre).
 
 > **Solo para tu casa.** La conexión no va cifrada: no abras ese puerto en tu módem. Para escuchar fuera de casa usa una red privada como Tailscale.
@@ -355,9 +360,65 @@ Cuando una canción no trae letra, la busca en [LRCLIB](https://lrclib.net), un 
 - **Guardar en el archivo:** guarda la letra para tenerla sin internet. En FLAC la mete dentro del archivo sin tocar el sonido; en los demás formatos crea un `.lrc` o `.txt` junto a la canción.
 - **Buscar y guardar las que faltan en este disco** lo hace con todo el disco de una vez.
 
+### ListenBrainz
+
+Guarda tu historial en [ListenBrainz](https://listenbrainz.org), un servicio libre y gratuito parecido a Last.fm. Necesitas una cuenta ahí.
+
+**Paso 1.** Enciende **ListenBrainz** en Configuración.
+
+**Paso 2.** Haz clic en **Copia tu token de la página de ListenBrainz**. Se abre en tu navegador; copia el texto que dice «User token».
+
+**Paso 3.** Pégalo en Surco y haz clic en **Conectar**.
+
+- Surco también lee de ahí lo que oíste en otras apps y lo cuenta en tus reproducciones: así, **Más escuchadas** toma en cuenta todo lo que oyes. Si dos programas apuntaron lo mismo, cuenta una sola vez.
+- Sin internet, lo que oyes se guarda y se manda después.
+
+> **¿Qué envía?** El artista, el título, el disco, el número y la duración de cada canción que oyes, y a qué hora. Tu historial de ListenBrainz **es público**.
+
 ---
 
-## Parte 10 · Teclas
+## Parte 10 · En el celular y en el reloj
+
+### En el celular o la tableta (Android)
+
+Es el mismo estante, con **la música que tienes en tu teléfono**. No necesita computadora ni internet. Funciona con Android 11 o más nuevo, también en tabletas y teléfonos que se doblan.
+
+![La app en el teléfono: tus discos, uno sonando y el widget](docs/img/17-android.webp)
+
+**Paso 1.** Desde tu celular, descarga **[⬇ Surco-android.apk](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-android.apk)** y ábrelo.
+
+**Paso 2.** La primera vez, Android te pide permiso para instalar apps desde tu navegador, porque Surco no viene de Play Store. Acéptalo y toca **Instalar**.
+
+**Paso 3.** Abre Surco y dale permiso para leer tu música.
+
+**Lo que tiene de más:**
+
+- **Widget:** lo que suena y una repisa con tus últimos discos y listas. Mantén presionada la pantalla de inicio → **Widgets** → **Surco**.
+- **Android Auto:** tus listas, discos, artistas y géneros en la pantalla del coche. En los ajustes de Android Auto, toca varias veces la versión para activar el modo de desarrollador y, en su menú, enciende **Fuentes desconocidas**.
+- **Temporizador** para dormir, **volumen parejo** entre canciones y **mezcla** de una con otra.
+- **USB bit-perfect:** con un DAC USB, la música le llega tal cual está en el archivo. Necesita Android 14, y que el fabricante de tu teléfono lo permita.
+
+**Para que quede igual que tu computadora:** enciende el [Servidor para otras apps](#servidor-para-otras-apps) en la computadora, escanea su código QR con el celular y toca **Abrir en la app de Surco** → **Conectar**. Desde entonces, cada vez que abras la app en tu casa se pasan solos tus listas, tus favoritos y tus reproducciones. Las canciones no se copian.
+
+> Para actualizarla, descarga la versión nueva y ábrela: se instala encima y no pierdes nada.
+
+### En el reloj (Wear OS)
+
+Lleva tu música en el reloj y óyela con audífonos, **sin el teléfono**. Las canciones salen del Surco de tu computadora, por Wi-Fi. Necesita Wear OS 3 o más nuevo, como el de los Galaxy Watch4 y posteriores.
+
+![La app en el reloj: la música que llevas, un disco sonando y el número para conectarlo](docs/img/18-reloj.webp)
+
+**Paso 1.** Instálala. Los relojes no abren archivos descargados, así que se hace desde una computadora con `adb`: los pasos están [aquí](android/README.md#en-el-reloj). El archivo es **[⬇ Surco-reloj.apk](https://github.com/Aaron2711-lol/Surco/releases/latest/download/Surco-reloj.apk)**; en un celular no sirve.
+
+**Paso 2.** En tu computadora, enciende **Servidor para otras apps** y haz clic en **Agregar un reloj**.
+
+**Paso 3.** En el reloj, abre Surco y toca **Conectar mi computadora**. Los dos enseñan el mismo número: di que sí en la computadora.
+
+El reloj se lleva solo tus **Más escuchadas** y las pone al día una vez al día, mientras carga. Desde **Agregar música** puedes bajar también cualquier lista o disco.
+
+---
+
+## Parte 11 · Teclas
 
 | Tecla | Qué hace |
 | --- | --- |
@@ -458,8 +519,9 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 <summary><b>Para quien publica versiones nuevas</b></summary>
 
 1. Cambia `VERSION` en `surco.py`.
-2. Sube una etiqueta con el mismo número: `git tag v1.2.0 && git push origin v1.2.0`.
+2. Sube una etiqueta con el mismo número: `git tag v1.3.0 && git push origin v1.3.0`.
 3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
+4. Arma, firma y agrega las dos apps de Android a esa misma versión ([cómo](android/README.md#publicarlas)): sin ellas, sus enlaces de este manual no bajan nada.
 
 </details>
 

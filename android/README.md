@@ -1,6 +1,6 @@
 # Surco para Android
 
-> En desarrollo. Todavía no hay una versión para descargar.
+Cómo instalarlas y usarlas está en el [manual](../README.md#parte-10--en-el-celular-y-en-el-reloj). Esto es para quien quiera cambiarlas.
 
 La app muestra la misma página que el escritorio (`web/index.html`) dentro de un WebView. Lo que en Android tiene que ser nativo va en Kotlin: la reproducción (Media3), la biblioteca (MediaStore) y los permisos.
 
@@ -27,6 +27,17 @@ cd android
 gradle :core:test            # el núcleo; no necesita el SDK
 gradle :app:assembleDebug    # app/build/outputs/apk/debug/
 gradle :reloj:assembleDebug  # reloj/build/outputs/apk/debug/
+```
+
+### Publicarlas
+
+Las dos llevan el número de versión de `surco.py` y se firman con una llave que no está en el repositorio. Android solo actualiza una app si la nueva trae la misma firma: **si esa llave se pierde, todos tendrían que desinstalar la suya y perder lo que tengan guardado.**
+
+```bash
+gradle :app:assembleRelease :reloj:assembleRelease
+apksigner sign --ks llave.p12 --out Surco-android.apk app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner sign --ks llave.p12 --out Surco-reloj.apk reloj/build/outputs/apk/release/reloj-release-unsigned.apk
+gh release upload v1.3.0 Surco-android.apk Surco-reloj.apk
 ```
 
 ## Cómo se hablan la página y la app
@@ -57,6 +68,7 @@ Todos los mensajes son JSON en texto.
 - La app guarda el último `abrir` o `cola` tal cual llegó. Si Android cierra la página, al volver se lo devuelve en `cola` y la página se reconstruye.
 - `/api/playlists` trae además las listas `.m3u8` y `.m3u` que haya en el teléfono, con `archivo` (su nombre), `faltan` (cuántas de sus pistas no están) y un `id` negativo. No se guardan: son lo que diga el archivo en ese momento, y por eso la página no deja cambiarlas. «Editar» hace una copia propia, que tapa a la del archivo mientras se llame igual.
 - El permiso de música alcanza para leer los `.m3u8` y los `.lrc` que están junto a ella. Los `.txt` no: para Android son documentos.
+- La primera de `/api/playlists` es «Más escuchadas», si ya se oyó algo. Trae `auto` y su `id` es 0: no se puede editar ni se sincroniza, porque cada aparato la arma con sus cuentas.
 - `/api/status` trae además `permiso`, `false` mientras la app no pueda leer la música, y `apagadas`, cuántas canciones hay en carpetas que no cuentan.
 - `/api/folders` y `/api/folders/<ruta>` dicen qué carpetas con música hay dentro de una, un nivel a la vez: `[{path, name, n, on, more}]`, con `n` canciones de las que cuentan `on`, y `more` si hay más carpetas adentro. `POST /api/folders` con `{path, on}` prende o apaga una con todo lo que tiene. Se guardan solo las reglas (`Folders.kt`): una carpeta nueva hace lo mismo que la de arriba. Lo apagado no se lee, y lo que ya se sabía de ello no se olvida.
 - Importar y exportar listas (`/api/playlists/import` y `/api/playlists/<id>/export`) no llevan ruta: la app abre el selector de archivos de Android. Si el usuario lo cierra sin elegir, `data` es `{cancelado:true}`.
@@ -69,7 +81,7 @@ Todos los mensajes son JSON en texto.
 | Mensaje | Qué avisa |
 | --- | --- |
 | `{ev:"estado", v, i, suena, t, d, cola?, duerme?}` | La foto completa: posición en `ids`, si está sonando, segundo y duración. `cola` va al saludar, y cuando escogieron otra música en el coche o con la voz: es el `abrir` que habría mandado la página. `duerme`, los segundos que le faltan al temporizador, o `"fin"`. Se manda al contestar una orden, al cambiar de pista, al pausar o reanudar, y al volver a la app. No hace falta repetirla: la página calcula el tiempo |
-| `{ev:"contada", id}` | La app contó una reproducción (a los 30 s o al final). La página solo actualiza lo que muestra |
+| `{ev:"contada", id}` | La app contó una reproducción: sonó la mitad, o 4 minutos. La página solo actualiza lo que muestra |
 | `{ev:"falla", id}` | No se pudo reproducir esa pista |
 | `{ev:"atras"}` | Se tocó «atrás»: la página cierra lo que esté encima o contesta `salir` |
 | `{ev:"muda"}` | Android no pudo abrir la salida de audio. No es culpa de la pista: la música se pausa en vez de saltársela |
@@ -231,7 +243,7 @@ Android Auto es de Google y no se puede instalar en un celular virtual cualquier
 
 - **Encontrar la computadora** (`Meeting.kt`): el reloj pregunta `surco?` por UDP en el puerto 4533 a todos los de la red, y cada Surco con el «Servidor para otras apps» encendido contesta cómo se llama y en qué puerto está. Siempre es ese puerto, aunque se cambie el del servidor. Si otro día tiene otra dirección, la vuelve a buscar.
 - **Conectarse sin escribir la contraseña** (`POST /enlace`): los dos acuerdan una clave (Diffie-Hellman, grupo 14 del RFC 3526) y enseñan el mismo número de cuatro cifras. Quien está en la computadora dice que sí, y la contraseña viaja cifrada con esa clave. El reloj manda primero la huella de su parte: así nadie en medio puede buscar una que dé el mismo número. Solo se puede mientras «Agregar un reloj» está abierto, cinco minutos cuando mucho, y empezar diez veces: así tampoco sirve repetir hasta atinarle.
-- **Qué se baja** (`Crate.kt`, `Haul.kt`): las canciones llegan en Opus a 160 kbps; las que ya vienen comprimidas, igual. Un archivo existe completo o no existe. En cada vuelta manda lo que se escuchó y pone al día las listas; si allá borran una, el reloj la conserva. Hay una vuelta sola al día, mientras carga.
+- **Qué se baja** (`Crate.kt`, `Haul.kt`): recién conectado, «Más escuchadas», sin preguntar; lo demás lo escoge el usuario. Las canciones llegan en Opus a 160 kbps; las que ya vienen comprimidas, igual. Un archivo existe completo o no existe. En cada vuelta manda lo que se escuchó y pone al día las listas; si allá borran una, el reloj la conserva. Hay una vuelta sola al día, mientras carga.
 - **El Wi-Fi** (`Radio`, en `Loader.kt`): con el teléfono cerca, el reloj lo tiene apagado y su internet le llega por Bluetooth. Hay que pedirlo, esperar y soltarlo; todo lo de la app sale por ahí mientras tanto.
 - **Sin audífonos no suena por la bocina:** Media3 lo detiene y abre la pantalla del reloj para conectarlos.
 - **El dibujo:** el color de un lomo quiere decir que ya está en el reloj. Cada canción es una franja, así que un disco se va pintando mientras baja y una lista se ve como una caja de discos. El tocadiscos es el disco completo, y sus surcos se pintan hacia adentro como viaja la aguja.
@@ -239,7 +251,13 @@ Android Auto es de Google y no se puede instalar en un celular virtual cualquier
 
 Se prueba con `python3 -m unittest tests.reloj` en un Android virtual con pantalla redonda. Wear OS trae piezas de Google con su propia licencia, y por eso ahí no se usa. Lo que solo se puede ver en un reloj de verdad: que el Wi-Fi se encienda al pedirlo, los audífonos, el dibujo en la carátula y cuánta batería gasta.
 
-Para instalarla: en el reloj, Ajustes → Información del reloj → Software, tocar varias veces la versión, y en las opciones de desarrollador encender la depuración inalámbrica. Después, `adb pair` con el número que enseñe y `adb install`.
+**Para instalarla** hace falta una computadora con [`adb`](https://developer.android.com/tools/adb), en la misma red:
+
+1. En el reloj, Ajustes → Información del reloj → Software: toca varias veces la versión, hasta que diga que ya eres desarrollador.
+2. En Ajustes → Opciones de desarrollador, enciende **Depuración por ADB** y **Depuración inalámbrica**.
+3. Ahí mismo, toca **Vincular dispositivo nuevo**. En la computadora, `adb pair` con la dirección que enseñe, y escribe el número.
+4. `adb connect` con la dirección que enseña la pantalla de Depuración inalámbrica (no es la misma), y `adb install Surco-reloj.apk`.
+5. Apaga la depuración inalámbrica: gasta batería.
 
 ## Complementos
 
@@ -253,7 +271,7 @@ La app se conecta al «Servidor para otras apps» de `surco.py`, el mismo de Sub
 - **Listas:** cada lista recuerda cuál es su pareja y cómo quedaron las dos la última vez. Así se sabe quién agregó, quitó, reacomodó o cambió el nombre, y lo de un lado pasa al otro. Si las dos cambiaron se juntan, y el orden es el del teléfono. La primera vez se emparejan por nombre y se juntan.
 - **Borrar:** si la borraron en un lado y nadie la cambió en el otro, se borra; si la cambiaron, se queda. Si faltan todas a la vez, quizá es otra computadora: no se borra ninguna, salvo que las reproducciones digan que es la misma.
 - **Lo que un lado no encuentra** (un disco duro sin conectar, una canción que no tiene) no cuenta como quitado.
-- **Reproducciones:** cada lado suma lo que se oyó en el otro. Se apunta antes de mandarlo, para que una respuesta perdida no cuente doble.
+- **Reproducciones:** cada lado suma lo que se oyó en el otro, con su hora. Se apunta antes de mandarlo, para que una respuesta perdida no cuente doble. Lo que la computadora leyó de ListenBrainz llega aparte (tabla `heard`) y no se suma: ahí también está lo que sonó en Surco, así que se enseña lo que sea más de las dos.
 
 `SyncTest.kt` lo prueba contra el `surco.py` de verdad, con dos bibliotecas que no son iguales.
 
@@ -261,7 +279,7 @@ La app se conecta al «Servidor para otras apps» de `surco.py`, el mismo de Sub
 
 Apunta lo que se oye en la cuenta del usuario (`Listens.kt`), con las reglas de su documentación:
 
-- Una canción cuenta a la mitad o a los 4 minutos, lo que pase primero, con la hora en que empezó. Se cuentan los segundos que sonaron: adelantarla no es oírla. No es la misma cuenta que la de reproducciones de Surco, que es a los 30 segundos.
+- Una canción cuenta a la mitad o a los 4 minutos, lo que pase primero, con la hora en que empezó. Se cuentan los segundos que sonaron: adelantarla no es oírla. Es la misma regla con que Surco cuenta sus reproducciones, aquí, en el reloj y en la computadora.
 - Sin conexión se guardan y se mandan después, hasta 100 por petición y nunca más de una petición por segundo. Si no aceptan un grupo se parte a la mitad hasta dar con la que está mal, y solo esa se descarta.
 - Solo va lo que dicen las etiquetas. Lo que Surco deduce de las carpetas no se manda, y sin artista tampoco.
 
