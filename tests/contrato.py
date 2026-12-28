@@ -177,6 +177,8 @@ def music(root):
     write(os.path.join(faros, "03 Tres.txt"), "Canción sin tiempos\nni marcas".encode("cp1252"))
     write(os.path.join(root, "Compilados", "Verano", "1.lrc"), "[00:01.00]uno\n[00:02.00]dos".encode("utf-16"))
     write(os.path.join(root, "Compilados", "Verano", "2.lrc"), b"[00:01.00]una sola marca")
+    write(os.path.join(root, "Compilados", "Verano", "4.lrc"), "[ar:Dani]\n[ti:Tema 4]\n[Length: 03:20]\n\n[Coro: Dani]\n  con sangría\n[al:Verano] pegada\nfin\n".encode())
+    write(os.path.join(root, "Compilados", "Verano", "5.lrc"), b"[ar:Ana]\n[ti:Tema 5]\n")
     write(os.path.join(root, "Compilados", "Verano", "3.txt"), b"  \n ")
 
 
@@ -220,9 +222,9 @@ def api(root, out):
     srv = surco.ThreadingHTTPServer(("127.0.0.1", 0), surco.H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    def still(x):  # la fecha de creación cambia cada vez
+    def still(x):  # la fecha de creación cambia cada vez, menos la de la que se arma sola: es la última vez que se oyó algo de ella
         if isinstance(x, dict):
-            return {k: 0 if k == "created" else still(v) for k, v in x.items()}
+            return {k: 0 if k == "created" and not x.get("auto") else still(v) for k, v in x.items()}
         return [still(v) for v in x] if isinstance(x, list) else x
 
     def call(path, body=None):
@@ -233,14 +235,21 @@ def api(root, out):
         except urllib.error.HTTPError as e:
             b = e.read()
             return json.loads(b) if b[:1] == b"{" else None
+    with surco.DBLOCK:  # la biblioteca de arriba ya tenía reproducciones, y aquí se empieza de cero
+        surco.CON.execute("DELETE FROM plays")
+        surco.CON.commit()
     P, k = "/api/playlists", ["los faros|marea alta|uno", "x|y|z", "ana|verano|tema 1"]
+    top, at = ["varios artistas|verano|tema 3", "los faros|doble|parte 1.1", "los faros|marea alta|tres"], 1_767_200_000
     steps = [(P, {"name": "  Para   la carretera\n", "keys": [k[0], k[0], "", "  ", 5, k[1]]}), (P, {"name": None}), (P, {"keys": "no"}), (P, {"name": "n" * 130}),
              (P + "/1/add", {"keys": [k[1], k[2], k[2]]}), (P + "/1/add", {}), (P + "/1/move", {"from": 0, "to": 2}), (P + "/1/move", {"from": 0, "to": 3}),
              (P + "/1/move", {"from": "0", "to": 1}), (P + "/1/remove", {"positions": [1]}), (P + "/1/remove", {"positions": [0, 9]}), (P + "/1/remove", {}),
              (P + "/1/rename", {"name": "Otra"}), (P + "/1/rename", {}), (P + "/77/rename", {"name": "x"}), (P + "/77/delete", {}), (P + "/2/delete", {}),
              (P + "/star", {"keys": [k[0]], "on": False}), (P + "/star", {"keys": [k[0], k[2]]}), (P + "/star", {"keys": [k[0]], "on": False}), (P, None),
              (P + "/4/add", {"keys": [k[1]]}), (P + "/4/delete", {}), (P, None), (P + "/star", {"keys": [k[1]]}), (P, None), (P + "/1/bailar", {}),
-             ("/api/play", {"pk": k[2]}), ("/api/play", {}), ("/api/colors", {"colors": {"aaaaaaaaaaaa": "#010203", "bbbbbbbbbbbb": "rojo"}}), ("/api/colors", {}),
+             ("/api/play", {"pk": k[2]}), ("/api/play", {}), (P, None),
+             *(("/api/play", {"pk": x, "at": at + s}) for x, s in ((top[2], 30), (top[0], 10), (top[1], 20), (top[0], 5), (k[1], 50), (k[1], 60), (k[1], 70))), (P, None),
+             *((f"{P}/0/{what}", b) for what, b in (("rename", {"name": "x"}), ("add", {"keys": [k[0]]}), ("remove", {"positions": [0]}), ("move", {"from": 0, "to": 1}), ("delete", {}))),
+             (P, None), ("/api/colors", {"colors": {"aaaaaaaaaaaa": "#010203", "bbbbbbbbbbbb": "rojo"}}), ("/api/colors", {}),
              ("/api/ping", None), ("/api/nada", None), ("/api/nada", {}), ("/api/lyrics/0", None)]
     talk = [[p, b, call(p, b)] for p, b in steps]
     imported = {n: call(P + "/import", {"path": os.path.join(out, "listas", n)}) for n in lists(root, out)}

@@ -8,6 +8,7 @@ import kotlin.math.round
 
 private val LIST_ACTION = Regex("^/api/playlists/([0-9]{1,18})/(rename|delete|add|remove|move)$")
 private val COLOR = Regex("^#[0-9a-fA-F]{6}$")
+private const val TOP = 30
 
 /** Todo lo que trae, o null si son más de max bytes. */
 internal fun InputStream.atMost(max: Int): ByteArray? {
@@ -44,10 +45,19 @@ class Api(private val library: Library, private val store: Store, private val ve
         }
     }
 
-    /** Las propias y las que están en archivos del teléfono. Si se llaman igual se ve la propia: es una copia para editarla, o ya se exportó. */
+    /**
+     * Primero la que se arma sola; luego las propias y las que están en archivos del teléfono. Si se llaman igual se ve la propia: es una copia para
+     * editarla, o ya se exportó.
+     */
     fun playlists(): List<Playlist> {
         val own = store.playlists()
-        return own + library.lists().filter { l -> own.none { it.name.equals(l.name, ignoreCase = true) } }
+        return listOfNotNull(top()) + own + library.lists().filter { l -> own.none { it.name.equals(l.name, ignoreCase = true) } }
+    }
+
+    /** «Más escuchadas»: se arma sola con lo que está en el teléfono, y no se guarda. Ninguna si todavía no se ha oído nada. */
+    private fun top(): Playlist? {
+        val some = store.most().filter { it.key in library.shelf().byKey }.take(TOP)
+        return if (some.isEmpty()) null else Playlist(0, tr("Más escuchadas"), some.maxOf { it.last }, some.map { it.key }, false, auto = true)
     }
 
     private fun off() = JSONObject().put("enabled", false)
@@ -64,7 +74,10 @@ class Api(private val library: Library, private val store: Store, private val ve
     fun post(path: String, body: JSONObject): JSONObject? = try {
         when (path) {
             "/api/rescan" -> ok().also { library.rescan(anew = true) }
-            "/api/play" -> ok().also { (body.opt("pk") as? String)?.cut(600)?.ifEmpty { null }?.let(store::played) }
+            "/api/play" -> ok().also {
+                val at = body.optDouble("at")
+                (body.opt("pk") as? String)?.cut(600)?.ifEmpty { null }?.let { if (at.isFinite()) store.played(it, at) else store.played(it) }
+            }
             "/api/colors" -> ok().also {
                 val c = body.optJSONObject("colors") ?: JSONObject()
                 store.paint(c.keys().asSequence().map { it to c.optString(it) }.filter { COLOR.matches(it.second) }.toMap())

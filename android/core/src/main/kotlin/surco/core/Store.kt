@@ -27,11 +27,11 @@ class Refused(message: String) : Exception(message)
 
 /**
  * Las pistas van por su clave (artista|disco|título): una lista sobrevive a mover o renombrar los archivos.
- * file: el .m3u8 del teléfono del que sale, si no es de la base. missing: cuántas de sus pistas no están en el teléfono.
+ * file: el .m3u8 del teléfono del que sale, si no es de la base. missing: cuántas de sus pistas no están en el teléfono. auto: se arma sola.
  */
-class Playlist(val id: Long, val name: String, val created: Double, val items: List<String>, val favorites: Boolean, val file: String? = null, val missing: Int = 0) {
+class Playlist(val id: Long, val name: String, val created: Double, val items: List<String>, val favorites: Boolean, val file: String? = null, val missing: Int = 0, val auto: Boolean = false) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("created", created).put("items", JSONArray(items))
-        .apply { if (favorites) put("fav", true) }.apply { if (file != null) put("archivo", file).put("faltan", missing) }
+        .apply { if (favorites) put("fav", true) }.apply { if (file != null) put("archivo", file).put("faltan", missing) }.apply { if (auto) put("auto", true) }
 }
 
 /** Una lista del teléfono y su pareja en la computadora (far, hecha en made), como quedaron la última vez. Las canciones, por su clave de aquí. */
@@ -39,6 +39,9 @@ class Twin(val list: Long, val far: String, val made: String, val name: String, 
 
 /** Las reproducciones de una canción: cuántas faltaban aquí y cuántas son en total. */
 class Shared(val key: String, val more: Int, val total: Int)
+
+/** Cuántas veces se ha oído una canción, y cuándo fue la última, en segundos; 0 si no se sabe. */
+data class Times(val key: String, val n: Int, val last: Double)
 
 /** Lo que cambia cuando cambia un archivo. */
 data class Stamp(val mtime: Long, val size: Long, val media: Long)
@@ -83,6 +86,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
     fun face(dir: String, found: Boolean) = note("INSERT OR REPLACE INTO faces VALUES(?,?,?)", dir, if (found) 1 else 0, now())
 
     // ---------- reproducciones, colores y otros recuerdos
+    /** Las que contó Surco: son las que se igualan con la computadora. */
     fun plays() = sql.query("SELECT key,n FROM plays") { it.text(0)!! to it.long(1).toInt() }.toMap()
 
     /** Apunta algo mientras suena la música. Si el teléfono está lleno no se puede, y no por eso debe callarse. */
@@ -93,7 +97,19 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
         }
     }
 
-    fun played(key: String) = note("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last", key, now())
+    /** at: cuándo empezó, en segundos. */
+    fun played(key: String, at: Double = now()) = note("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=MAX(last,excluded.last)", key, at)
+
+    /** Las que se enseñan, de la canción más oída a la menos: lo que contó Surco o lo que dice la computadora, lo que sea más. */
+    fun most() = sql.query("SELECT key,MAX(n),MAX(last) FROM (SELECT key,n,last FROM plays UNION ALL SELECT key,n,last FROM heard) GROUP BY key ORDER BY 2 DESC,3 DESC") {
+        Times(it.text(0)!!, it.long(1).toInt(), it.real(2))
+    }
+
+    /** Lo que enseña la computadora, que también sabe qué se oyó en otras apps. */
+    fun hear(all: List<Times>) = sql.atomic {
+        sql.run("DELETE FROM heard")
+        for (t in all) sql.run("INSERT OR REPLACE INTO heard VALUES(?,?,?)", t.key, t.n, t.last)
+    }
 
     /** Las últimas n canciones que se oyeron en este dispositivo, de la más a la menos reciente. */
     fun lately(n: Int) = sql.query("SELECT key FROM plays WHERE last>0 ORDER BY last DESC LIMIT ?", n) { it.text(0)!! }
@@ -226,6 +242,7 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
                 "pic_off INTEGER, pic_len INTEGER, pic_mime TEXT, gain REAL, peak REAL, album_gain REAL, album_peak REAL)",
             "CREATE TABLE IF NOT EXISTS faces(dir TEXT PRIMARY KEY, found INTEGER, time REAL)",
             "CREATE TABLE IF NOT EXISTS plays(key TEXT PRIMARY KEY, n INTEGER, last REAL)",
+            "CREATE TABLE IF NOT EXISTS heard(key TEXT PRIMARY KEY, n INTEGER, last REAL)",
             "CREATE TABLE IF NOT EXISTS colors(album TEXT PRIMARY KEY, color TEXT)",
             "CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL)",
             "CREATE TABLE IF NOT EXISTS playlist_items(playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_key TEXT NOT NULL, PRIMARY KEY(playlist_id, pos))",

@@ -5,11 +5,18 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.nio.channels.SocketChannel
 import java.nio.file.Files.createTempDirectory
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -146,6 +153,34 @@ class HaulTest {
         assertEquals(crate.packs[0].songs.map { it.id }.toSet(), files())
     }
 
+    /** Convertir una canción pesada que está en la nube lleva minutos. La computadora sigue ahí, así que se le espera. */
+    @Test fun aComputerThatTakesLong() {
+        make("Correr", "Uno", "Tres")
+        add("Correr")
+        val asked = AtomicInteger()
+        val waits = AtomicInteger()
+        val slow = Meddled { what, _, go -> if ("format=" in what && asked.getAndIncrement() < 20) throw SocketTimeoutException() else go() }
+        assertEquals("", haul(slow) { waits.incrementAndGet() }.run())
+        assertEquals(emptyList(), crate.missing())
+        assertEquals(0, waits.get()) // cada intento ya la esperó un minuto
+    }
+
+    @Test fun aComputerThatNeverAnswers() {
+        make("Correr", "Uno")
+        add("Correr")
+        assertTrue("¿Está encendida" in haul(Meddled { what, _, go -> if ("format=" in what) throw SocketTimeoutException() else go() }).run())
+    }
+
+    /** Dormida o fuera de la red no contesta ni que no: eso no es estar ocupada. */
+    @Test fun asleepIsNotBusy() {
+        ServerSocket(0, 1).use { s ->
+            val line = List(4) { SocketChannel.open().apply { configureBlocking(false).also { connect(InetSocketAddress("127.0.0.1", s.localPort)) } } } // ya no cabe nadie más
+            val e = assertFailsWith<IOException> { Http.ask("http://127.0.0.1:${s.localPort}/", null, emptyMap()) }
+            assertFalse(e is SocketTimeoutException, "$e")
+            line.forEach { it.close() }
+        }
+    }
+
     /** El Wi-Fi parpadea justo al abrir la lista. */
     @Test fun aBlinkIsNotTheEnd() {
         make("Correr", "Uno")
@@ -161,7 +196,7 @@ class HaulTest {
 
     /** Una respuesta que dice medir más de lo que llegó. */
     @Test fun aShortAnswerIsNotASong() {
-        java.net.ServerSocket(0).use { s ->
+        ServerSocket(0).use { s ->
             Thread {
                 s.accept().use { c ->
                     c.getInputStream().read(ByteArray(4000))
@@ -182,6 +217,19 @@ class HaulTest {
         assertEquals("", h.run())
         assertTrue(crate.missing().size in 3..4, "${crate.missing().size}")
         assertTrue(files().none { it.endsWith(".parte") })
+    }
+
+    /** Detenerse no espera a que la computadora acabe con esa canción. */
+    @Test fun stoppingHangsUp() {
+        ServerSocket(0).use { s -> // recibe a cualquiera y no contesta nunca
+            val keep = AtomicBoolean(true)
+            val t = thread { assertFailsWith<IOException> { Http.fetch("http://127.0.0.1:${s.localPort}/", "x".toByteArray(), emptyMap(), File(dir, "lenta")) { keep.get() } } }
+            Thread.sleep(500)
+            assertTrue(t.isAlive)
+            keep.set(false)
+            t.join(3_000)
+            assertFalse(t.isAlive)
+        }
     }
 
     @Test fun thereIsNoRoom() {
@@ -231,18 +279,43 @@ class HaulTest {
         make("Correr", "Uno", "Tres")
         add("Correr")
         val (uno, tres) = crate.packs[0].songs.map { it.id }
-        listOf(uno, uno, tres).forEach(crate::heard)
+        crate.heard(uno, 1_767_200_000)
+        crate.heard(uno, 1_767_200_300)
+        crate.heard(tres, 1_767_200_600)
         haul().run()
         haul().run()
         assertEquals(2 to 1, plays("Uno") to plays("Tres"))
         assertEquals(emptyList(), crate.heard())
+        assertEquals(1_767_200_600.0, top().getDouble("created")) // cuándo sonó, no cuándo lo contó el reloj
+    }
+
+    private fun top() = (pc.ask("/api/playlists") as JSONArray).all().map { it as JSONObject }.first { it.optBoolean("auto") }
+
+    /** La que se arma sola en la computadora: el reloj la reconoce, y cuando cambia baja lo nuevo y borra lo que salió. */
+    @Test fun theListThatFillsItself() {
+        make("Correr", "Uno")
+        assertEquals(emptyList(), far.packs().filter { it.auto })
+        fun hear(times: Int, title: String) = repeat(times) { pc.tell("/api/play", "pk" to keys.getValue(title)) }
+        hear(2, "Uno")
+        hear(1, "Tres")
+        val top = far.packs().single { it.auto }
+        assertEquals(listOf("Más escuchadas", 2, false), listOf(top.title, top.songs, top.disc))
+        crate.put(Pack(top.id, false, top.title, top.artist, emptyList()))
+        assertEquals("", haul().run())
+        assertEquals(mapOf("Más escuchadas" to listOf("Uno", "Tres")), titles())
+        val before = files()
+        hear(3, "Parte 1.1")
+        assertEquals("", haul().run())
+        assertEquals(mapOf("Más escuchadas" to listOf("Parte 1.1", "Uno", "Tres")), titles())
+        assertEquals(3, files().size)
+        assertTrue(files().containsAll(before))
     }
 
     /** Se avisa de cien en cien: si se corta a la mitad, las que ya se contaron no se vuelven a contar. */
     @Test fun aCutWhileTellingWhatWasHeard() {
         make("Correr", "Uno")
         add("Correr")
-        repeat(150) { crate.heard(crate.packs[0].songs[0].id) }
+        repeat(150) { crate.heard(crate.packs[0].songs[0].id, 1_767_200_000L + it) }
         val times = AtomicInteger()
         val cut = object : Web by Http {
             override fun ask(url: String, body: ByteArray?, headers: Map<String, String>) =

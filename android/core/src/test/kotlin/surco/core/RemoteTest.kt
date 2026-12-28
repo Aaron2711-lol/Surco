@@ -28,7 +28,8 @@ class RemoteTest {
     private val tape = Tape()
     private val sent = ArrayList<JSONObject>()
     private val store = Store(JdbcSql())
-    private val remote = Remote(tape, store, { "pk-$it" }) { sent += JSONObject(it) }
+    private val ear: Ear = Ear({ LONG[it] }, { 1_767_200_000.0 }, {}) { id, at -> remote.count(id, at) }
+    private val remote: Remote = Remote(tape, store, { "pk-$it" }, ear = ear) { sent += JSONObject(it) }
     private fun page(json: String) = remote.receive(JSONObject(json))
     private val open = """{"op":"abrir","v":2,"ids":["a","b","c"],"i":1,"luego":0,"ctx":{"album":"x"}}"""
 
@@ -98,7 +99,7 @@ class RemoteTest {
         assertEquals(2, m.getInt("v")) // la página no dio ninguna orden nueva
         remote.moved()
         assertFalse(sent.last().has("cola"))
-        remote.heard(1, 31.0)
+        remote.count("y", 1_767_200_000)
         assertEquals("contada" to "y", sent.last().let { it.getString("ev") to it.getString("id") })
         assertEquals(listOf("x", "y") to 1, Remote(Tape(), store, { it }) {}.saved()!!.let { it.ids to it.i })
     }
@@ -137,22 +138,28 @@ class RemoteTest {
         assertNull(Remote(Tape(), Store(JdbcSql()), { it }) {}.saved())
     }
 
-    @Test fun countsOnceAtThirtySecondsOrAtTheEnd() {
+    @Test fun aSongCountsOnceWhenHalfOfItSounded() {
         page("""{"op":"hola","v":1}""")
         page(open)
         sent.clear()
-        for (t in 1..60) remote.heard(1, t.toDouble())
-        remote.heard(1, 200.0, ended = true)
+        fun counted() = sent.filter { it.getString("ev") == "contada" }.map { it.getString("id") }
+        repeat(99) { remote.heard(1) }
+        assertEquals(emptyList(), counted())
+        repeat(80) { remote.heard(1) }
+        assertEquals(listOf("b"), counted())
         remote.moved()
-        remote.heard(2, 12.0, ended = true) // corta: cuenta al terminar
-        assertEquals(listOf("b", "c"), sent.filter { it.getString("ev") == "contada" }.map { it.getString("id") })
+        repeat(6) { remote.heard(2) } // una corta
+        assertEquals(listOf("b", "c"), counted())
         assertEquals(mapOf("pk-b" to 1, "pk-c" to 1), store.plays())
         assertEquals(setOf("pk-b", "pk-c"), store.lately(9).toSet())
+        assertEquals(1_767_199_999.0, store.most().first().last) // cuándo empezó
     }
 
-    @Test fun skippingEarlyDoesNotCount() {
+    @Test fun skippingIsNotListening() {
         page(open)
-        remote.heard(1, 12.0)
+        repeat(12) { remote.heard(1) }
+        remote.moved()
+        repeat(4) { remote.heard(2) } // la adelantaron casi al final
         remote.moved()
         assertTrue(store.plays().isEmpty())
     }
@@ -162,13 +169,13 @@ class RemoteTest {
         val said = ArrayList<String>()
         val remote = Remote(tape, store, { "pk-$it" }, ear = Ear({ 10.0 }, { 100.0 }, { said += "empieza $it" }, { id, _ -> said += id })) {}
         remote.receive(JSONObject(open))
-        repeat(4) { remote.heard(1, 196.0 + it) } // la adelantaron casi al final
+        repeat(4) { remote.heard(1) } // la adelantaron casi al final
         assertEquals(listOf("empieza b"), said)
-        remote.heard(1, 200.0, ended = true)
+        remote.heard(1)
         remote.moved()
-        repeat(6) { remote.heard(2, it + 1.0) }
+        repeat(6) { remote.heard(2) }
         remote.receive(JSONObject(open)) // la misma de antes, desde el principio
-        repeat(6) { remote.heard(1, it + 1.0) }
+        repeat(6) { remote.heard(1) }
         assertEquals(listOf("empieza b", "b", "empieza c", "c", "empieza b", "b"), said)
     }
 
@@ -187,9 +194,13 @@ class RemoteTest {
         remote.receive(JSONObject(open))
         remote.moved()
         remote.mark()
-        remote.heard(1, 31.0)
+        remote.count("b", 1_767_200_000)
         assertTrue(tape.playing)
         assertEquals(listOf("abrir [a, b, c] 1"), tape.calls)
+    }
+
+    private companion object {
+        val LONG = mapOf("a" to 200.0, "b" to 200.0, "c" to 12.0)
     }
 
     /** Un teléfono sin espacio: se puede leer, pero no escribir. */

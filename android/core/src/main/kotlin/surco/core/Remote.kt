@@ -34,7 +34,7 @@ data class Saved(val ids: List<String>, val i: Int, val t: Double)
 
 /**
  * La conversación con la página: el contrato está en android/README.md. key da la clave de una pista, para contarla; now y wake son para Sleep;
- * ear quiere saber qué se oye, y chosen, qué disco o qué lista se puso completo.
+ * ear dice cuándo una canción ya cuenta como escuchada; chosen quiere saber qué disco o qué lista se puso completo.
  * Todo se llama desde el mismo hilo.
  */
 class Remote(
@@ -44,7 +44,6 @@ class Remote(
     val sleep = Sleep(engine, now, wake) { tell() }
     private var v = 0
     private var listening = false
-    private var counted = false
     private var news = false // ¿la cola cambió y la página no lo sabe?
     private var queue: JSONObject? = store.kept(QUEUE)?.let(::JSONObject)
     private var ids = queue?.let(::idsOf) ?: emptyList()
@@ -106,7 +105,6 @@ class Remote(
     }
 
     private fun start(i: Int) {
-        counted = false
         ear?.fresh()
         engine.open(ids, i)
     }
@@ -135,19 +133,19 @@ class Remote(
 
     /** El reproductor cambió de pista. */
     fun moved() {
-        counted = false
         ear?.fresh()
         tell(news)
         news = false
     }
 
-    /** Se llama cada segundo mientras suena, y al terminar una pista. Cuenta a los 30 segundos o al final. */
-    fun heard(i: Int, t: Double, ended: Boolean = false) {
-        val id = ids.getOrNull(i) ?: return
-        ear?.second(id)
-        if (counted || !ended && t < 30) return
-        counted = true
-        store.played(key(id) ?: return)
+    /** Se llama cada segundo mientras suena la pista i, y al terminar. */
+    fun heard(i: Int) {
+        ids.getOrNull(i)?.let { ear?.second(it) }
+    }
+
+    /** Una canción ya cuenta como escuchada. at: cuándo empezó, en segundos. */
+    fun count(id: String, at: Long) {
+        store.played(key(id) ?: return, at.toDouble())
         say("contada", id)
     }
 

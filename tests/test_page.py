@@ -1,8 +1,9 @@
 """La página en el escritorio: reproducir, cola, listas y letra, en un Chromium sin ventana y con audio de verdad."""
-import json, os, tempfile, threading, unittest
+import json, os, tempfile, threading, time, unittest
 from unittest import mock
 from http.server import ThreadingHTTPServer
 from tests.base import surco, sample
+from tests.brainz import Brainz
 from tests.browser import CHROME, Browser
 from tests.test_meta import library
 
@@ -111,6 +112,19 @@ class Desktop(PageBase):
                 self.load()
                 self.assertEqual(self.b.js(bg), color, f"{pick} con el sistema en {system}")
                 self.assertEqual(self.b.js("[...document.querySelectorAll('#theme [aria-pressed=true]')].map(b=>b.dataset.t)"), [pick])
+
+    def test_what_is_behind_gets_darker(self):
+        """El velo de los diálogos y del menú apaga lo de atrás. De noche, uno del color de la letra lo encendería."""
+        for theme in ("light", "dark"):
+            page, *veils = self.b.js("""(t=>{document.documentElement.dataset.theme=t;const c=document.createElement('canvas').getContext('2d'),of=e=>getComputedStyle(e).backgroundColor;
+              const paint=(...all)=>{for(const x of all){c.fillStyle=x;c.fillRect(0,0,1,1)}return [...c.getImageData(0,0,1,1).data].slice(0,3).reduce((a,b)=>a+b)};
+              const bg=of(document.body),all=[paint(bg),...['.cfg','.scrim'].map(s=>paint(bg,of(document.querySelector(s))))];delete document.documentElement.dataset.theme;return all})(%s)""" % json.dumps(theme))
+            for veil in veils:
+                self.assertLess(veil, page * .8, theme)
+
+    def test_spines_with_any_alphabet(self):
+        """El lomo se lee de abajo hacia arriba, girado: con la letra parada, el japonés y el coreano quedaban de cabeza."""
+        self.assertEqual(self.b.js("[...new Set([...document.querySelectorAll('.spine[data-id] :is(span,i)')].map(e=>getComputedStyle(e).textOrientation))]"), ["sideways"])
 
     def view(self, name):
         """Se ve esa vista y ninguna otra."""
@@ -256,6 +270,92 @@ class Desktop(PageBase):
             rows = {r["key"]: r["n"] for r in surco.CON.execute("SELECT key,n FROM plays")}
         self.assertEqual(rows, {"prisa|cortos|a": 1, "prisa|cortos|b": 1, "prisa|cortos|c": 1})
 
+    def counted(self):
+        with surco.DBLOCK:
+            return {r["key"].split("|")[2]: r["n"] for r in surco.CON.execute("SELECT key,n FROM plays")}
+
+    def test_skipping_is_not_listening(self):
+        """Una canción cuenta cuando de verdad sonó la mitad, igual que en el teléfono y en el reloj."""
+        heard = []
+        with mock.patch.object(surco, "lb_heard", side_effect=lambda pk, at: heard.append((pk, at))):
+            self.play()
+            self.now("Uno")
+            self.seek(950)
+            self.now("Dos")  # la anterior se acabó, pero casi no se oyó
+            began = time.time()
+            self.b.wait("document.querySelector('#bCur').textContent==='0:04'")
+            self.assertEqual(self.counted(), {})
+            self.b.wait("document.querySelector('#bCur').textContent==='0:07'")
+            self.assertEqual(self.counted(), {"dos": 1})
+            self.seek(0)
+            self.b.wait("document.querySelector('#bCur').textContent==='0:07'")
+            self.assertEqual(self.counted(), {"dos": 1})  # la misma vuelta cuenta una vez
+        self.assertEqual([pk for pk, _ in heard], ["los faros|marea alta|dos"])
+        self.assertAlmostEqual(heard[0][1], began, delta=2)
+
+    def test_the_most_played(self):
+        """La caja que se arma sola: va primero, suena como cualquiera y no se puede cambiar."""
+        crates, tracks = "[...document.querySelectorAll('.crate[data-pl] b')].map(e=>e.textContent)", "[...document.querySelectorAll('#pli .plt span')].map(e=>e.textContent)"
+        key = {t["title"]: t["pk"] for t in surco.build_library()["tracks"].values()}
+        self.make_list("Mía", "Uno")
+        self.b.wait(crates + ".length===1")
+        self.assertIn("1 caja de discos armada a mano", self.b.text(".lhead"))
+        self.b.tap('#view [data-v="shelf"]')
+        for t in ("Tres", "Dos", "Tres"):
+            surco.count_play(key[t])
+        self.b.tap('#view [data-v="lists"]')  # al entrar ya trae lo que se ha oído
+        self.b.wait(crates + ".length===2")
+        self.assertEqual(self.b.js(crates), ["Más escuchadas", "Mía"])
+        self.assertIn("1 caja de discos armada a mano", self.b.text(".lhead"))
+        self.b.tap('.crate[data-pl="0"]')
+        self.assertEqual(self.b.js(tracks), ["Tres", "Dos"])
+        self.assertIn("Se arma sola con las canciones que más has escuchado.", self.b.text("#lists"))
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#lists .btns .btn')].map(e=>e.textContent)"), ["Reproducir", "Aleatorio"])
+        self.assertEqual(self.b.js("document.querySelectorAll('#pli [draggable],#pli [data-grip],#pli [data-plrm]').length"), 0)
+        self.b.tap('#pli [data-play="1"]')
+        self.now("Dos")
+        self.b.tap("#bCover")
+        self.b.wait("document.querySelector('#rTlh').textContent==='Lista · Más escuchadas'")
+        self.menu(0, "Agregar a lista…")
+        self.b.wait("[...document.querySelectorAll('#menu button')].some(b=>b.textContent==='Mía')")
+        self.assertNotIn("Más escuchadas", self.b.js("[...document.querySelectorAll('#menu button')].map(b=>b.textContent)"))
+
+    def test_listenbrainz(self):
+        """Se conecta desde Configuración, y lo que ya había oído en otras apps arma su caja."""
+        site, say = Brainz(), "document.querySelector('#lbSay').textContent"
+        self.addCleanup(site.stop)
+        self.addCleanup(lambda: surco.save_config({k: v for k, v in surco.load_config().items() if k != "listenbrainz"}))
+        self.addCleanup(lambda: (surco.CON.execute("DELETE FROM history"), surco.CON.commit(), surco.lib_stale()))
+        for i in range(3):
+            site.heard(1_796_515_200 + i * 86400, "Los Faros", "Tres")
+        self.b.tap("#setBtn")
+        self.b.wait("document.querySelector('#lbOn').closest('.desk')&&document.querySelector('#lbOn+span').checkVisibility()")
+        self.assertFalse(self.b.js("document.querySelector('#lbBody').checkVisibility()"))
+        self.b.tap("#lbOn+span")
+        self.b.wait("document.querySelector('#lbForm').checkVisibility()")
+        with mock.patch.object(surco.webbrowser, "open", return_value=True) as web:  # el token está en su navegador, donde ya entró a su cuenta: esta ventana es otra
+            self.b.tap("#lbForm a")
+            self.b.wait("document.querySelector('#lbForm').checkVisibility()")
+            for _ in range(50):
+                if web.called:
+                    break
+                time.sleep(.1)
+        web.assert_called_once_with("https://listenbrainz.org/settings/")
+        self.assertEqual(self.b.js("location.origin"), self.base)
+        with mock.patch.multiple(surco, LB_HOME=f"http://127.0.0.1:{site.server_address[1]}", LB_GAP=.4):
+            self.b.js("document.querySelector('#lbForm [name=token]').value=' bueno '")
+            self.b.tap("#lbForm button")
+            self.b.wait(f"{say}==='Leyendo tu historial…'")
+            self.b.wait(f"{say}==='Conectado como ana.'")
+        self.assertEqual(self.b.js("document.querySelector('#lbForm [name=token]').value"), "")
+        self.assertFalse(self.b.js("document.querySelector('#lbForm').checkVisibility()"))
+        self.assertTrue(all(u.startswith(self.base) for _, u in self.b.urls), self.b.urls)  # a internet solo sale el servidor
+        self.b.tap('#view [data-v="lists"]')
+        self.b.wait("document.querySelector('.crate[data-pl=\"0\"] .cmeta')?.textContent.startsWith('1 pista')")
+        self.b.tap('#view [data-v="shelf"]')
+        self.disc("Marea alta")
+        self.assertIn("3 reproducciones", self.b.text("#rChips"))
+
     def test_list_queue(self):
         self.disc("Marea alta")
         self.b.tap("#rAdd"); self.pick("Nueva lista…")
@@ -273,6 +373,43 @@ class Desktop(PageBase):
         self.b.wait("document.querySelector('#rTlh').textContent==='Lista · De viaje'")
         self.b.tap('#rTracks [data-i="3"]'); self.now("Cuatro")
         self.b.tap("#bPrev"); self.now("Tres")
+
+    def make_list(self, name, *titles):
+        by = {t["title"]: t["pk"] for t in surco.build_library()["tracks"].values()}
+        self.b.js("fetch('/api/playlists',{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1'},body:%s}).then(r=>r.json())"
+                  % json.dumps(json.dumps({"name": name, "keys": [by[t] for t in titles]})))
+        self.load()
+        self.b.tap('#view [data-v="lists"]')
+
+    def test_long_lists_count_in_hours(self):
+        """Con el punto decimal de aquí: junto a «1,318 pistas», «9,7 h» se leía como otra cosa."""
+        def lasting(rows):
+            with surco.DBLOCK:
+                surco.CON.executemany("UPDATE tracks SET duration=? WHERE id=?", rows)
+                surco.CON.commit()
+            with surco.LIBLOCK:
+                surco.LIB["json"] = b""
+        with surco.DBLOCK:
+            before = [(r["duration"], r["id"]) for r in surco.CON.execute("SELECT id,duration FROM tracks")]
+        self.addCleanup(lasting, before)
+        lasting([(9000, i) for _, i in before])
+        self.make_list("Larga", "Uno")
+        self.b.wait("document.querySelector('.crate[data-pl] .cmeta')?.textContent==='1 pista · 2.5 h'")
+
+    def test_a_row_takes_the_drop_from_the_first_moment(self):
+        """Al soltar justo cuando se pasa a otro renglón, el navegador solo alcanzó a avisar que entró. Con el dedo pasaba seguido."""
+        self.make_list("Orden", "Uno", "Dos", "Tres", "Cuatro")
+        self.b.tap(".crate[data-pl]")
+        order = "[...document.querySelectorAll('#pli .plt span')].map(e=>e.textContent)"
+        self.assertEqual(self.b.js(order), ["Uno", "Dos", "Tres", "Cuatro"])
+        self.b.js("""window.drag=(type,i,inside='')=>{const li=document.querySelectorAll('#pli li')[i],r=li.getBoundingClientRect();
+          return !(inside?li.querySelector(inside):li).dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,clientX:r.x+60,clientY:r.y+r.height*.8,dataTransfer:new DataTransfer()}))};1""")
+        self.assertFalse(self.b.js("drag('dragenter',2)"))  # algo que no es de la lista
+        self.b.js("drag('dragstart',0)")
+        self.assertTrue(self.b.js("drag('dragenter',2,'.plt span')"))  # sin esto, el navegador ya no avisa que se soltó
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#pli .over-b')].map(e=>e.dataset.pos)"), ["2"])
+        self.b.js("drag('drop',2,'.plt span')")
+        self.b.wait(f"{order}.join()==='Dos,Tres,Uno,Cuatro'")
 
     def test_lyrics_follow_and_jump(self):
         self.play()

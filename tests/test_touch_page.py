@@ -1,5 +1,6 @@
 """La página en un celular: dedos en vez de cursor, y el estante llenando la pantalla."""
 import json, unittest
+from tests.test_app_page import SIM
 from tests.test_page import PageBase
 
 
@@ -127,6 +128,34 @@ class Phone(PageBase):
         self.b.tap("#lyClose")
         self.b.tap("#bNext"); self.now("Tres")
 
+    def test_a_pulled_spine_leaves_the_genre_in_sight(self):
+        self.b.tap('.spine[aria-label^="Marea alta"]')
+        self.b.wait("document.querySelector('.spine.out')?.getAnimations().length===0")
+        self.assertGreaterEqual(self.b.js("(e=>e.getBoundingClientRect().top-e.closest('.grp').querySelector('h3').getBoundingClientRect().bottom)(document.querySelector('.spine.out'))"), 0)
+
+    def test_the_panel_reaches_the_player(self):
+        """Un disco de pocas pistas: debajo de ellas sigue el panel, y no una franja del color de la portada."""
+        ends = "Math.round(document.querySelector('.notes').getBoundingClientRect().bottom)"
+        self.disc("Cortos")
+        self.assertEqual(self.b.js(f"{ends}-innerHeight"), 0)
+        self.b.tap("#rClose")
+        self.play(); self.now("Uno")
+        self.b.tap("#rClose")
+        self.disc("Cortos")
+        self.b.wait(f"{ends}===Math.round(document.querySelector('#bar').getBoundingClientRect().top)")
+
+    def test_a_record_opens_from_its_top(self):
+        """Aunque el anterior se haya quedado a media lista."""
+        at = "Math.max(document.querySelector('#rec').scrollTop,document.querySelector('.notes').scrollTop)"
+        self.b.js("document.querySelector('#rTracks').style.paddingBottom='2000px'")
+        self.disc("Marea alta")
+        self.b.js("document.querySelectorAll('#rec,.notes').forEach(e=>{e.scrollTop=700})")
+        self.assertEqual(self.b.js(at), 700)
+        self.b.key("Escape", vk=27)
+        self.hidden("#rec")
+        self.disc("Cortos")
+        self.assertEqual(self.b.js(at), 0)
+
 
 class Sideways(Phone):
     """Acostado: menos alto que ancho. Nada debe quedar fuera de la pantalla."""
@@ -145,6 +174,61 @@ class Sideways(Phone):
 
     def test_tapping_elsewhere_puts_it_back(self):
         self.skipTest("igual que en vertical")
+
+
+class InTheApp(PageBase):
+    """El mismo teléfono, con la página dentro de la app."""
+    init, screen, OUT = SIM, Phone.screen, Phone.OUT
+    hidden, disc = Phone.hidden, Phone.disc
+
+    def back(self):
+        self.b.js("app.send({ev:'atras'})")
+
+    def test_a_switch_leaves_the_page_in_its_place(self):
+        """Al tocarlo recibe el foco. Su casilla no se ve, y por enseñarla la página se recorría hasta quedar en blanco."""
+        self.b.tap("#setBtn")
+        self.b.js("app.send({ev:'sonido',parejo:false,mezcla:0,medidas:4,pistas:4});app.send({ev:'isla',on:false,estado:'lista'})")
+        self.b.wait("document.querySelector('#isle').checkVisibility()")
+        self.b.tap("#isle .sw")
+        self.b.wait("app.ops('isla').length===1")
+        self.assertEqual(self.b.js("document.activeElement.id"), "isleOn")
+        self.assertEqual(self.b.js("[...document.querySelectorAll('.app,.wall')].map(e=>e.scrollTop)"), [0, 0])
+
+    def test_back_clears_the_search(self):
+        """Si se fuera con algo escrito, al volver parecería que faltan discos."""
+        found = lambda n: self.b.wait(f"document.querySelectorAll('.spine[data-id]').length==={n}")
+        self.b.tap("#q")
+        self.b.cmd("Input.insertText", text="cortos")
+        found(1)
+        self.back()
+        found(3)
+        self.assertEqual(self.b.js("[document.querySelector('#q').value,document.activeElement.id,app.ops('salir').length]"), ["", "", 0])
+        self.back()
+        self.b.wait("app.ops('salir').length===1")
+
+    def test_the_timer_says_so(self):
+        """El menú de la izquierda se cierra al escoger: sin un aviso no se sabría si quedó puesto."""
+        self.play(); self.now("Uno")
+        self.b.tap("#rClose")
+        for pick, says in (("30 minutos", "La música se pausa en 30 min."), ("Al terminar la canción", "La música se pausa al terminar esta canción."),
+                           ("No pausar", "La música ya no se pausa sola.")):
+            self.b.tap("#sideBtn")
+            self.b.tap("#sleepBtn")
+            self.pick(pick)
+            self.toast(says)
+
+    def test_an_empty_list_explains_itself(self):
+        """Cómo llenarla se lee sin recorrer la pantalla, arriba del reproductor."""
+        self.play(); self.now("Uno")
+        self.b.tap("#rClose")
+        self.b.tap('#view [data-v="lists"]')
+        self.b.tap(".crate.new")
+        self.hidden("#ask", False)
+        self.b.js("document.querySelector('#askV').value='Vacía'")
+        self.b.tap("#askOk")
+        self.b.wait("document.querySelector('#plT')?.textContent==='Vacía'")
+        self.assertEqual(self.b.js("document.querySelector('#lists').scrollTop"), 0)
+        self.assertLessEqual(self.b.js("document.querySelector('#lists .lye p').getBoundingClientRect().bottom-document.querySelector('#bar').getBoundingClientRect().top"), 0)
 
 
 del PageBase

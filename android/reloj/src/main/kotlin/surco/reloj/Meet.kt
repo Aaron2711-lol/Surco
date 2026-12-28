@@ -10,6 +10,7 @@ import surco.core.Away
 import surco.core.FarPc
 import surco.core.Meeting
 import surco.core.Refused
+import surco.core.Trouble
 import surco.core.readAddress
 import surco.core.tr
 import kotlin.concurrent.thread
@@ -98,9 +99,15 @@ class Meet : Page() {
             }
             if (key != null) {
                 watch.link.set(pc, key)
+                // recién estrenado se lleva solo lo más escuchado: así ya trae música sin tener que escoger
+                val top = if (watch.crate.packs.isEmpty()) try {
+                    watch.link.reach().packs().find { it.auto }
+                } catch (_: Trouble) {
+                    null
+                } else null
                 watch.main {
                     if (mine == turn) {
-                        go(Shop::class.java)
+                        if (top != null) watch.add(top) else go(Shop::class.java)
                         finish()
                     }
                 }

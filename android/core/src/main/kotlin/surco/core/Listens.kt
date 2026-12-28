@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 
 /**
  * Cuándo una canción ya cuenta como escuchada: a la mitad o a los 4 minutos, lo que pase primero. Así lo pide ListenBrainz. Cuenta los segundos
- * que de verdad sonaron: adelantarla no es oírla. length: cuánto dura una canción; now: la hora, en segundos.
+ * que de verdad sonaron: adelantarla no es oírla. length: cuánto dura una canción, 0 si no se sabe; now: la hora, en segundos.
  */
 class Ear(private val length: (String) -> Double?, private val now: () -> Double, private val began: (String) -> Unit, private val done: (String, Long) -> Unit) {
     private var seconds = 0
@@ -27,7 +27,8 @@ class Ear(private val length: (String) -> Double?, private val now: () -> Double
             start = now().toLong() - 1
             began(id)
         }
-        if (told || seconds < minOf(LONGEST, (length(id) ?: return) / 2)) return
+        val long = length(id) ?: return
+        if (told || seconds < if (long > 0) minOf(LONGEST, long / 2) else LONGEST) return
         told = true
         done(id, start)
     }

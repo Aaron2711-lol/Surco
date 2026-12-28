@@ -178,6 +178,12 @@ class Base(unittest.TestCase):
 class Meet(Base):
     linked = False
 
+    def setUp(self):
+        with surco.DBLOCK:
+            surco.CON.execute("DELETE FROM plays")
+            surco.CON.commit()
+        super().setUp()
+
     def number(self):
         return until("que pida entrar", lambda: next(iter(surco.sub_state()["meet"]["asks"]), None))
 
@@ -194,6 +200,23 @@ class Meet(Base):
         self.assertEqual(json.loads(sh(f"cat {DATA}/no_backup/pc.json"))["pc"], {"name": socket.gethostname(), "url": self.url(), "key": self.pc["password"]})
         key("BACK")
         self.see("Agregar música")  # ya no enseña la pantalla de conectar
+
+    def test_it_takes_the_most_played_along(self):
+        """Recién conectado se lleva solo la lista que se arma sola: nadie tiene que escoger nada."""
+        for t, n in (("Sol", 3), ("Dos", 2), ("Norte", 1)):
+            for _ in range(n):
+                surco.count_play(self.key[t])
+        self.tap("Conectar mi computadora")
+        self.see("Ya la encontré")
+        surco.sub_post("meet", {"open": True})
+        surco.sub_post("answer", {"id": self.number()["id"], "ok": True})
+        self.see("Más escuchadas")
+        until("las tres canciones", lambda: len(self.songs()) == 3, 60)
+        c = self.crate()[0]
+        self.assertEqual([(p["title"], [c["songs"][i][0] for i in p["songs"]]) for p in c["packs"]], [("Más escuchadas", ["Sol", "Dos", "Norte"])])
+        self.tap("Más escuchadas")
+        self.tap("Reproducir")
+        until("que suene", lambda: session()[:2] == ("PLAYING", "Sol"))
 
     def test_long_words_on_a_small_screen(self):
         """El párrafo no cabe completo: que se lea lo que se alcanza a ver."""
@@ -328,11 +351,14 @@ class Music(Base):
         was = plays()
         self.tap("Marea alta")
         self.tap("Uno")
+        until("que suene", lambda: session()[:2] == ("PLAYING", "Uno"))
+        began = time.time()
         until("que termine", lambda: session()[1] == "Tres", 30)
         key("MEDIA_PAUSE")
         self.open("Settings")
         self.tap("Actualizar ahora")
         until("que se cuente", lambda: plays() == was + 1)
+        self.assertAlmostEqual(surco.plays_all()[self.key["Uno"]][1], began, delta=3)  # cuándo sonó, no cuándo lo contó
 
     def test_removing(self):
         self.bring("Marea alta", "Faro largo")

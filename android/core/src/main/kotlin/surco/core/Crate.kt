@@ -26,7 +26,7 @@ class Crate(private val dir: File) {
     private val covers = File(dir, "portadas").apply { mkdirs() }
     private val here = HashMap<String, Long>() // canción → lo que pesa
     private var colors = mapOf<String, Int>()
-    private var played = listOf<String>()
+    private var played = listOf<Heard>()
     private var written = "" // lo último que se guardó
 
     /** Lo último que se agregó, arriba. */
@@ -60,14 +60,14 @@ class Crate(private val dir: File) {
             Pack(p.getString("id"), p.getBoolean("disc"), p.getString("title"), p.getString("artist"), p.getJSONArray("songs").strings().mapNotNull(songs::get))
         }
         colors = o.getJSONObject("colors").run { keys().asSequence().associateWith(::getInt) }
-        played = o.getJSONArray("heard").strings()
+        played = o.getJSONArray("heard").let { a -> List(a.length()) { i -> a.getJSONArray(i).run { Heard(getString(0), getLong(1)) } } }
         packs = was
     }
 
     private fun JSONArray.strings() = List(length(), ::getString)
 
-    private fun save(packs: List<Pack> = this.packs, colors: Map<String, Int> = this.colors, played: List<String> = this.played) {
-        val o = JSONObject().put("colors", JSONObject(colors)).put("heard", JSONArray(played))
+    private fun save(packs: List<Pack> = this.packs, colors: Map<String, Int> = this.colors, played: List<Heard> = this.played) {
+        val o = JSONObject().put("colors", JSONObject(colors)).put("heard", JSONArray(played.map { JSONArray(listOf(it.song, it.at)) }))
         o.put("songs", JSONObject().also { all -> packs.forEach { p -> p.songs.forEach { all.put(it.id, JSONArray(listOf(it.title, it.artist, it.disc, it.seconds, it.light))) } } })
         o.put("packs", JSONArray(packs.map { p ->
             JSONObject().put("id", p.id).put("disc", p.disc).put("title", p.title).put("artist", p.artist).put("songs", JSONArray(p.songs.map { it.id }))
@@ -126,7 +126,7 @@ class Crate(private val dir: File) {
 
     /** Lo escuchado que la computadora todavía no sabe. */
     @Synchronized fun heard() = played
-    @Synchronized fun heard(song: String) = save(played = (played + song).takeLast(5000))
+    @Synchronized fun heard(song: String, at: Long) = save(played = (played + Heard(song, at)).takeLast(5000))
     @Synchronized fun sent(n: Int) = save(played = played.drop(n))
 
     /** Cuánto cabe todavía. */

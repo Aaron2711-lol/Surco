@@ -10,9 +10,10 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, shutil, signal, socket, socketserver, sqlite3
+import argparse, base64, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, select, shutil, signal, socket, socketserver, sqlite3
 import struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlparse
@@ -594,6 +595,8 @@ CREATE TABLE IF NOT EXISTS meta_undo(batch TEXT, path TEXT, before TEXT, after T
 CREATE TABLE IF NOT EXISTS meta_ignore(album_key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key));
 CREATE TABLE IF NOT EXISTS playqueue(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT);
+CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS history(at INTEGER, by TEXT, song TEXT, PRIMARY KEY(at, by, song)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS releases(key TEXT PRIMARY KEY, artist TEXT, title TEXT, kind TEXT, date TEXT, source TEXT,
  url TEXT, found REAL, recent INTEGER, seen INTEGER DEFAULT 0, notified INTEGER DEFAULT 0);
 """
@@ -681,7 +684,7 @@ def flush(batch, con=None):
 
 
 # ---------------------------------------------------------------- biblioteca
-LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}, "bypk": {}, "sources": {}}
+LIB = {"version": -1, "json": b"", "covers": {}, "tracks": {}, "bypk": {}, "sources": {}, "heard": {}}
 LIBLOCK = threading.Lock()
 
 
@@ -1003,18 +1006,38 @@ def build_library():
         bypk = {}
         for t in tracks.values():
             bypk.setdefault(t["pk"], t["id"])
-        LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk, sources=srcs,
+        heard = lb_match(tracks)
+        for t in (t for a in albums for t in a["tracks"]) if heard else ():
+            t["plays"] = max(t["plays"], heard.get(t["pk"], (0, 0))[0])
+        LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk, sources=srcs, heard=heard,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
 
 
-def count_play(pk):
+def count_play(pk, at=None):
+    """at: cuándo sonó, si no fue ahora: el reloj cuenta después lo que tocó lejos de casa."""
     with DBLOCK:
-        CON.execute("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=excluded.last",
-                    (pk, time.time()))
+        CON.execute("INSERT INTO plays VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=n+1,last=max(last,excluded.last)",
+                    (pk, at or time.time()))
         CON.commit()
+    lib_stale()
+
+
+def lib_stale():
     with LIBLOCK:
         LIB["json"] = b""  # se vuelve a generar con los conteos nuevos
+
+
+def plays_all():
+    """Las reproducciones de cada canción: {clave: (cuántas, cuándo fue la última)}. Lo que contó Surco o lo que dice ListenBrainz, lo que sea más.
+    No se suman: lo que suena aquí también llega allá."""
+    heard = build_library()["heard"]
+    with DBLOCK:
+        out = {r["key"]: (r["n"], r["last"]) for r in CON.execute("SELECT key,n,last FROM plays")}
+    for k, (n, last) in heard.items():
+        mine = out.get(k, (0, 0))
+        out[k] = (max(n, mine[0]), max(last, mine[1] or 0))
+    return out
 
 
 def backup_db(con, dest):
@@ -1082,7 +1105,7 @@ def migrate(con=None, path=None, dirs=None):
 # ---------------------------------------------------------------- letras
 LRC_TS = re.compile(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")
 LRC_WORD = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
-LRC_META = re.compile(r"^\[[a-zA-Z#]+:[^\]]*\]$")
+LRC_META = re.compile(r"\[(?:ar|al|ti|au|lr|by|re|ve|tool|length|offset|la|id|encoding|#):[^\]]*\]", re.I)  # no son letra
 
 
 def parse_lrc(text):
@@ -1092,7 +1115,7 @@ def parse_lrc(text):
     m = re.search(r"^\s*\[offset:\s*([+-]?\d+)\s*\]", text, re.I | re.M)
     if m:
         off = int(m.group(1)) / 1000
-    synced = []
+    synced, plain = [], []
     for raw in text.split("\n"):
         line, ts = raw.strip(), []
         while True:
@@ -1104,8 +1127,10 @@ def parse_lrc(text):
         if ts:
             line = LRC_WORD.sub("", line).strip()
             synced += [{"t": round(max(0.0, x - off), 3), "line": line} for x in ts]
+        if ts or not LRC_META.fullmatch(line):
+            plain.append(line if ts else raw)
     if len(synced) < 2:
-        return [], text.strip()
+        return [], "\n".join(plain).strip()
     synced.sort(key=lambda x: x["t"])
     while synced and not synced[-1]["line"]:
         synced.pop()
@@ -1203,6 +1228,22 @@ def pl_all():
         if p["id"] == fav:
             p["fav"] = True
     return out
+
+
+PL_TOP = 30
+
+
+def pl_top():
+    """«Más escuchadas»: se arma sola con lo que está en la biblioteca y no se guarda. None si todavía no se ha oído nada."""
+    here, plays = build_library()["bypk"], plays_all()
+    keys = sorted((k for k in plays if k in here), key=lambda k: (-plays[k][0], -(plays[k][1] or 0)))[:PL_TOP]
+    return {"id": 0, "name": tr("Más escuchadas"), "created": max(plays[k][1] or 0 for k in keys), "items": keys, "auto": True} if keys else None
+
+
+def pl_shown():
+    """Las que se ven: primero la que se arma sola y luego las que hizo el usuario."""
+    top = pl_top()
+    return ([top] if top else []) + pl_all()
 
 
 def fav_id():
@@ -3383,6 +3424,254 @@ def alac_to_flac(t):
     return out
 
 
+# ---------------------------------------------------------------- complemento: ListenBrainz
+# Apunta lo que se escucha en la cuenta del usuario y lee de ahí lo que oyó en otras apps, para saber cuáles son sus más escuchadas. Lo que falta
+# mandar está en «listens»; lo leído, en «history». El teléfono manda lo suyo por su cuenta (Listens.kt).
+LB = {"busy": False, "reading": False, "error": "", "wake": threading.Event(), "free": 0, "read": 0, "songs": None}
+LB_LOCK = threading.Lock()  # una vuelta a la vez
+LB_HOME = "https://api.listenbrainz.org"
+LB_PAGE = "https://listenbrainz.org/settings/"  # ahí está su token
+LB_EVERY = 3600             # cada cuánto lee lo nuevo
+LB_AGAIN = 3 * 86400        # lo de estos días se vuelve a leer: hay apps que mandan lo suyo tarde, y allá se puede borrar
+LB_SINCE = 1033430400       # lo más viejo que aceptan (octubre de 2002)
+LB_MANY = 100               # cuántas escuchas van en una petición
+LB_GAP = 1                  # segundos entre una petición y otra
+LB_AND = re.compile(r"\s*[,;/&+]\s*|\s+(?:feat|ft|featuring|x|y|and|con|with|vs)\b\.?\s*")
+LB_ASIDE = re.compile(r"\s*[(\[][^)\]]*[)\]]|\s+-\s+(?:(?!\s-\s).)*$")
+LB_SAME = re.compile(r"\b(?:feat|ft|featuring|with|con|remaster\w*|version|edit|mono|stereo|deluxe|explicit|clean|bonus\s+track|from)\b")
+LB_OTHER = re.compile(r"\b(?:live|vivo|acoustic\w*|acustic\w*|demo|rehearsal|remix|instrumental|karaoke|sessions?|sesion\w*)\b")
+
+
+@functools.lru_cache(maxsize=None)
+def lb_song(artist, title):
+    """El nombre de una canción, igual para todas las apps: «Uno (feat. Ana)», «Uno - 2011 Remaster» y «Uno» son la misma. En vivo, demo o remezcla, no."""
+    bare = lambda s: re.sub(r"[\W_]+", "", s)
+    a, t = sub_fold(artist), sub_fold(title)
+    short = LB_ASIDE.sub(lambda m: "" if LB_SAME.search(m[0]) and not LB_OTHER.search(m[0]) else m[0], t)
+    short = re.sub(r"\s+(?:feat|ft|featuring)\b.*$", "", short)
+    return f"{bare(LB_AND.split(a)[0]) or bare(a) or a}|{bare(short) or bare(t) or t}"
+
+
+def lb_songs():
+    """Lo escuchado, según ListenBrainz: {canción: (veces, cuándo fue la última)}. Si dos apps apuntan lo mismo cada una lo dice a su hora: de cada
+    canción cuenta, por día, la que más dijo."""
+    if not lb_cfg()["enabled"]:
+        return {}
+    if LB["songs"] is None:
+        with DBLOCK:
+            LB["songs"] = {r["song"]: (r["n"], r["last"]) for r in CON.execute(
+                "SELECT song,SUM(n) n,MAX(last) last FROM (SELECT song,MAX(n) n,MAX(last) last FROM "
+                "(SELECT song,at/86400 day,by,COUNT(*) n,MAX(at) last FROM history GROUP BY song,day,by) GROUP BY song,day) GROUP BY song")}
+    return LB["songs"]
+
+
+def lb_match(tracks):
+    """Lo mismo, de las que están en la biblioteca: {clave: (veces, cuándo)}. Si una está en varios discos cuenta la que se llama exactamente así."""
+    songs, best, out = lb_songs(), {}, {}
+    for t in tracks.values() if songs else ():
+        for who in {t["artist"], t["albumartist"], t["alartist"]} - {None, ""}:
+            s = lb_song(who, t["title"])
+            if s in songs:
+                rank = (re.sub(r"[\W_]+", "", sub_fold(t["title"])) != s.split("|", 1)[1], t["pk"])
+                best[s] = min(best.get(s, rank), rank)
+    for s, (_, pk) in best.items():
+        out[pk] = max(out.get(pk, (0, 0)), songs[s])
+    return out
+
+
+def lb_cfg():
+    c = load_config().get("listenbrainz") or {}
+    return {"enabled": bool(c.get("enabled")), **{k: str(c.get(k) or "") for k in ("token", "user")}, "url": str(c.get("url") or LB_HOME)}
+
+
+def lb_set(**kw):
+    cfg = load_config()
+    cfg["listenbrainz"] = {**lb_cfg(), **kw}
+    save_config(cfg)
+
+
+def lb_state():
+    c = lb_cfg()
+    with DBLOCK:
+        waiting = CON.execute("SELECT COUNT(*) FROM listens").fetchone()[0]
+    return {"enabled": c["enabled"], "user": c["user"], "waiting": waiting, "busy": LB["busy"], "error": LB["error"], **({"reading": True} if LB["reading"] else {})}
+
+
+def lb_post(act, data):
+    """Lo que se cambió en la página: enabled, o el token de la cuenta. url: otro servidor que hable igual; la página no lo pregunta."""
+    if act == "page":  # en su navegador de siempre, donde ya entró a su cuenta: la ventana de Surco es otro
+        return {"ok": webbrowser.open(LB_PAGE)}
+    if act != "config":
+        raise Bad(tr("Acción desconocida."))
+    if "enabled" in data:
+        lb_set(enabled=bool(data["enabled"]))
+        lib_stale()
+    LB["error"] = ""
+    if "token" in data:
+        token = str(data["token"] or "").strip()
+        if not token:
+            raise Bad(tr("Falta el token."))
+        if not re.fullmatch(r"[!-~]{1,200}", token):
+            raise Bad(tr("Ese token no está bien copiado."))
+        LB["busy"] = True
+        threading.Thread(target=lb_connect, args=(token, str(data.get("url") or LB_HOME).rstrip("/")), daemon=True).start()
+    else:
+        LB["wake"].set()
+    return lb_state()
+
+
+def lb_stale():
+    return tr("ListenBrainz no reconoce tu token. Cópialo otra vez.")
+
+
+def lb_try(*steps):
+    """Lo que salió mal, o nada."""
+    try:
+        for step in steps:
+            step()
+        return ""
+    except Bad as e:
+        return str(e)
+
+
+def lb_connect(token, url):
+    def check():
+        who = lb_ask({"token": token, "url": url}, "validate-token")[1]
+        if not who.get("valid"):
+            raise Bad(lb_stale())
+        with DBLOCK:  # quizá es otra cuenta
+            CON.execute("DELETE FROM history")
+            CON.commit()
+        LB.update(reading=True, busy=False, read=0, songs=None)
+        lb_set(enabled=True, token=token, url=url, user=str(who.get("user_name") or ""))
+    with LB_LOCK:
+        LB["error"] = lb_try(check, lb_flush, lb_read)
+        LB.update(busy=False, reading=False)
+
+
+def lb_heard(pk, at):
+    """Una canción que ya cuenta como escuchada. at: cuándo empezó."""
+    c, lib = lb_cfg(), build_library()
+    t = lib["tracks"].get(lib["bypk"].get(pk)) if c["enabled"] and c["user"] else None
+    about = t and lb_about(t)
+    if about:
+        with DBLOCK:
+            CON.execute("INSERT INTO listens(body) VALUES(?)", (json.dumps({"listened_at": int(at), "track_metadata": about}),))
+            CON.commit()
+        LB["wake"].set()
+
+
+def lb_about(t):
+    """Lo que dicen sus etiquetas. Sin artista no la aceptan, y uno sacado del nombre de una carpeta podría ser «Music»."""
+    artist = t["raw"]["artist"] or t["raw"]["albumartist"]
+    if not artist:
+        return None
+    info = {"media_player": "Surco", "media_player_version": VERSION, "submission_client": "Surco", "submission_client_version": VERSION}
+    if t["duration"]:
+        info["duration_ms"] = round(t["duration"] * 1000)
+    if t["track"]:
+        info["tracknumber"] = str(t["track"])
+    return {"artist_name": artist[:500], "track_name": t["title"][:500], "additional_info": info, **({"release_name": t["altitle"][:500]} if t["raw"]["album"] else {})}
+
+
+def lb_past(x):
+    """La hora que dice alguien que sonó, en segundos. Si no tiene sentido, ahora."""
+    now = time.time()
+    return x if isinstance(x, (int, float)) and LB_SINCE <= x <= now else now
+
+
+def lb_ask(c, path, body=None):
+    """Una petición: (código, respuesta). Piden no hacerles más de una por segundo, y dicen en la respuesta cuándo hay que esperar más."""
+    head = {"Authorization": "Token " + c["token"], "Content-Type": "application/json", "User-Agent": f"Surco/{VERSION} ( {GH_PAGE.split('/releases')[0]} )"}
+    for _ in range(3):
+        wait = LB["free"] - time.time()
+        if wait > 0:
+            time.sleep(min(wait, 30))
+        try:
+            try:
+                r = urlopen(Request(f"{c['url']}/1/{path}", None if body is None else json.dumps(body).encode("utf-8"), head), timeout=30)
+            except HTTPError as e:
+                r = e
+            with r:
+                code, said = r.status, r.read(64 << 20)
+        except (OSError, HTTPException):
+            raise Bad(tr("No pude conectarme a ListenBrainz."))
+        reset = r.headers.get("X-RateLimit-Reset-In", "")
+        slow = reset.isdecimal() and (code == 429 or r.headers.get("X-RateLimit-Remaining") == "0")
+        LB["free"] = time.time() + (int(reset) + .1 if slow else LB_GAP)
+        if code != 429:
+            break
+    if code == 401:
+        lb_set(user="")
+        raise Bad(lb_stale())
+    try:
+        said = json.loads(said)
+    except ValueError:
+        said = None
+    if code not in (200, 400) or not isinstance(said, dict):
+        raise Bad(tr("ListenBrainz contestó con un error ({0}).", code))
+    return code, said
+
+
+def lb_flush():
+    """Manda lo que espera, lo más viejo primero. Si no aceptan un grupo se parte a la mitad, hasta dar con la que está mal."""
+    c, many = lb_cfg(), LB_MANY
+    while True:
+        with DBLOCK:
+            some = CON.execute("SELECT id,body FROM listens ORDER BY id LIMIT ?", (many,)).fetchall()
+        if not some:
+            return
+        code, _ = lb_ask(c, "submit-listens", {"listen_type": "single" if len(some) == 1 else "import", "payload": [json.loads(r["body"]) for r in some]})
+        if code == 400 and len(some) > 1:
+            many = len(some) // 2
+            continue
+        with DBLOCK:
+            CON.executemany("DELETE FROM listens WHERE id=?", [(r["id"],) for r in some])
+            CON.commit()
+        if code == 400:
+            many = LB_MANY
+
+
+def lb_read():
+    """Lee lo que se escuchó desde la última vez, en cualquier app."""
+    c, first = lb_cfg(), True
+    with DBLOCK:
+        since = max(0, (CON.execute("SELECT MAX(at) FROM history").fetchone()[0] or 0) - LB_AGAIN)
+    while True:
+        said = lb_ask(c, f"user/{quote(c['user'], safe='')}/listens?count=1000&min_ts={since}")[1]
+        try:
+            got = [(int(x["listened_at"]), str((x["track_metadata"].get("additional_info") or {}).get("submission_client") or ""),
+                    lb_song(x["track_metadata"]["artist_name"], x["track_metadata"]["track_name"])) for x in said["payload"]["listens"]]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Bad(tr("ListenBrainz contestó algo que no entiendo."))
+        with DBLOCK:
+            if first:
+                CON.execute("DELETE FROM history WHERE at>?", (since,))
+            CON.executemany("INSERT OR IGNORE INTO history VALUES(?,?,?)", got)
+            CON.commit()
+        last = max((at for at, _, _ in got), default=0) - 1  # otra vez ese segundo: ahí pudo haber más de las que cupieron
+        if last <= since:
+            break
+        first, since = False, last
+    LB.update(read=time.time(), songs=None)
+    lib_stale()
+
+
+def lb_round():
+    """Manda lo que falte y, si ya toca, lee lo nuevo. No hace nada mientras el complemento esté apagado."""
+    with LB_LOCK:
+        c = lb_cfg()
+        if c["enabled"] and c["user"]:
+            LB["error"] = lb_try(lb_flush, *([lb_read] if time.time() - LB["read"] >= LB_EVERY else []))
+
+
+def lb_worker():
+    while True:
+        lb_round()
+        LB["wake"].wait(LB_EVERY)
+        LB["wake"].clear()
+
+
 # ---------------------------------------------------------------- complemento: servidor para otras apps (Subsonic)
 # Plan servidor-y-clientes, §3 (fase S1). Apagado por defecto. Al encenderlo, Surco escucha en la red de casa en un
 # puerto APARTE que solo responde /rest/: la página y /api/ siguen únicamente en 127.0.0.1. Todo pide contraseña, la
@@ -3772,13 +4061,14 @@ def sub_index():
 
 
 class SubPlays(dict):
-    """Reproducciones por clave de canción, más los favoritos."""
-    songs, songs_at, stars = frozenset(), 0, {}
+    """Reproducciones por clave de canción, más los favoritos. own: solo las que contó Surco, que son las que se sincronizan con el teléfono."""
+    songs, songs_at, stars, own = frozenset(), 0, {}, {}
 
 
 def sub_plays():
+    p = SubPlays(plays_all())
     with DBLOCK:
-        p = SubPlays((r["key"], (r["n"], r["last"])) for r in CON.execute("SELECT key,n,last FROM plays"))
+        p.own = {r["key"]: r["n"] for r in CON.execute("SELECT key,n FROM plays")}
         p.stars = {(r["kind"], r["key"]): r["time"] for r in CON.execute("SELECT * FROM stars")}
         pid = fav_id()
         if pid is not None:
@@ -3809,6 +4099,11 @@ def sub_song(ix, t, plays):
          "path": "/".join(safe_name(x) for x in (a["artist"], a["name"], t["title"])) + ext}
     if t["duration"]:
         o["bitRate"] = round(((t["size"] or 0) - (t["pic_len"] or 0)) * 8 / t["duration"] / 1000)
+    if o["playCount"] != plays.own.get(t["pk"], 0):
+        o["ownCount"] = plays.own.get(t["pk"], 0)
+    last = plays.get(t["pk"], (0, 0))[1]
+    if last:
+        o["played"] = sub_iso(last)
     if t["pk"] in plays.songs:
         o["starred"] = sub_iso(plays.songs_at)
     if t["codec"] == "ALAC" and has_ffmpeg():  # se entrega convertido a FLAC (sin pérdida), igual que en la ventana
@@ -3920,7 +4215,8 @@ def sub_search(ix, q, plays, legacy=False):
 def sub_playlist(ix, p, plays, full=False):
     T = [ix["lib"]["tracks"][ix["bypk"][k]] for k in p["items"] if k in ix["bypk"]]
     o = {"id": str(p["id"]), "name": p["name"], "owner": SUB_USER, "public": False, "songCount": len(T),
-         "duration": round(sum(t["duration"] or 0 for t in T)), "created": sub_iso(p["created"]), "changed": sub_iso(p["created"])}
+         "duration": round(sum(t["duration"] or 0 for t in T)), "created": sub_iso(p["created"]), "changed": sub_iso(p["created"]),
+         "readonly": bool(p.get("auto"))}
     if full:
         o["entry"] = [sub_song(ix, t, plays) for t in T]
     return o
@@ -3970,6 +4266,7 @@ SUB_LIGHT = {"mp3": ("mp3", "audio/mpeg", ["-c:a", "libmp3lame"], (64, 96, 128, 
 SUB_CACHE_MAX = 2 * 1024 ** 3
 SUB_CONV = threading.Semaphore(2)
 SUB_CONV_LOCKS = {}
+SUB_CONV_MAX = 1800  # segundos: una canción pesada que está en la nube puede tardar muchos minutos en leerse
 
 
 def sub_light_plan(t, q):
@@ -4008,8 +4305,8 @@ def sub_prune():
             pass
 
 
-def sub_light(t, fmt, kbps):
-    """(ruta, tipo MIME) de la versión ligera, o None si no se pudo convertir."""
+def sub_light(t, fmt, kbps, gone=lambda: False):
+    """(ruta, tipo MIME) de la versión ligera, o None si no se pudo convertir. gone: ¿ya colgó quien la pidió?"""
     ext, ctype, codec, _ = SUB_LIGHT[fmt]
     out = CACHE / f"ligera-{hid(t['path'] + '|' + str(t['mtime']), 20)}-{kbps}.{ext}"
     with SUB_LOCK:
@@ -4021,10 +4318,12 @@ def sub_light(t, fmt, kbps):
             CACHE.mkdir(parents=True, exist_ok=True)
             tmp = out.with_name(out.name + ".tmp")
             with SUB_CONV:
+                if gone():  # si no, cada intento de quien se cansa de esperar sería otra conversión
+                    raise ConnectionResetError
                 try:
                     ok = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", t["path"], "-map", "0:a:0", "-b:a", f"{kbps}k",
                                          *codec, *([] if fmt == "opus" else ["-f", "mp3"]), str(tmp)],
-                                        capture_output=True, stdin=subprocess.DEVNULL, timeout=300).returncode == 0
+                                        capture_output=True, stdin=subprocess.DEVNULL, timeout=SUB_CONV_MAX).returncode == 0
                 except (OSError, subprocess.SubprocessError):
                     ok = False
             if ok:
@@ -4096,9 +4395,9 @@ def sub_call(m, q):
     if m in ("search2", "search3"):
         return {"searchResult" + m[-1]: sub_search(ix, q, plays, m == "search2")}
     if m == "getPlaylists":
-        return {"playlists": {"playlist": [sub_playlist(ix, p, plays) for p in pl_all()]}}
+        return {"playlists": {"playlist": [sub_playlist(ix, p, plays) for p in pl_shown()]}}
     if m == "getPlaylist":
-        p = next((p for p in pl_all() if str(p["id"]) == sub_need(q, "id")), None)
+        p = next((p for p in pl_shown() if str(p["id"]) == sub_need(q, "id")), None)
         if not p:
             raise SubError(70, tr("No encontré esa lista."))
         return {"playlist": sub_playlist(ix, p, plays, True)}
@@ -4166,8 +4465,12 @@ def sub_call(m, q):
     if m == "scrobble":
         T = [sub_get(ix["lib"]["tracks"], i, tr("esa canción")) for i in q.all("id") or [sub_need(q, "id")]]
         if q.get("submission", "true").lower() != "false":  # «false» solo avisa que empezó a sonar
-            for t in T:
-                count_play(t["pk"])
+            times = [int(x) / 1000 if x.isdecimal() else None for x in q.all("time")]
+            for t, at in zip(T, times + [None] * len(T)):
+                at = lb_past(at)
+                count_play(t["pk"], at)
+                if q.get("c") != "Surco Android":  # solo pone al día la cuenta: a ListenBrainz manda lo suyo él mismo
+                    lb_heard(t["pk"], at)
         return {}
     raise SubError(0, tr("Surco todavía no ofrece esa función."))
 
@@ -4293,7 +4596,9 @@ class H(BaseHTTPRequestHandler):
                 self.end_headers()
                 return self.wfile.write(lib["json"])
             if path == "/api/playlists":
-                return self.send_json(pl_all())
+                return self.send_json(pl_shown())
+            if path == "/api/listenbrainz":
+                return self.send_json(lb_state())
             if path == "/api/lyricsnet":
                 return self.send_json(lyr_state())
             if path.startswith("/api/lyrics/"):
@@ -4329,6 +4634,11 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/rescan":
             threading.Thread(target=lambda: (scan(), m3u_sync()), daemon=True).start()
             return self.send_json({"ok": True})
+        if path.startswith("/api/listenbrainz/"):
+            try:
+                return self.send_json(lb_post(path[18:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/lyricsnet/"):
             try:
                 return self.send_json(lyr_post(path[15:], data if isinstance(data, dict) else {}))
@@ -4354,7 +4664,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/play":
             pk = str(data.get("pk", ""))[:600]
             if pk:
-                count_play(pk)
+                at = lb_past(data.get("at"))
+                count_play(pk, at)
+                lb_heard(pk, at)
             return self.send_json({"ok": True})
         if path.startswith("/api/playlists"):
             data = data if isinstance(data, dict) else {}
@@ -4588,6 +4900,13 @@ class Rest(H):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
 
+    def gone(self):
+        """¿Ya colgó?"""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
+
     def song(self, m, i, q):
         t = sub_get(build_library()["tracks"], i, tr("esa canción"))
         if t["src"] == "local" and not os.path.isfile(t["path"]):
@@ -4595,7 +4914,7 @@ class Rest(H):
         if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
             return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
         plan = sub_light_plan(t, q) if t["src"] == "local" else None
-        light = sub_light(t, *plan) if plan else None
+        light = sub_light(t, *plan, self.gone) if plan else None
         if light:
             return self.send_audio(*light)
         self.audio(i)
@@ -4704,6 +5023,7 @@ def main(argv=None):
     threading.Thread(target=scan, daemon=True).start()
     threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
     threading.Thread(target=upd_worker, daemon=True).start()  # tampoco
+    threading.Thread(target=lb_worker, daemon=True).start()  # tampoco
     sub_apply()  # el servidor para otras apps, solo si está encendido
     print(tr("Surco en {0}  (Ctrl+C para cerrar)", url), flush=True)
     try:

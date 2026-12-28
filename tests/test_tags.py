@@ -61,6 +61,14 @@ class Flac(unittest.TestCase):
         self.assertEqual(ffprobe_tags(p)["lyrics"], "[00:01.00]hola")
         self.assertEqual(tags(p)["title"], "x")
 
+    def test_lyrics_without_times(self):
+        """Los datos con que empieza un .lrc (artista, título…) no son letra; «[Coro: Dani]», sí. Y una marca suelta no se enseña."""
+        plain = lambda text: (surco.lyrics_pack(text, "lrc") or {}).get("plain")
+        self.assertEqual(plain("[ar:Dani]\n[ti:Tema]\n[Length: 03:20]\n\n[Coro: Dani]\n  con sangría\n[al:Verano] pegada\nfin\n"),
+                         "[Coro: Dani]\n  con sangría\n[al:Verano] pegada\nfin")
+        self.assertEqual(plain("[ar:Ana]\n[00:01.00]una sola marca"), "una sola marca")
+        self.assertIsNone(plain("[ar:Ana]\n[ti:Tema]\n"))
+
     def test_safe_rewrite_failure_keeps_original(self):
         p = sample("flac", self.d, title="x")
         sha = file_sha(p)

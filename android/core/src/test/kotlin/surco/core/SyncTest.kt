@@ -3,9 +3,11 @@ package surco.core
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URL
 import java.nio.file.Files.createTempDirectory
@@ -71,7 +73,8 @@ fun until(what: String, seconds: Int = 30, ready: () -> Boolean) {
 class SyncTest {
     private val music = File(System.getProperty("surco.contrato"), "musica")
     private val here = createTempDirectory("surco-musica").toFile() // la de la computadora: no tiene «Straße»
-    private val phone = Store(JdbcSql()) { 0.0 }
+    private var clock = 0.0
+    private val phone = Store(JdbcSql()) { clock }
     private val folder = Folder(music).also { it.away = "$music/Compilados" } // al teléfono le falta «Verano»
     private val library = Library(phone, folder).also { it.scan() }
     private val pc: RealPc
@@ -99,7 +102,8 @@ class SyncTest {
     private fun names(keys: List<String>) = keys.map { titles[it] ?: it }
 
     private fun onPhone() = phone.playlists().associate { (if (it.favorites) "★ " else "") + it.name to names(it.items) }
-    private fun lists(from: RealPc = pc) = (from.ask("/api/playlists") as JSONArray).all().map { it as JSONObject }
+    private fun everyList(from: RealPc = pc) = (from.ask("/api/playlists") as JSONArray).all().map { it as JSONObject }
+    private fun lists(from: RealPc = pc) = everyList(from).filter { !it.optBoolean("auto") } // la que se arma sola no viaja: cada lado hace la suya
     private fun onPc(from: RealPc = pc) = lists(from).associate { (if (it.optBoolean("fav")) "★ " else "") + it.getString("name") to names(it.getJSONArray("items").all().map { k -> k as String }) }
 
     private fun mine(name: String) = phone.playlists().first { it.name == name }
@@ -302,6 +306,86 @@ class SyncTest {
             assertEquals(before, onPc(new))
             assertEquals(5 to 5, playsHere("Uno") to playsOnPc("Uno", new))
         }
+    }
+
+    // ---------- las más escuchadas
+    private val api = Api(library, phone, "9.9")
+    private fun topHere() = api.playlists().firstOrNull { it.auto }?.let { names(it.items) }.orEmpty()
+    private fun topThere() = everyList().firstOrNull { it.optBoolean("auto") }?.let { names(it.getJSONArray("items").all().map { k -> k as String }) }.orEmpty()
+
+    /** Conecta la computadora a un ListenBrainz de mentiras, donde otra app apuntó estas canciones: cuántas veces cada una. */
+    private fun elsewhere(vararg heard: Pair<String, Int>, body: () -> Unit) {
+        var at = 1_767_200_000L
+        val listens = heard.flatMap { (title, n) -> List(n) { title } }.map { title ->
+            val track = JSONObject().put("track_name", title).put("artist_name", keys.getValue(title).substringBefore('|')).put("additional_info", JSONObject())
+            JSONObject().put("listened_at", at++).put("track_metadata", track)
+        }
+        val site = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        site.createContext("/1/") { x ->
+            val since = Regex("min_ts=(\\d+)").find(x.requestURI.query.orEmpty())?.groupValues?.get(1)?.toLong()
+            val said = if (since == null) JSONObject().put("valid", true).put("user_name", "ana")
+                else JSONObject().put("payload", JSONObject().put("listens", JSONArray(listens.filter { it.getLong("listened_at") > since })))
+            val bytes = said.toString().toByteArray()
+            x.sendResponseHeaders(200, bytes.size.toLong())
+            x.responseBody.use { it.write(bytes) }
+        }
+        site.start()
+        try {
+            pc.tell("/api/listenbrainz/config", "enabled" to true, "token" to "bueno", "url" to "http://127.0.0.1:${site.address.port}")
+            until("que lea el historial") { (pc.ask("/api/listenbrainz") as JSONObject).let { !it.getBoolean("busy") && !it.optBoolean("reading") && it.getString("user") == "ana" } }
+            body()
+        } finally {
+            site.stop(0)
+        }
+    }
+
+    @Test fun theMostPlayedAreTheSameOnBothSides() {
+        assertEquals(emptyList(), topHere())
+        play(4, "Uno")
+        play(2, "Tema 1") // el teléfono no la tiene
+        play(1, "Parte 1.1")
+        repeat(3) { phone.played(keys.getValue("Tres")) }
+        assertEquals(listOf("Tres"), topHere())
+        assertTrue(sync())
+        assertEquals(listOf("Uno", "Tres", "Tema 1", "Parte 1.1"), topThere())
+        assertEquals(listOf("Uno", "Tres", "Parte 1.1"), topHere())
+        assertEquals(emptyMap(), onPc()) // no se manda como si fuera una lista más
+        assertEquals(emptyMap(), onPhone())
+        assertFalse(sync())
+        assertTrue(api.playlists().first().run { auto && id == 0L && name == "Más escuchadas" })
+    }
+
+    /** Lo que se oyó en otras apps se enseña igual en los dos lados, pero nunca se suma a lo que contó Surco: ListenBrainz también recibe eso. */
+    @Test fun whatWasHeardElsewhere() = elsewhere("Uno" to 5, "Parte 2.1" to 2) {
+        repeat(3) { phone.played(keys.getValue("Uno")) }
+        play(1, "Tres")
+        assertTrue(sync())
+        assertEquals(3, playsHere("Uno"))
+        assertEquals(listOf("Uno", "Parte 2.1", "Tres"), topHere())
+        assertEquals(topThere(), topHere())
+        fun shown(song: String) = JSONObject(library.json()).getJSONArray("albums").all().flatMap { (it as JSONObject).getJSONArray("tracks").all() }
+            .map { it as JSONObject }.first { it.getString("pk") == keys[song] }.getInt("plays")
+        assertEquals(listOf(5, 2, 1), listOf("Uno", "Parte 2.1", "Tres").map(::shown))
+        assertEquals(listOf(5, 2, 1), listOf("Uno", "Parte 2.1", "Tres").map { playsOnPc(it) })
+        val quiet = Watched()
+        assertFalse(sync(quiet)) // otra vez: ni se cuenta doble ni cambia nada
+        assertEquals(emptyList(), quiet.asked.filter { it in writes })
+        repeat(4) { phone.played(keys.getValue("Uno")) }
+        assertEquals(7, shown("Uno"))
+        sync()
+        assertEquals(7 to 7, playsHere("Uno") to playsOnPc("Uno"))
+    }
+
+    /** Que en la computadora se sepa cuándo sonó, no cuándo se sincronizó. */
+    @Test fun theHourTravelsToo() {
+        clock = 1_767_200_000.0
+        phone.played(keys.getValue("Uno"))
+        clock += 86400
+        phone.played(keys.getValue("Tres"))
+        sync()
+        assertEquals(listOf("Tres", "Uno"), topThere())
+        assertEquals(clock, everyList().first { it.optBoolean("auto") }.getDouble("created"))
+        assertFalse(sync())
     }
 
     // ---------- la red falla y la gente no espera

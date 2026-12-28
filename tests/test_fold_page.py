@@ -210,6 +210,15 @@ class Cover(FoldBase):
                 self.b.js("(q=>{q.value='';q.dispatchEvent(new Event('input'))})(document.querySelector('#q'))")
                 self.b.wait("document.querySelectorAll('.spine[data-id]').length===3")
 
+    def test_back_closes_the_search(self):
+        """Ahí se abre encima del encabezado, así que «atrás» la quita aunque no se haya escrito nada."""
+        self.size(384, 376)
+        self.b.tap("#findBtn")
+        self.sees("#q")
+        self.send({"ev": "atras"})
+        self.sees("#q", False)
+        self.assertEqual(self.b.js("app.ops('salir')"), [])
+
     def test_opening_the_app_there(self):
         """Se abre desde la pantalla de afuera con música ya puesta."""
         self.listen()

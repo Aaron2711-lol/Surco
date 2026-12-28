@@ -28,7 +28,7 @@ class Deck : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
-    private val ear = Ear({ watch.tune(it)?.seconds?.toDouble() }, { System.currentTimeMillis() / 1000.0 }, {}) { id, _ -> watch.work { watch.crate.heard(id) } }
+    private val ear = Ear({ watch.tune(it)?.seconds?.toDouble() }, { System.currentTimeMillis() / 1000.0 }, {}) { id, at -> watch.work { watch.crate.heard(id, at) } }
     private var broken = 0
 
     override fun onCreate() {

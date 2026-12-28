@@ -93,7 +93,7 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     fun json(): String {
         val version = status.version
-        return libraryJson(version, shelf().discs, store.plays(), store.colors())
+        return libraryJson(version, shelf().discs, store.most().associate { it.key to it.n }, store.colors())
     }
 
     /** Las listas .m3u8 del teléfono. No se guardan: son lo que diga cada archivo. */

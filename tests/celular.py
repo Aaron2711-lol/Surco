@@ -10,8 +10,8 @@ Cubre la lista de revisión de docs/planes: permiso, escaneo, reproducir, pantal
 import base64, functools, glob, json, math, os, random, re, shlex, shutil, socket, struct, subprocess, tempfile, threading, time, unittest, urllib.request
 import xml.etree.ElementTree as ET
 from array import array
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tests.base import surco, sample
+from tests.brainz import Brainz
 from tests.browser import Tab
 from tests.contrato import music
 from tests.test_english import READ, SPANISH
@@ -132,12 +132,12 @@ def press(*labels):
     sh(f"input tap {x} {y}")
 
 
-def red():
-    """Dónde está la portada de mentiras, que es toda roja: (x, y)."""
+def red(blue=False):
+    """Dónde está la portada de mentiras, que es toda roja: (x, y). Con blue, una marca morada."""
     raw = subprocess.run(["adb", "exec-out", "screencap"], stdout=subprocess.PIPE).stdout
     w, h = struct.unpack("<2I", raw[:8])
     row = lambda y: raw[len(raw) - (h - y) * w * 4:][:w * 4]
-    seen = [(x, y) for y in range(0, h, 16) for x in range(0, w, 16) for r, g, b in [row(y)[x * 4:x * 4 + 3]] if r > 240 and g < 20 and b < 20]
+    seen = [(x, y) for y in range(0, h, 16) for x in range(0, w, 16) for r, g, b in [row(y)[x * 4:x * 4 + 3]] if r > 240 and g < 20 and (b > 240 if blue else b < 20)]
     return seen[len(seen) // 2] if seen else None
 
 
@@ -187,39 +187,6 @@ def front():
 def here():
     """Con qué dirección ve el celular a esta computadora."""
     return re.search(r"default via (\S+)", sh("ip route show table all"))[1]
-
-
-class Brainz(ThreadingHTTPServer):
-    """Un ListenBrainz de mentiras: contesta como dice su documentación y apunta en got lo que le mandan."""
-    daemon_threads = allow_reuse_address = True
-
-    def __init__(self, port=0):
-        got = self.got = []
-
-        class Page(BaseHTTPRequestHandler):
-            def do_GET(self):
-                ok = self.headers["Authorization"] == "Token bueno"
-                self.say({"code": 200, "message": "Token valid.", "valid": True, "user_name": "ana"} if ok else {"code": 200, "message": "Token invalid.", "valid": False})
-
-            def do_POST(self):
-                m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                got.append((m["listen_type"], [(x["track_metadata"]["track_name"], x.get("listened_at")) for x in m["payload"]], dict(self.headers)))
-                self.say({"status": "ok"})
-
-            def say(self, o):
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(o).encode())
-
-            def log_message(self, *a):
-                pass
-        super().__init__(("0.0.0.0", port), Page)
-        threading.Thread(target=self.serve_forever, daemon=True).start()
-
-    def stop(self):
-        self.shutdown()
-        self.server_close()
 
 
 class Base(unittest.TestCase):
@@ -693,6 +660,29 @@ class Phone(Base):
             time.sleep(.5)
             until(f"que llene la ventana tras «{how}»", lambda: abs(self.page.js("innerWidth*devicePixelRatio") - wide()) < 5)
 
+    def test_49_to_the_other_screen_and_back(self):
+        """Las dos pantallas de un plegable: la página llena la de donde está, y todo sigue como iba. En un Flip7 de verdad el WebView se quedaba
+        pintando con la densidad de la otra; los de los teléfonos virtuales, no."""
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rClose")
+        self.page.js("""window.same=1;document.body.insertAdjacentHTML('beforeend','<i id="mark" style="position:fixed;z-index:99;right:0;top:40%;width:40px;height:40px;background:#f0f"></i>')""")
+        wide = lambda: self.page.js("innerWidth*devicePixelRatio")
+        here = wide()
+        self.addCleanup(lambda: (self.page.js("document.querySelector('#mark')?.remove();document.activeElement.blur()"), self.launch(), self.settle()))
+        self.addCleanup(sh, "settings delete global overlay_display_devices")
+        sh("settings put global overlay_display_devices 1000x2200/380")
+        other = until("la otra pantalla", lambda: re.search(r'"Overlay #1", displayId (\d+)', sh("dumpsys display")))[1]
+        self.page.tap("#q")
+        for screen, width in (other, 1000), ("0", here):
+            sh(f"am start --display {screen} -n {APP}/surco.app.MainActivity")
+            until("que llene la otra pantalla", lambda: abs(wide() - width) < 5)
+            self.settle()
+            self.assertEqual(self.page.js("[window.same,document.activeElement.id,document.hasFocus()]"), [1, "q", True])
+        dpr = self.page.js("devicePixelRatio")
+        self.assertAlmostEqual(until("la marca", lambda: red(blue=True))[0], here - 20 * dpr, delta=20 * dpr)  # pegada a la orilla
+        self.now("Norte")
+
     @staticmethod
     def live():
         """La notificación en vivo, como la tiene Android: título, artista, lo que va junto a la hora, y si la subió ahí. None si no está."""
@@ -924,6 +914,10 @@ class Phone(Base):
         sh(f"input motionevent DOWN {a}; sleep 1; for p in '{b}' '{c}' '{d}'; do input motionevent MOVE $p; sleep .2; done; input motionevent UP {d}")
         self.page.wait(f"{order}.join()==='Sur,Este,Norte,Oeste'")
         self.page.wait(f"fetch('/api/playlists').then(r=>r.json()).then(l=>l.find(x=>x.name==={json.dumps(name)}).items[2].includes('norte'))")
+        # y si se suelta en cuanto se toca otro renglón: ahí el WebView no alcanza a avisar más que una vez
+        a, d = at(0), at(3, 0.8)
+        sh(f"input motionevent DOWN {a}; sleep 1; input motionevent MOVE {at(1)}; sleep .3; input motionevent MOVE {d}; input motionevent UP {d}")
+        self.page.wait(f"{order}.join()==='Este,Norte,Oeste,Sur'")
 
     def test_22_letter_size_changes_at_once(self):
         """El tamaño de letra de Android vale también aquí, y sin tener que cerrar la app."""
@@ -1225,8 +1219,9 @@ class Phone(Base):
 
     def test_30_in_step_with_the_computer(self):
         """El Surco de este proceso hace de computadora: las listas, los favoritos y las reproducciones quedan iguales en los dos lados."""
-        name = lambda ps: {p["name"]: [k.rsplit("|", 1)[1] for k in p["items"]] for p in ps if not p.get("file")}
-        pc, phone = lambda: name(surco.pl_all()), lambda: name(self.page.js("fetch('/api/playlists').then(r=>r.json())"))
+        name = lambda ps: {p["name"]: [k.rsplit("|", 1)[1] for k in p["items"]] for p in ps if not p.get("auto")}
+        ours = lambda: self.page.js("fetch('/api/playlists').then(r=>r.json())")
+        pc, phone = lambda: name(surco.pl_all()), lambda: name(ours())
         plays = lambda: {t: x["plays"] for t, x in self.tracks().items() if x["plays"]}
         say, song = "document.querySelector('#pcSay').textContent", {t["title"]: t["pk"] for a in self.want["albums"] for t in a["tracks"]}
         home = here()
@@ -1257,6 +1252,7 @@ class Phone(Base):
         self.assertLessEqual({"Del teléfono", "De la computadora", "Favoritos"}, phone().keys())
         self.assertEqual(plays(), {**before, "Norte": before.get("Norte", 0) + 3})
         self.assertEqual(plays(), {t["title"]: t["plays"] for a in json.loads(surco.build_library()["json"])["albums"] for t in a["tracks"] if t["plays"]})
+        self.assertEqual([p["items"] for p in ours()[:1]], [surco.pl_top()["items"]])  # «Más escuchadas» se arma igual en los dos
         # la contraseña no sale de la app, y la página no puede salir a la red
         self.assertNotIn(password, self.page.js("fetch('/api/sync').then(r=>r.text())"))
         self.assertEqual(self.page.js(f"fetch('http://{home}:{port}/',{{mode:'no-cors'}}).then(()=>'salió',()=>'no')"), "no")
@@ -1290,8 +1286,8 @@ class Phone(Base):
         """Contra un ListenBrainz de mentiras: qué se manda, cuándo, y qué pasa sin conexión."""
         site = Brainz()
         port, say = site.server_address[1], "document.querySelector('#lbSay').textContent"
-        listens = lambda s: [x for kind, some, _ in s.got if kind != "playing_now" for x in some]
-        now = lambda s: [some[0][0] for kind, some, _ in s.got if kind == "playing_now"]
+        listens = lambda s: [x for kind, some, *_ in s.got if kind != "playing_now" for x in some]
+        now = lambda s: [some[0][0] for kind, some, *_ in s.got if kind == "playing_now"]
         self.page.js(f"SurcoNative.postMessage(JSON.stringify({{op:'post',n:1e6,path:'/api/listenbrainz/config',body:{{token:'bueno',url:'http://{here()}:{port}'}}}}))")
         try:
             self.page.tap("#setBtn")

@@ -4,20 +4,25 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 private const val BIGGEST_REPLY = 32 shl 20
 
 /** Falló algo allá afuera: la red, la computadora o el servicio. El mensaje es para el usuario. */
 open class Trouble(message: String) : Exception(message)
 
-/** No contestó: puede que después sí. */
-class Away(message: String) : Trouble(message)
+/** No contestó: puede que después sí. busy: está ahí, pero se tarda. */
+class Away(message: String, val busy: Boolean = false) : Trouble(message)
 
 /** Contestó que la contraseña no es esa. */
 class Barred(message: String) : Trouble(message)
@@ -28,7 +33,7 @@ class Gone(message: String) : Trouble(message)
 /** Lo que contestó un servidor. */
 class Reply(val code: Int, val text: String, val header: (String) -> String? = { null })
 
-/** Por donde Surco sale a la red. Con body es un POST; sin él, un GET. */
+/** Por donde Surco sale a la red. Con body es un POST; sin él, un GET. SocketTimeoutException: sí está ahí, pero no acabó a tiempo. */
 fun interface Web {
     fun ask(url: String, body: ByteArray?, headers: Map<String, String>): Reply
 
@@ -41,7 +46,18 @@ object Http : Web {
     override fun ask(url: String, body: ByteArray?, headers: Map<String, String>) = open(url, body, headers, ::read)
 
     override fun fetch(url: String, body: ByteArray?, headers: Map<String, String>, to: File, keep: () -> Boolean) = open(url, body, headers) { c ->
-        if (c.responseCode != 200 || "json" in c.contentType.orEmpty()) return@open read(c)
+        val over = CountDownLatch(1)
+        // la respuesta puede tardar un minuto: si mientras tanto ya no se quiere, otro hilo cuelga
+        thread(isDaemon = true) { while (!over.await(200, TimeUnit.MILLISECONDS)) if (!keep()) return@thread c.disconnect() }
+        try {
+            save(c, to, keep)
+        } finally {
+            over.countDown()
+        }
+    }
+
+    private fun save(c: HttpURLConnection, to: File, keep: () -> Boolean): Reply {
+        if (c.responseCode != 200 || "json" in c.contentType.orEmpty()) return read(c)
         val size = c.contentLengthLong
         val part = File(to.path + PART)
         try {
@@ -63,7 +79,7 @@ object Http : Web {
         } finally {
             part.delete()
         }
-        Reply(200, "")
+        return Reply(200, "")
     }
 
     private fun read(c: HttpURLConnection): Reply {
@@ -87,8 +103,13 @@ object Http : Web {
             if (body != null) {
                 c.doOutput = true
                 c.setFixedLengthStreamingMode(body.size) // y así Java no la repite por su cuenta si se corta
-                c.outputStream.use { it.write(body) }
             }
+            try {
+                c.connect()
+            } catch (_: SocketTimeoutException) {
+                throw ConnectException() // no está
+            }
+            if (body != null) c.outputStream.use { it.write(body) }
             return read(c)
         } finally {
             c.disconnect()

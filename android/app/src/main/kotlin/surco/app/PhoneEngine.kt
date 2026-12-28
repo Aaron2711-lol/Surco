@@ -166,11 +166,11 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
 
     // ---------- lo que cuenta Media3
     override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) app.remote.heard(old.mediaItemIndex, old.positionMs / 1000.0, ended = true)
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) app.remote.heard(old.mediaItemIndex)
     }
 
     override fun onEvents(p: Player, events: Player.Events) {
-        if (p.playbackState == Player.STATE_ENDED && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) app.remote.heard(index, position, ended = true)
+        if (p.playbackState == Player.STATE_ENDED && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) app.remote.heard(index)
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
             app.remote.moved()
             app.remote.mark()
@@ -227,7 +227,7 @@ class PhoneEngine(private val app: App) : Engine, Player.Listener {
     private var seconds = 0
     private val tick = object : Runnable {
         override fun run() {
-            app.remote.heard(index, position)
+            app.remote.heard(index)
             if (++seconds % 30 == 0) app.remote.mark()
             clock.postDelayed(this, 1000)
         }

@@ -85,7 +85,10 @@ class App : Application() {
     val engine by lazy { PhoneEngine(this) }
     val remote: Remote by lazy {
         fun track(id: String) = library.shelf().tracks[id]
-        val ear = Ear({ track(it)?.song?.duration }, { System.currentTimeMillis() / 1000.0 }, { track(it)?.let(listens::began) }) { id, at -> track(id)?.let { listens.heard(it, at) } }
+        val ear = Ear({ track(it)?.song?.duration }, { System.currentTimeMillis() / 1000.0 }, { track(it)?.let(listens::began) }) { id, at ->
+            remote.count(id, at)
+            track(id)?.let { listens.heard(it, at) }
+        }
         Remote(engine, store, { track(it)?.pk }, { SystemClock.elapsedRealtime() / 1000.0 }, ::alarm, ear, recent::put) { page?.invoke(it) }.also { r -> r.saved()?.let(engine::restore) }
     }
 

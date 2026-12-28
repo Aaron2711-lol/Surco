@@ -42,6 +42,13 @@ class EarTest {
         assertEquals("corta 5000", said.last())
     }
 
+    @Test fun aFileThatDoesNotSayHowLongItIs() {
+        play("rara", 239)
+        assertEquals(listOf("empieza rara"), said)
+        play("rara", 1)
+        assertEquals("rara 5000", said.last())
+    }
+
     @Test fun eachTimeItStartsIsAnother() {
         play("corta", 60)
         ear.fresh()
@@ -53,7 +60,7 @@ class EarTest {
     }
 
     private companion object {
-        val LONG = mapOf("corta" to 100.0, "larga" to 3000.0)
+        val LONG = mapOf("corta" to 100.0, "larga" to 3000.0, "rara" to 0.0)
     }
 }
 

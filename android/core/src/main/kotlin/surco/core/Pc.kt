@@ -5,18 +5,30 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.DateTimeException
+import java.time.Instant
 
-/** Una canción de la computadora. starred: desde cuándo existe la lista de favoritos, si está en ella. */
-class FarSong(val id: String, val title: String, val artist: String, val album: String, val albumArtist: String, val seconds: Int, val plays: Int, val starred: String?)
+/**
+ * Una canción de la computadora. plays: cuántas veces la contó Surco; heard: las que enseña allá, que pueden ser más porque también sabe qué se oyó en
+ * otras apps; last: cuándo fue la última, en segundos. starred: desde cuándo existe la lista de favoritos, si está en ella.
+ */
+class FarSong(
+    val id: String, val title: String, val artist: String, val album: String, val albumArtist: String, val seconds: Int, val plays: Int, val heard: Int, val last: Long,
+    val starred: String?,
+)
+
+/** Una canción que se oyó, y cuándo empezó, en segundos. */
+data class Heard(val song: String, val at: Long)
 
 /** Una lista de la computadora: los identificadores de sus canciones. made: cuándo la hicieron. */
 class FarList(val id: String, val made: String, val name: String, val songs: List<String>)
 
-/** Una lista o un disco de la computadora, sin abrirlo: cuántas canciones tiene y cuánto dura. */
-class FarPack(val id: String, val disc: Boolean, val title: String, val artist: String, val songs: Int, val seconds: Int)
+/** Una lista o un disco de la computadora, sin abrirlo: cuántas canciones tiene y cuánto dura. auto: se arma sola, con lo más escuchado. */
+class FarPack(val id: String, val disc: Boolean, val title: String, val artist: String, val songs: Int, val seconds: Int, val auto: Boolean = false)
 
 /** Surco en la computadora, por su «Servidor para otras apps»: la API de Subsonic. app: con qué nombre sale allá. */
 class Pc(private val url: String, private val key: String, private val web: Web = Http, private val app: String = "Surco Android") {
@@ -27,8 +39,8 @@ class Pc(private val url: String, private val key: String, private val web: Web 
         try {
             return how("$url/rest/$method", form.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }.toByteArray(),
                 mapOf("Content-Type" to "application/x-www-form-urlencoded"))
-        } catch (_: IOException) {
-            throw Away(nobody())
+        } catch (e: IOException) {
+            throw Away(nobody(), e is SocketTimeoutException)
         }
     }
 
@@ -64,9 +76,16 @@ class Pc(private val url: String, private val key: String, private val web: Web 
     fun songs(): List<FarSong> {
         val artists = all("album") { it.getString("id") to it.optString("artist") }.toMap()
         return all("song") {
+            val heard = it.optInt("playCount")
             FarSong(it.getString("id"), it.optString("title"), it.optString("artist"), it.optString("album"), artists[it.optString("albumId")] ?: "", it.optInt("duration"),
-                it.optInt("playCount"), it.optString("starred").ifEmpty { null })
+                it.optInt("ownCount", heard), heard, seconds(it.optString("played")), it.optString("starred").ifEmpty { null })
         }
+    }
+
+    private fun seconds(date: String) = try {
+        Instant.parse(date).epochSecond
+    } catch (_: DateTimeException) { // no se ha oído
+        0
     }
 
     // ---------- lo que un reloj se puede llevar
@@ -81,7 +100,7 @@ class Pc(private val url: String, private val key: String, private val web: Web 
     fun search(text: String) = call("search3", "query" to text, "artistCount" to "0", "songCount" to "0", "albumCount" to "50")
         .getJSONObject("searchResult3").optJSONArray("album").objects().map { it.pack(true) }
 
-    private fun JSONObject.pack(disc: Boolean) = FarPack(getString("id"), disc, getString("name"), optString("artist"), optInt("songCount"), optInt("duration"))
+    private fun JSONObject.pack(disc: Boolean) = FarPack(getString("id"), disc, getString("name"), optString("artist"), optInt("songCount"), optInt("duration"), optBoolean("readonly"))
 
     /** Una lista o un disco con sus canciones, o nada si allá ya no está. */
     fun open(id: String, disc: Boolean): Pack? {
@@ -114,7 +133,9 @@ class Pc(private val url: String, private val key: String, private val web: Web 
         return out
     }
 
-    fun lists() = call("getPlaylists").getJSONObject("playlists").optJSONArray("playlist").objects().map { list(call("getPlaylist", "id" to it.getString("id"))) }
+    /** Las que hizo el usuario: la que se arma sola no se puede cambiar, y cada lado hace la suya. */
+    fun lists() = call("getPlaylists").getJSONObject("playlists").optJSONArray("playlist").objects().filter { !it.optBoolean("readonly") }
+        .map { list(call("getPlaylist", "id" to it.getString("id"))) }
 
     private fun list(o: JSONObject) = o.getJSONObject("playlist").let { p ->
         FarList(p.getString("id"), p.optString("created"), p.getString("name"), p.optJSONArray("entry").objects().map { it.getString("id") })
@@ -144,8 +165,8 @@ class Pc(private val url: String, private val key: String, private val web: Web 
     }
 
     /** Cuenta una reproducción por cada una; pueden venir repetidas. */
-    fun played(songs: List<String>) {
-        for (some in songs.chunked(100)) call("scrobble", *ids("id", some))
+    fun played(songs: List<Heard>) {
+        for (some in songs.chunked(100)) call("scrobble", *ids("id", some.map { it.song }), *ids("time", some.map { "${it.at * 1000}" }))
     }
 
     private companion object {

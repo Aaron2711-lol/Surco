@@ -41,6 +41,11 @@ class WidgetTest {
         assertEquals(listOf(true, true, true), row(420))
     }
 
+    /** El de 3 × 1 de un Flip7: sin lugar para un título que se lea, «siguiente» no deja el hueco vacío. */
+    @Test fun aButtonWhereNoTitleFits() {
+        assertEquals(Fit(Form.STRIP, 84, words = false, lines = 1, next = true, back = false, spines = 0, tall = 0), arrange(252, 104))
+    }
+
     /** Nada se encima ni se sale, mida lo que mida. */
     @Test fun everythingFits() {
         for (w in 110..900 step 7) for (h in 40..900 step 7) {

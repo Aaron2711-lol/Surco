@@ -12,6 +12,7 @@ import kotlin.math.round
 
 private val STAMP = Regex("^\\[([0-9]{1,3}):([0-9]{1,2}(?:[.:][0-9]{1,3})?)\\]")
 private val WORD_STAMP = Regex("<[0-9]{1,3}:[0-9]{1,2}(?:[.:][0-9]{1,3})?>")
+private val DATA = Regex("\\[(?:ar|al|ti|au|lr|by|re|ve|tool|length|offset|la|id|encoding|#):[^\\]]*\\]", RegexOption.IGNORE_CASE) // no son letra
 private val OFFSET = Regex("^\\s*\\[offset:\\s*([+-]?[0-9]+)\\s*\\]", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 
 /** La letra de una pista: con tiempos si los tiene, y siempre como texto simple. */
@@ -25,6 +26,7 @@ internal fun parseLrc(raw: String, source: String): Lyrics? {
     val text = raw.replace("\r\n", "\n").replace('\r', '\n').trim('\uFEFF')
     val offset = OFFSET.find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.div(1000) ?: 0.0
     val synced = ArrayList<Line>()
+    val plain = ArrayList<String>()
     for (row in text.split('\n')) {
         var line = row.strip()
         val at = ArrayList<Double>()
@@ -33,11 +35,15 @@ internal fun parseLrc(raw: String, source: String): Lyrics? {
             at += m.groupValues[1].toInt() * 60 + m.groupValues[2].replace(':', '.').toDouble()
             line = line.substring(m.value.length).strip()
         }
-        if (at.isEmpty()) continue
+        if (at.isEmpty()) {
+            if (!DATA.matches(line)) plain += row
+            continue
+        }
         line = line.replace(WORD_STAMP, "").strip()
+        plain += line
         at.mapTo(synced) { Line(round(maxOf(0.0, it - offset) * 1000) / 1000, line) }
     }
-    if (synced.size < 2) return text.strip().ifEmpty { null }?.let { Lyrics(plain = it, source = source) }
+    if (synced.size < 2) return plain.joinToString("\n").strip().ifEmpty { null }?.let { Lyrics(plain = it, source = source) }
     val lines = synced.sortedBy { it.t }.dropLastWhile { it.line.isEmpty() }
     return lines.joinToString("\n") { it.line }.ifEmpty { null }?.let { Lyrics(lines, it, source) }
 }

@@ -51,26 +51,31 @@ class Sync(private val store: Store, private val shelf: () -> Shelf) {
         private val starred = songs.filter { it.starred != null }
         /** Las reproducciones de cada canción en la computadora. */
         val counts = songs.associate { pairs.key.getValue(it.id) to it.plays }
+        private val heard = songs.filter { it.heard > 0 }.map { Times(pairs.key.getValue(it.id), it.heard, it.last.toDouble()) }.filter { it.key in shelf.byKey }
 
         /**
          * Cada lado suma lo que se oyó en el otro. Aquí se apunta antes de mandarlo: si se corta y no se sabe si llegó, la próxima vez se ve en
-         * la cuenta de allá, y se manda solo lo que falte.
+         * la cuenta de allá, y se manda solo lo que falte. Lo que la computadora sabe de otras apps se enseña, pero no se suma: allá también llega lo
+         * que suena en Surco.
          */
         fun plays() {
+            val before = store.most()
+            val last = before.associate { it.key to it.last.toLong() }
             val here = store.plays()
             val known = store.shared()
-            val send = ArrayList<String>()
+            val send = ArrayList<Heard>()
             val all = ArrayList<Shared>()
             for ((k, there) in counts) {
                 val mine = here[k] ?: 0
                 val was = known[k] ?: 0
                 if (k !in shelf.byKey && mine == was) continue // ni está en el teléfono ni se ha oído en él
                 val total = if (there < was) maxOf(mine, there) else there + maxOf(0, mine - was)
-                repeat(total - there) { send += pairs.far.getValue(k) }
+                repeat(total - there) { send += Heard(pairs.far.getValue(k), last[k] ?: 0) }
                 if (total != mine || total != was) all += Shared(k, total - mine, total)
             }
             store.share(all)
-            if (all.any { it.more > 0 }) news = true
+            store.hear(heard)
+            if (store.most().map { it.key to it.n } != before.map { it.key to it.n }) news = true
             pc.played(send)
         }
 

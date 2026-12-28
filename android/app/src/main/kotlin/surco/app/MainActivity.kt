@@ -72,6 +72,7 @@ class MainActivity : Activity() {
         }
         frame = FrameLayout(this)
         setContentView(frame)
+        dpi = resources.configuration.densityDpi
         @Suppress("DEPRECATION") // desde Android 15 siempre es así; antes hay que pedirlo
         window.setDecorFitsSystemWindows(false)
         frame.setOnApplyWindowInsetsListener { _, insets ->
@@ -382,13 +383,29 @@ class MainActivity : Activity() {
         super.onConfigurationChanged(new)
         if (old) return recreate() // el aviso de abajo no sabe cambiar de tema
         web?.settings?.textZoom = (new.fontScale * 100).roundToInt() // el WebView solo lo mira al crearse
-        if (new.densityDpi != dpi) stretch(5)
+        if (new.densityDpi != dpi) {
+            web?.post(::reseat) // después de que la ventana llegue a la otra pantalla
+            stretch(5)
+        }
         dpi = new.densityDpi
         frame.requestApplyInsets()
         paint()
     }
 
     private var dpi = 0
+
+    /**
+     * Al pasar la app de una pantalla de un plegable a la otra, el WebView mide bien la página y la sigue pintando con la densidad de antes:
+     * agrandada y cortada en la de afuera, encogida en la de adentro. Toma la nueva cuando se vuelve a poner en la ventana. Se vio en un
+     * Flip7 con el WebView 159; en los teléfonos virtuales no pasa.
+     */
+    private fun reseat() {
+        val w = web ?: return
+        val typing = w.hasFocus()
+        frame.removeView(w)
+        frame.addView(w)
+        if (typing) w.requestFocus()
+    }
 
     /**
      * Las dos pantallas de un plegable no siempre tienen la misma densidad, y en Android 11 y 12 el WebView a veces se queda con el ancho

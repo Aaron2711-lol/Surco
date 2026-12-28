@@ -1,5 +1,5 @@
 """Servidor para otras apps (plan servidor-y-clientes, §3, fases S1 a S3)."""
-import hashlib, json, os, shutil, socket, stat, subprocess, tempfile, unittest
+import hashlib, json, os, shutil, socket, stat, subprocess, tempfile, time, unittest
 from unittest import mock
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -155,6 +155,64 @@ class Browse(Base):
         self.assertEqual(g, {"Pop": 2, "Rock": 1})
         self.assertEqual(len(self.call("getRandomSongs", size=2)["randomSongs"]["song"]), 2)
         self.assertEqual(self.call("getSongsByGenre", genre="Rock")["songsByGenre"]["song"][0]["title"], "Solo")
+
+    def test_the_most_played(self):
+        """«Más escuchadas» sale en todas las apps, la primera, y ninguna la puede cambiar."""
+        a, b = self.songs()[:2]
+        with surco.DBLOCK:
+            surco.CON.execute("DELETE FROM plays")
+            surco.CON.commit()
+        self.addCleanup(lambda: (surco.CON.execute("DELETE FROM plays"), surco.CON.commit()))
+        mine = self.call("createPlaylist", name="Otra", songId=[a["id"]])["playlist"]
+        self.addCleanup(self.call, "deletePlaylist", id=mine["id"])
+        self.assertFalse(mine["readonly"])
+        self.assertFalse(any(p["readonly"] for p in self.call("getPlaylists")["playlists"]["playlist"]))
+        self.call("scrobble", id=[a["id"], b["id"], b["id"]])
+        top, *rest = self.call("getPlaylists")["playlists"]["playlist"]
+        self.assertEqual((top["id"], top["name"], top["readonly"], top["songCount"]), ("0", "Más escuchadas", True, 2))
+        self.assertIn(mine["id"], [p["id"] for p in rest])
+        self.assertEqual([x["id"] for x in self.call("getPlaylist", id="0")["playlist"]["entry"]], [b["id"], a["id"]])
+        for m, q in (("deletePlaylist", {"id": "0"}), ("updatePlaylist", {"playlistId": "0", "name": "x"}), ("createPlaylist", {"playlistId": "0", "songId": [a["id"]]})):
+            self.assertEqual(self.call(m, **q)["error"]["code"], 70, m)
+
+    def test_when_it_was_heard(self):
+        """Quien lo tocó sin conexión dice después a qué hora fue."""
+        a, b = self.songs()[:2]
+        self.addCleanup(lambda: (surco.CON.execute("DELETE FROM plays"), surco.CON.commit()))
+        with surco.DBLOCK:
+            surco.CON.execute("DELETE FROM plays")
+            surco.CON.commit()
+        then = 1_796_515_200
+        self.call("scrobble", id=[a["id"], b["id"], a["id"]], time=[then * 1000, "ayer", (then - 500) * 1000])
+        last = {k: at for k, (_, at) in surco.plays_all().items()}
+        self.assertEqual(last["björk|ñandú|canción uno"], then)  # la última, aunque se haya contado antes
+        self.assertAlmostEqual(last["björk|ñandú|dos & <tres>"], time.time(), delta=20)
+        self.assertEqual(self.call("getSong", id=a["id"])["song"]["played"], surco.sub_iso(then))
+        self.assertNotIn("played", self.call("search3", query="solo")["searchResult3"]["song"][0])
+
+    def test_what_goes_to_listenbrainz(self):
+        """Lo que tocan otras apps también se apunta, a su hora. El teléfono solo iguala la cuenta: lo suyo lo manda él mismo."""
+        a, then, sent = self.songs()[0], 1_796_515_200, []
+        with mock.patch.object(surco, "lb_heard", side_effect=lambda *x: sent.append(x)):
+            self.call("scrobble", id=a["id"], submission="false", c="Surco reloj")
+            self.call("scrobble", id=a["id"], time=then * 1000, c="Surco Android")
+            self.assertEqual(sent, [])
+            self.call("scrobble", id=a["id"], time=then * 1000, c="Surco reloj")
+        self.assertEqual(sent, [("björk|ñandú|canción uno", then)])
+
+    def test_what_was_heard_elsewhere(self):
+        """playCount es lo que se enseña; ownCount, lo que contó Surco: es lo único que se iguala con el teléfono."""
+        a = self.songs()[0]
+        song = lambda: {k: v for k, v in self.call("getSong", id=a["id"])["song"].items() if k in ("playCount", "ownCount")}
+        self.addCleanup(lambda: (surco.CON.execute("DELETE FROM plays"), surco.CON.commit(), surco.lib_stale()))
+        with surco.DBLOCK:
+            surco.CON.execute("DELETE FROM plays")
+            surco.CON.commit()
+        self.call("scrobble", id=a["id"])
+        self.assertEqual(song(), {"playCount": 1})
+        with mock.patch.object(surco, "lb_songs", return_value={surco.lb_song("Björk", "Canción Uno"): (5, 1_796_515_200)}):
+            surco.lib_stale()
+            self.assertEqual(song(), {"playCount": 5, "ownCount": 1})
 
     def test_playlists_and_scrobble(self):
         s = self.call("getAlbum", id=self.album()["id"])["album"]["song"][1]
@@ -327,6 +385,27 @@ class Light(Base):
         url = f"{self.base}/rest/stream?" + urlencode({"apiKey": self.st["password"], "id": i, "format": "opus", "maxBitRate": 96})
         r = urlopen(Request(url, headers={"Range": "bytes=5-9"}), timeout=5)
         self.assertEqual((r.status, r.read()), (206, first[5:10]))
+
+    def test_nobody_is_waiting_anymore(self):
+        """Quien se cansó de esperar ya la pidió otra vez: no hay que convertirla también para el que colgó."""
+        i, ran, run = self.songs()[0]["id"], [], subprocess.run
+        q = urlencode({"apiKey": self.st["password"], "id": i, "format": "opus", "maxBitRate": 48})
+        busy = lambda: any(k.endswith("-48.opus") and x.locked() for k, x in list(surco.SUB_CONV_LOCKS.items()))
+
+        def wait(what):
+            t = time.time() + 5
+            while not what():
+                self.assertLess(time.time(), t)
+                time.sleep(.02)
+        with mock.patch.object(surco.subprocess, "run", side_effect=lambda *a, **k: ran.append(1) or run(*a, **k)):
+            with surco.SUB_CONV, surco.SUB_CONV:  # ya hay dos convirtiéndose: esta tiene que esperar
+                with socket.create_connection(("127.0.0.1", self.st["port"])) as s:
+                    s.sendall(f"GET /rest/stream?{q} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+                    wait(busy)
+            wait(lambda: not busy())
+            self.assertEqual(ran, [])
+            self.assertEqual(self.get(i, format="opus", maxBitRate=48)[1][:4], b"OggS")
+            self.assertEqual(ran, [1])
 
     def test_original_if_it_cannot_convert(self):
         i, data = self.songs()[0]["id"], open(self.a, "rb").read()

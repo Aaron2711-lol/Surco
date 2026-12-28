@@ -41,7 +41,8 @@ fun arrange(w: Int, h: Int): Fit {
     if (h < TALK + 2 * PAD || w < 250 && h < 130) {
         val side = minOf(h - 2 * THIN, 84, sleeve(w - 2 * THIN - BUTTON))
         val rest = w - 2 * THIN - deck(side) - BUTTON - GAP
-        return Fit(Form.STRIP, side, rest >= WORDS, 1, next = rest >= 120 + BUTTON, back = rest >= 130 + 2 * BUTTON, 0, 0)
+        // donde no cabe un título que se lea, «siguiente» ocupa el hueco
+        return Fit(Form.STRIP, side, rest >= WORDS, 1, next = rest >= 120 + BUTTON || rest in BUTTON until WORDS, back = rest >= 130 + 2 * BUTTON, 0, 0)
     }
     val inner = w - 2 * PAD
     val shelf = LEDGE + GAP

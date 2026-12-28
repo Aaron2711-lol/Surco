@@ -83,16 +83,24 @@ class Haul(private val crate: Crate, private val pc: Pc, private val room: Long 
 
     @Synchronized private fun next() = if (stopped || wrong != null) null else crate.missing().find { it.id !in busy && it.id !in bad }?.also { busy += it.id }
 
-    /** Si se corta insiste, cada vez con más calma. */
+    /**
+     * Si se corta insiste, cada vez con más calma. Si la computadora está pero se tarda, la espera: convertir una canción pesada que tiene en la
+     * nube puede llevarle muchos minutos.
+     */
     private fun <T> patiently(what: () -> T): T {
-        for (wait in listOf(1_000L, 4_000L, 15_000L)) try {
+        val waits = mutableListOf(1_000L, 4_000L, 15_000L)
+        var minutes = 0
+        while (true) try {
             return what()
         } catch (e: Away) {
             if (stopped) throw e
-            rest(wait)
+            if (!e.busy || ++minutes > LONGEST) rest(waits.removeFirstOrNull() ?: throw e)
         }
-        return what()
     }
 
     private fun said(e: Exception) = e.message ?: e.toString()
+
+    private companion object {
+        const val LONGEST = 40 // más de lo que la computadora le da a una canción
+    }
 }

@@ -112,7 +112,7 @@ class PcTest {
         fun song(title: String, artist: String, album: String, seconds: Double) = Song("/m/$artist/$album/$title.mp3", 0, 0, 0, title, artist, artist, album, null, null, 0, 0, seconds, "MP3", 0, 0, 0, 0, 0, null, Loudness(null, null, null, null))
         val shelf = Shelf(assemble(listOf(song("Norte", "Los Faros", "Marea", 200.0), song("Sur", "Los Faros", "Marea", 100.0), song("Este", "Los Faros", "Marea", 300.0)), listOf("/m")))
         val id = shelf.tracks.values.associate { it.title to it.id }
-        fun far(id: String, title: String, album: String, seconds: Int) = FarSong(id, title, "Los Faros", album, "Los Faros", seconds, 0, null)
+        fun far(id: String, title: String, album: String, seconds: Int) = FarSong(id, title, "Los Faros", album, "Los Faros", seconds, 0, 0, 0, null)
         val twins = Pairs(shelf, listOf(
             far(id.getValue("Norte"), "Norte", "Marea", 200), // la misma
             far("1", "norte", "Los éxitos", 200), // ya tiene pareja: esta es otra

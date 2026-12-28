@@ -29,8 +29,8 @@ class CrateTest {
             bring("a")
             cover("d9").writeText("portada")
             paint(mapOf("d9" to 0xFF336699.toInt()))
-            heard("a")
-            heard("a")
+            heard("a", 1_767_200_000)
+            heard("a", 1_767_200_300)
         }
         val c = Crate(dir)
         assertEquals(listOf("Marea «alta»" to listOf("c"), "Lista 7" to listOf("a", "b")), c.names()) // lo último que se agregó va arriba
@@ -39,7 +39,7 @@ class CrateTest {
         assertEquals("Björk" to true, c.packs[0].artist to c.packs[0].disc)
         assertEquals(listOf(true, false, false), listOf("a", "b", "c").map(c::has))
         assertEquals(0xFF336699.toInt() to null, c.color("d9") to c.color("d1"))
-        assertEquals(listOf("a", "a"), c.heard())
+        assertEquals(listOf(Heard("a", 1_767_200_000), Heard("a", 1_767_200_300)), c.heard())
     }
 
     @Test fun aListAndADiscWithTheSameNumber() {
@@ -131,9 +131,9 @@ class CrateTest {
 
     @Test fun whatWasSentIsForgotten() {
         val c = Crate(dir)
-        listOf("a", "b", "c").forEach(c::heard)
+        listOf("a", "b", "c").forEach { c.heard(it, 1_767_200_000) }
         c.sent(2)
-        assertEquals(listOf("c"), Crate(dir).heard())
+        assertEquals(listOf(Heard("c", 1_767_200_000)), Crate(dir).heard())
     }
 
     @Test fun howMuchItWeighs() {
