@@ -540,7 +540,7 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 <summary><b>Para quien publica versiones nuevas</b></summary>
 
 1. Cambia `VERSION` en `surco.py`.
-2. Sube una etiqueta con el mismo número: `git tag v1.4.0 && git push origin v1.4.0`.
+2. Sube una etiqueta con el mismo número: `git tag v1.5.0 && git push origin v1.5.0`.
 3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
 4. Arma, firma y agrega las dos apps de Android a esa misma versión ([cómo](android/README.md#publicarlas)): sin ellas, sus enlaces de este manual no bajan nada.
 
