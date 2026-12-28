@@ -122,6 +122,7 @@ class Browser(Tab):
             self.cmd(dom + ".enable")
         self.touch = touch
         self.cmd("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=scale, mobile=touch)
+        self.cmd("Emulation.setTimezoneOverride", timezoneId="America/Mexico_City")  # las horas que se esperan no dependen de dónde corra
         if touch:
             self.cmd("Emulation.setTouchEmulationEnabled", enabled=True)
             self.cmd("Emulation.setEmitTouchEventsForMouse", enabled=False)
