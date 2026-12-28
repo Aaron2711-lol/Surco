@@ -1,5 +1,6 @@
 import json, socket, threading, time, unittest
 from http.server import ThreadingHTTPServer
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from tests.base import surco
@@ -71,6 +72,10 @@ class AfterUpdate(unittest.TestCase):
         port = free_port()
         busy = socket.socket(); busy.bind(("127.0.0.1", port)); busy.listen()
         threading.Timer(2, busy.close).start()
+        for w in ("rel_worker", "upd_worker", "lb_worker"):  # no terminan nunca: se quedarían trabajando durante las demás pruebas
+            off = mock.patch.object(surco, w, lambda: None)
+            off.start()
+            self.addCleanup(off.stop)
         threading.Thread(target=surco.main, args=(["--after-update", "--no-window", "--port", str(port)],), daemon=True).start()
         deadline, ok = time.time() + 12, False
         while time.time() < deadline and not ok:
