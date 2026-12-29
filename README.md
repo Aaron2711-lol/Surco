@@ -508,6 +508,19 @@ Cierra Surco y borra su carpeta de datos (ver [Dónde guarda sus datos](#dónde-
 </details>
 
 <details>
+<summary><b>Por qué está hecho así</b></summary>
+
+- **La ventana es de tu navegador, no de Electron.** Electron mete un Chromium completo en cada app, y la mayoría pasa de [100 MB](https://www.electronjs.org/docs/latest/why-electron). Surco pesa entre 10 y 24 MB porque usa el navegador que ya tienes, que además recibe sus parches de seguridad por su cuenta. **Lo que se pierde:** si no hay Chrome, Edge, Brave, Vivaldi, Chromium ni Firefox (una Mac con solo Safari, por ejemplo), se abre en una pestaña.
+- **Una página para todo.** La computadora y el celular muestran la misma, así que un arreglo llega a los dos. El reloj tiene su propia pantalla, porque ahí no se pueden mostrar páginas.
+- **Python, sin paquetes externos.** Hay menos que actualizar y menos que se rompa con los años. A cambio, cosas como leer las etiquetas de cada formato están escritas aquí.
+- **SQLite para guardar tus datos.** Es un solo archivo en tu computadora: no hay que instalar ni configurar un servidor de base de datos.
+- **Los formatos los abre el navegador, y ffmpeg es opcional.** Así la canción llega tal cual está en el archivo, y solo hay que instalar ffmpeg si tienes ALAC o quieres mandar versiones ligeras a otras apps.
+- **Subsonic, y no un protocolo propio.** Es el que ya entienden muchas apps de música y servidores como Navidrome.
+- **Todo lo que usa internet viene apagado.** Nada sale de tu computadora hasta que enciendas un complemento.
+
+</details>
+
+<details>
 <summary><b>Usar el código en vez del ejecutable</b></summary>
 
 Necesita **Python 3.9 o más nuevo**; no usa paquetes externos.
