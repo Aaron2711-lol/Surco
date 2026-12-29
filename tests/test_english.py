@@ -284,6 +284,8 @@ class Page(Running):
         self.b.cmd("Storage.clearDataForOrigin", origin=self.base, storageTypes="local_storage")
         self.b.errors.clear()
         self.b.open(self.base + "/", ready="document.querySelectorAll('.spine[data-id]').length===3")
+        news = json.dumps(self.get("/api/releases")["enabled"])  # test_add_ons lo deja encendido: al salir, el botón de Novedades mueve a los de junto
+        self.b.wait(f"document.querySelector('#newsBtn').hidden!=={news}")
 
     def tearDown(self):
         self.assertEqual(self.b.errors, [])
@@ -322,6 +324,7 @@ class Page(Running):
         keys = [t["pk"] for a in self.get("/api/library")["albums"] if a["title"] == "High Tide" for t in a["tracks"]]
         pl = self.post("/api/playlists", {"name": "Late", "keys": keys + ["x|y|gone"]})["playlist"]
         self.b.open(self.base + "/", ready=f"!!document.querySelector('[data-pl=\"{pl['id']}\"]')")
+        self.b.wait(f"document.querySelector('#newsBtn').hidden!=={json.dumps(self.get('/api/releases')['enabled'])}")
         self.go((f'[data-pl="{pl["id"]}"]', "1 isn’t in your library"), ('[data-act="rename"]', "Rename playlist"), ("#askNo", "run-out groove"),
                 ('[data-plrm="0"]', "3 tracks"), ('[data-act="export"]', "Exported to"), ('[data-act="delete"]', "your music files aren’t touched"), ("#askOk", "Playlist “Late” deleted."))
 
