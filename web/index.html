@@ -48,7 +48,7 @@ body.has-bar .app,.rec{padding-bottom:var(--barh)}
 .side p,.side ul{margin:0;color:var(--ink)}
 .side ul{padding-left:1.1em}
 .stats{color:var(--mute)}
-.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.btns[hidden]{display:none}
 .btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;background:var(--ink);color:var(--bg);font:700 15px/1 Archivo,sans-serif}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn[hidden]{display:none}
 /* el surco: una espiral de afuera hacia adentro, como avanza la aguja. Marca del título y progreso del escaneo */
@@ -385,7 +385,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 @media (min-width:1180px){.plcols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:30px;align-items:start}.plcols .pli{max-height:calc(100vh - 260px);min-height:320px;overflow-y:auto}.plcols .runout{display:none}.plcols>div:last-child{position:sticky;top:0}}
 @media (max-width:560px){.sugb,.askb{padding:14px}.sug li{gap:8px}}
 .pli{list-style:none;margin:0;padding:0;max-width:860px}
-.pli li{display:grid;grid-template-columns:auto 40px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:3px 6px;border-radius:8px;border-block:2px solid transparent}
+.pli li{display:grid;grid-template-columns:auto 40px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:3px 6px;border-radius:8px;border-block:2px solid transparent;content-visibility:auto;contain-intrinsic-size:auto 55px}
 .pli li:hover,.pli li.now{background:var(--bg2)}
 .pli li.now .plt span{font-weight:700}
 .pli li.dragging{opacity:.35}
@@ -707,6 +707,20 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
        <p>Escucha tu biblioteca desde el celular u otra computadora de tu red, con una app compatible con Subsonic. Funciona mientras Surco esté abierto. Pide contraseña. Puede cambiar tus listas y favoritos, pero no tus archivos de música.</p>
        <div id="sbBody" hidden><div id="sbInfo"></div><div id="sbWatch" role="status"></div></div>
       </section>
+      <section class="addon">
+       <label class="sw"><input type="checkbox" id="rmOn"><span aria-hidden="true"></span>Música de otro servidor</label>
+       <p>Pon en tu estante los discos de un servidor compatible con Subsonic, como Navidrome u otro Surco. Se conecta solo con ese servidor. La música no se descarga: suena desde allá.</p>
+       <div id="rmBody" hidden>
+        <form id="rmForm">
+         <input class="field" name="url" placeholder="Dirección, p. ej. http://192.168.1.20:4533" aria-label="Dirección del servidor" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+         <input class="field" name="user" placeholder="Usuario" aria-label="Usuario" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+         <input class="field" name="password" type="password" placeholder="Contraseña" aria-label="Contraseña" autocomplete="off" required>
+         <div class="btns"><button class="btn">Conectar</button></div>
+        </form>
+        <p class="stats" id="rmSay" role="status"></p>
+        <div class="btns" id="rmBtns"><button class="btn ghost" id="rmScan">Buscar música nueva</button><button class="btn ghost" id="rmEdit">Cambiar de servidor</button></div>
+       </div>
+      </section>
     </section>
    </div>
   </div>
@@ -900,7 +914,7 @@ function fillAlbum(al){openAl=al;dress([$('#rSleeve'),$('#rLbl')],al);
  $('#rTitle').textContent=al.title;$('#rArtist').textContent=al.artist;tint(rec,al);
  const fm=[...new Set(al.tracks.map(fmtOf).filter(Boolean))],p=alPlays(al);
  $('#rChips').innerHTML=[al.year,al.genre!==UNSORTED&&al.genre,pistas(al.tracks.length),fm.length===1?fm[0]:fm.length?tr('Formatos mixtos'):'',p?many(p,'1 reproducción','{0} reproducciones'):'',al.tracks.some(t=>t.codec==='ALAC')&&!ffmpeg?tr('ALAC: instala ffmpeg'):''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
- $('#rMeta').hidden=!meta.enabled;const ma=meta.enabled&&(meta.albums||[]).find(x=>x.id===al.id);$('#rMeta').textContent=ma?tr`Revisar metadatos (${ma.issues.reduce((s,i)=>s+i.n,0)})`:tr('Revisar metadatos');
+ $('#rMeta').hidden=!meta.enabled||!!al.tracks[0].src;const ma=meta.enabled&&(meta.albums||[]).find(x=>x.id===al.id);$('#rMeta').textContent=ma?tr`Revisar metadatos (${ma.issues.reduce((s,i)=>s+i.n,0)})`:tr('Revisar metadatos');
  drawTracks()}
 function drawTracks(){const al=openAl;if(!al)return;
  if(qMode()){const pl=plById(qctx.list);$('#rTlh').textContent=pl?tr`Lista · ${pl.name}`:tr('Lista de reproducción');
@@ -1006,7 +1020,8 @@ if(!APP){const box=document.createElement('span');box.className='trk';sk.before(
  const say=on=>{vu.hidden=!on;$('#vuOn').checked=on;vuRun()};let on=true;try{on=localStorage.getItem('surco.vu')!=='0'}catch(e){}say(on);
  $('#vuOn').addEventListener('change',e=>{say(e.target.checked);try{localStorage.setItem('surco.vu',e.target.checked?'1':'0')}catch(x){}});
  document.addEventListener('visibilitychange',loadShape)}
-async function loadShape(){const t=cur&&cur.t;if(APP||document.hidden||!t||t.id===shapeId)return;
+async function loadShape(){const t=cur&&cur.t;if(APP||document.hidden||!t||t.src||t.id===shapeId)return; /* leer la forma baja la canción completa otra vez: con un servidor lejano no vale la pena */
+
  shapeId=t.id;shape=null;box().classList.remove('on');if(shapeStop)shapeStop.abort();
  if(!t.duration||t.duration*(t.sr||48000)*8>SHAPE_MAX)return;
  shapeStop=new AbortController;const signal=shapeStop.signal,url='/api/shape/'+t.id;let got;
@@ -1174,7 +1189,7 @@ document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='E
 
 /* ---------- letras ---------- */
 const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
-const LYSRC={lrclib:'LRCLIB',lrc:tr('archivo .lrc junto a la pista'),txt:tr('archivo .txt junto a la pista'),sylt:tr('etiqueta SYLT'),uslt:tr('etiqueta USLT'),vorbis:tr('etiqueta LYRICS'),mp4:tr('etiqueta ©lyr')};
+const LYSRC={servidor:tr('tu servidor'),lrclib:'LRCLIB',lrc:tr('archivo .lrc junto a la pista'),txt:tr('archivo .txt junto a la pista'),sylt:tr('etiqueta SYLT'),uslt:tr('etiqueta USLT'),vorbis:tr('etiqueta LYRICS'),mp4:tr('etiqueta ©lyr')};
 let lyFor=null,lyData=null,lyIdx=-1,lyHold=0,lyNext=0,lyOpener=null;
 function lyPressed(){const o=String(!lyr.hidden);$('#bLyr').setAttribute('aria-expanded',o);$('#rLyr').setAttribute('aria-expanded',o)}
 function openLyrics(){lyOpener=document.activeElement;lyr.hidden=false;if(!rec.hidden&&lyr.offsetTop)rec.scrollTo({top:0,behavior:reduceMotion.matches?'auto':'smooth'});grow();lyPressed();lyFor=null;lyLoad();$('#lyClose').focus({preventScroll:true})}
@@ -1402,7 +1417,7 @@ const spP=$('#prog .g0'),spF=$('#prog .g1'),spN=$('#prog .nd');[spP,spF].forEach
 let spLen=0;function spiralAt(p){if(!spLen){spLen=spF.getTotalLength();spF.style.strokeDasharray=spLen;if(!spLen)return}const l=spLen*Math.max(0,Math.min(1,p));spF.style.strokeDashoffset=spLen-l;const pt=spF.getPointAtLength(l);spN.setAttribute('cx',pt.x);spN.setAttribute('cy',pt.y)}
 async function poll(){if(polling)return;polling=true;const pg=$('#prog'),lab=pg.querySelector('span');
  try{for(;;){const s=await fetch('/api/status').then(r=>r.json());dirs=s.dirs;ffmpeg=s.ffmpeg;if(m3uDir!==(s.m3u_dir||'')){m3uDir=s.m3u_dir||'';drawM3u()}$('#ffNote').hidden=ffmpeg;
-  if(APP)appDrop(s);else if(!dirs.length&&!albums.length)emptyShelf();
+  if(APP)appDrop(s);else if(!dirs.length&&!albums.length)emptyShelf();else if(albums.length)$('#drop').hidden=true;
   if(s.scanning){pg.hidden=false;pg.classList.toggle('busy',!s.total);if(s.total){spiralAt(s.done/s.total);lab.textContent=tr`Leyendo etiquetas… ${num(s.done)} de ${num(s.total)}`}else{spiralAt(0);lab.textContent=tr`Buscando archivos… ${num(s.found)}`}}
   else pg.hidden=true;
   if(s.version!==libVer&&(!s.scanning||!albums.length)){await loadLibrary();if(APP)loadLists()}
@@ -1512,7 +1527,7 @@ const FIELD={title:tr('Título'),artist:tr('Artista'),album:tr('Disco'),albumart
 let metaFirst=true;const VIEW0=(()=>{try{return localStorage.getItem('surco.view')}catch(e){return null}})();
 async function metaLoad(){try{meta=await fetch('/api/meta').then(r=>r.json())}catch(e){return}$('#metaBtn').hidden=!meta.enabled;if(!meta.enabled&&view==='meta')setView('shelf');
  if(metaFirst){metaFirst=false;try{if(meta.enabled&&VIEW0==='meta')setView('meta')}catch(e){}}
- if(openAl)$('#rMeta').hidden=!meta.enabled;clearTimeout(metaT);
+ if(openAl)$('#rMeta').hidden=!meta.enabled||!!openAl.tracks[0].src;clearTimeout(metaT);
  if(meta.job){metaT=setTimeout(metaLoad,800)}else if(metaWas){const w=metaWas;metaWas=null;w==='dups'?dupsFinished():metaFinished(w)}
  if(view==='meta')drawMeta()}
 function metaFinished(w){if(w==='undo'){const u=meta.undo||{};toast(u.skipped?tr`Deshice ${pistas(u.restored)}; ${num(u.skipped)} ya habían cambiado y no las toqué.`:tr`Listo: deshice los cambios de ${pistas(u.restored)}.`)}
@@ -1586,6 +1601,20 @@ $('#sbWatch').addEventListener('click',async e=>{const b=e.target.closest('butto
  sub=await(a==='yes'||a==='no'?api('/api/subsonic/answer',{id:b.dataset.ask,ok:a==='yes'}):api('/api/subsonic/meet',{open:!a}));subLoad();
  if(!document.activeElement||document.activeElement===document.body){const n=$('#sbWatch button');if(n)n.focus({preventScroll:true})}});
 $('#sbInfo').addEventListener('click',async e=>{if(e.target.id!=='sbNew')return;sub=await api('/api/subsonic/newkey',{});subDraw();toast(tr('Contraseña nueva. Escríbela otra vez en tus apps.'))});
+/* ---------- complemento: música de otro servidor ---------- */
+let far={on:false},farEdit=false,farT;
+async function farLoad(){clearTimeout(farT);try{far=await fetch('/api/remote').then(r=>r.json())}catch(e){return}farDraw();if(far.busy&&view==='set')farT=setTimeout(farLoad,1000)}
+function farDraw(){const form=farEdit||!far.on;$('#rmOn').checked=far.on||farEdit;$('#rmBody').hidden=!far.on&&!farEdit;$('#rmForm').hidden=!form;$('#rmBtns').hidden=form;
+ $('#rmSay').textContent=!far.on?'':far.busy?tr`Leyendo ${far.url}…`:far.error?far.error+(far.n?' '+tr('Sus discos siguen en el estante, pero no van a sonar hasta que conteste.'):''):tr`${pistas(far.n)} en ${far.url}.`}
+$('#rmOn').addEventListener('change',async e=>{if(e.target.checked){farEdit=true;farDraw();$('#rmForm').url.focus();return}
+ farEdit=false;if(!far.on){farDraw();return}
+ if(!await ask({title:tr('¿Desconectar el servidor?'),text:tr('Sus discos salen del estante. No se borra nada en el servidor, y tus listas y conteos se quedan.'),ok:tr('Desconectar')})){farDraw();return}
+ far=await api('/api/remote/forget',{});farDraw();poll()});
+$('#rmForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');b.disabled=true;$('#rmSay').textContent=tr('Conectando…');
+ try{const r=await api('/api/remote/connect',{url:f.url.value,user:f.user.value,password:f.password.value});if(r.error&&r.on===undefined){$('#rmSay').textContent=r.error;return}
+  far=r;farEdit=false;f.reset();farDraw();farLoad();setTimeout(poll,600)}catch(x){$('#rmSay').textContent=tr('Se perdió la conexión con Surco. ¿Se cerró el programa?')}finally{b.disabled=false}});
+$('#rmEdit').addEventListener('click',()=>{farEdit=true;const f=$('#rmForm');f.url.value=far.url;f.user.value=far.user;farDraw();f.url.focus()});
+$('#rmScan').addEventListener('click',async()=>{await api('/api/rescan',{});far.busy=true;farDraw();setTimeout(farLoad,400);poll()});
 /* ---------- controles ---------- */
 /* el tema sigue al del sistema, salvo que se escoja aquí. Al abrir lo pone el script de la cabeza, antes de que se pinte nada */
 function setTheme(t){document.documentElement.dataset.theme=t;$$('#theme button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));try{localStorage.setItem('surco.theme',t)}catch(e){}}
@@ -1598,7 +1627,7 @@ function drawSet(){if(APP){addons();drawTree();return}drawDirs();drawM3u();$('#s
  $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();
  $('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();
  $('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled;
- $('#mtOn').checked=meta.enabled;$('#mtMb').checked=!!meta.mb;$('#mtBody').hidden=!meta.enabled;subLoad();lb.load()}
+ $('#mtOn').checked=meta.enabled;$('#mtMb').checked=!!meta.mb;$('#mtBody').hidden=!meta.enabled;subLoad();farLoad();lb.load()}
 $('#setBtn').addEventListener('click',()=>setView(view==='set'?before:'set'));
 function setView(v){if(!['shelf','pile','lists','news','meta','set'].includes(v)||v==='news'&&!rel.enabled||v==='meta'&&!meta.enabled)v='shelf';
  if(v==='set'&&view!==v)before=view;view=v;$$('.top [data-v]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));

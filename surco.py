@@ -10,19 +10,19 @@ Solo se conecta a internet si activas un complemento: «Actualizaciones»
 ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
-import argparse, base64, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, select, shutil, signal, socket, socketserver, sqlite3
+import argparse, base64, calendar, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, select, shutil, signal, socket, socketserver, sqlite3, ssl
 import math, struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlparse
+from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlparse
 from xml.etree import ElementTree
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
@@ -595,6 +595,7 @@ CREATE TABLE IF NOT EXISTS rel_artists(name TEXT PRIMARY KEY, mb_id TEXT, mb_nam
 CREATE TABLE IF NOT EXISTS meta_undo(batch TEXT, path TEXT, before TEXT, after TEXT, time REAL);
 CREATE TABLE IF NOT EXISTS meta_ignore(album_key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stars(kind TEXT, key TEXT, time REAL, PRIMARY KEY(kind, key));
+CREATE TABLE IF NOT EXISTS remote(id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sug_no(key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sug_artist(artist TEXT PRIMARY KEY, playlist_id INTEGER);
 CREATE TABLE IF NOT EXISTS playqueue(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT);
@@ -752,8 +753,8 @@ def rel_path(path, roots):
 
 
 # ---------------------------------------------------------------- fuentes de biblioteca
-# Plan servidor-y-clientes, §4.2 (fase C0). La biblioteca sale de una o más «fuentes». Hoy solo existen las carpetas
-# de la computadora (LocalSource). Un cliente de Subsonic o Jellyfin será otra subclase de Source, con su propio
+# Plan servidor-y-clientes, §4.2 (fases C0 y C1). La biblioteca sale de una o más «fuentes»: las carpetas
+# de la computadora (LocalSource) y, si se conecta uno, un servidor Subsonic (RemoteSource, más abajo), con su propio
 # catálogo en SQLite; el armado de discos e identificadores (assemble) y la página no necesitan saber de dónde vino
 # cada pista.
 class Source:
@@ -935,8 +936,8 @@ class LocalSource(Source):
 
 
 def sources(con=None, dirs=None):
-    """Las fuentes de la biblioteca según la configuración. Hoy: solo las carpetas."""
-    return [LocalSource(load_config().get("dirs", []) if dirs is None else dirs, con)]
+    """Las fuentes de la biblioteca según la configuración: las carpetas y, si hay uno conectado, el servidor."""
+    return [LocalSource(load_config().get("dirs", []) if dirs is None else dirs, con)] + ([RemoteSource(con)] if rem_cfg() else [])
 
 
 def assemble(con=None, srcs=None):
@@ -967,6 +968,11 @@ def assemble(con=None, srcs=None):
         artist = aa or ("Varios artistas" if len(arts) > 2 and len(T) > 3 else
                         most(t["artist"] for t in T) or most(t.get("artistguess") for t in T) or "Artista desconocido")
         discs.append((src, key, title, artist, T))
+    here = Counter()  # un disco que está en las carpetas y también en el servidor sale una vez: el de las carpetas, si no le faltan canciones
+    for src, _, title, artist, T in discs:
+        if src.sid == "local":
+            here[id_key(artist, title)] = max(here[id_key(artist, title)], len(T))
+    discs = [d for d in discs if d[0].sid == "local" or here[id_key(d[3], d[2])] < len(d[4])]
     aids = unique_ids([(id_key(artist, title), (T[0]["group_rel"], T[0]["group_where"]))
                        for _, _, title, artist, T in discs], 12)
     every = [(t, artist, title) for _, _, title, artist, T in discs for t in T]
@@ -1015,6 +1021,11 @@ def build_library():
         LIB.update(version=STATE["version"], covers=covers, tracks=tracks, bypk=bypk, sources=srcs, heard=heard,
                    json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return LIB
+
+
+def here_only(lib=None):
+    """Las canciones que son archivos de esta computadora: las únicas que se corrigen, se comparan o se reparten a otras apps."""
+    return [t for t in (lib or build_library())["tracks"].values() if t["src"] == "local"]
 
 
 def count_play(pk, at=None):
@@ -1178,6 +1189,8 @@ def sidecar(path):
 
 def find_lyrics(t):
     empty = {"synced": [], "plain": "", "source": None}
+    if t["src"] == RemoteSource.sid:
+        return rem_lyrics(t) or empty
     if not os.path.isfile(t["path"]):
         return empty
     r = sidecar(t["path"])
@@ -1355,7 +1368,7 @@ def export_m3u(pl, dest_dir=None, relative=False):
                               if os.path.splitdrive(r)[0] == os.path.splitdrive(os.path.abspath(dest_dir))[0])
     for k in pl["items"]:
         t = lib["tracks"].get(lib["bypk"].get(k))
-        if not t:
+        if not t or t["src"] != "local":  # lo del servidor no tiene un archivo que otro reproductor pueda abrir
             out.append("# No está en la biblioteca: " + k)
             continue
         path = t["path"]
@@ -2576,7 +2589,7 @@ def meta_review():
         if META["version"] == lib["version"]:
             return {"albums": META["albums"], "ok": META["ok"], "version": META["version"]}
         groups = {}
-        for t in lib["tracks"].values():
+        for t in here_only(lib):
             groups.setdefault(t["aid"], []).append(t)
         ignored = meta_ignored()
         albums, results, ok = [], {}, 0
@@ -2619,7 +2632,7 @@ def file_sha(path):
 def meta_dups():
     """Busca archivos idénticos (byte por byte). Solo lee los que comparten tamaño con otro; nunca borra nada."""
     sizes = {}
-    for t in build_library()["tracks"].values():
+    for t in here_only():
         sizes.setdefault(t["size"], []).append(t)
     cand = [t for g in sizes.values() if len(g) > 1 for t in g]
     META.update(done=0, total=len(cand), error="", dups=None)
@@ -2666,7 +2679,7 @@ def meta_set(**kw):
 
 
 def album_tracks(aid):
-    T = sorted((t for t in build_library()["tracks"].values() if t["aid"] == aid),
+    T = sorted((t for t in here_only() if t["aid"] == aid),
                key=lambda t: (t["disc"] or 1, t["track"] or 999, t["path"]))
     if not T:
         raise Bad(tr("No encontré ese disco."))
@@ -2756,7 +2769,7 @@ def meta_mb(aid, skip=0):
 def meta_apply(items):
     """Escribe cada {"path", "changes"} (solo pistas de la biblioteca) y guarda lo anterior para deshacer.
     Devuelve el id del lote."""
-    known = {t["path"] for t in build_library()["tracks"].values()}
+    known = {t["path"] for t in here_only()}
     batch = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
     fails, first = 0, ""
     META.update(done=0, total=len(items), error="")
@@ -3479,7 +3492,7 @@ def lyr_one(t, save):
         return {"synced": [], "plain": "", "source": None, "note": tr("Tampoco la encontré en LRCLIB.")}
     LYR["cache"][t["id"]] = text
     r = lyrics_pack(text, "lrclib") or {"synced": [], "plain": "", "source": None}
-    if save:
+    if save and t["src"] == "local":
         r["saved"] = lyr_save(t, text)
     return r
 
@@ -3590,6 +3603,8 @@ def pick_folder(title=tr("Elige tu carpeta de música")):
 
 def cover_bytes(c):
     """(imagen, tipo MIME) de una entrada de LIB["covers"]."""
+    if c[0] == "remote":
+        return rem_cover(c[1])
     if c[0] == "file":
         return Path(c[1]).read_bytes(), mimetypes.guess_type(c[1])[0] or "image/jpeg"
     _, path, off, ln, mime = c
@@ -3887,6 +3902,326 @@ def lb_worker():
         lb_round()
         LB["wake"].wait(LB_EVERY)
         LB["wake"].clear()
+
+
+# ---------------------------------------------------------------- complemento: música de otro servidor (cliente de Subsonic)
+# Plan servidor-y-clientes, §4 (fase C1). Navidrome, Gonic, Airsonic u otro Surco: sus discos salen en el mismo estante. Aquí solo se guarda el
+# catálogo (tabla «remote») y las portadas; el audio pasa por Surco cada vez que suena. La ventana nunca recibe la contraseña.
+REM = {"error": "", "busy": False}
+REM_LOCK = threading.Lock()
+REM_FAILS = (OSError, HTTPException, ValueError)  # URLError, HTTPError y los tiempos agotados son OSError
+REM_CODEC = {"flac": "FLAC", "mp3": "MP3", "ogg": "Vorbis", "oga": "Vorbis", "opus": "Opus", "wav": "WAV", "aac": "AAC", "m4a": "AAC", "mp4": "AAC"}
+REM_PAGE, REM_TOP = 500, 1000  # canciones por petición, y cuántas páginas como mucho
+
+
+class RemStay(HTTPRedirectHandler):
+    """Sigue una redirección solo dentro del mismo servidor: las peticiones llevan la clave."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        a, b = urlparse(req.full_url), urlparse(newurl)
+        if a.hostname != b.hostname or (a.scheme, b.scheme) == ("https", "http"):
+            raise HTTPError(newurl, 502, "redirect", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+REM_WEB = build_opener(RemStay)
+
+
+def rem_cfg():
+    """El servidor conectado: {url, user, password, plain}, o None."""
+    c = load_config().get("remote")
+    return c if isinstance(c, dict) and c.get("url") and c.get("user") else None
+
+
+def rem_url(v):
+    """La dirección como la escriba la persona, con o sin http:// y aunque copie la de la página de Navidrome."""
+    v = str(v or "").strip()
+    if v and "://" not in v:
+        v = "http://" + v
+    try:
+        u = urlparse(v)
+        u.port
+    except ValueError:
+        u = None
+    if not u or u.scheme not in ("http", "https") or not u.hostname or u.username or re.search(r"\s", v) or len(v) > 300:
+        raise Bad(tr("Esa dirección no es válida. Ejemplo: http://192.168.1.20:4533"))
+    return f"{u.scheme}://{u.netloc}" + re.sub(r"/+(?:rest|app)?/*$", "", u.path)
+
+
+def rem_open(method, headers=None, cfg=None, **q):
+    c = cfg or rem_cfg()
+    if not c:
+        raise OSError  # se desconectó mientras tanto
+    if c.get("plain"):  # servidores que no aceptan el token (los que toman sus usuarios de otro lado)
+        who = {"u": c["user"], "p": "enc:" + c["password"].encode("utf-8").hex()}
+    else:
+        salt = secrets.token_hex(8)
+        who = {"u": c["user"], "s": salt, "t": hashlib.md5((c["password"] + salt).encode("utf-8")).hexdigest()}
+    query = urlencode({**who, "v": "1.16.1", "c": "Surco", "f": "json", **q})
+    return REM_WEB.open(Request(f"{c['url']}/rest/{method}?{query}", headers={"User-Agent": "Surco/" + VERSION, **(headers or {})}), timeout=20)
+
+
+class RemError(ValueError):
+    """El servidor contestó que no. code: el de Subsonic."""
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def rem_ask(method, cfg=None, **q):
+    with rem_open(method, cfg=cfg, **q) as r:
+        d = json.loads(r.read(64 << 20).decode("utf-8", "replace"))
+    d = d.get("subsonic-response") if isinstance(d, dict) else None
+    if not isinstance(d, dict):
+        raise RemError(0, tr("Lo que contesta en esa dirección no es un servidor Subsonic."))
+    if d.get("status") != "ok":
+        e = d.get("error") if isinstance(d.get("error"), dict) else {}
+        raise RemError(e.get("code"), str(e.get("message") or "")[:200])
+    return d
+
+
+def rem_why(e):
+    """Un error de red, dicho para una persona."""
+    if isinstance(e, RemError):
+        return tr("Usuario o contraseña incorrectos.") if e.code in (40, 41, 44) else str(e) or tr("El servidor contestó con un error.")
+    if isinstance(e, HTTPError):
+        return tr("El servidor contestó con el error {0}.", e.code)
+    if isinstance(e, ValueError):
+        return tr("Lo que contesta en esa dirección no es un servidor Subsonic.")
+    if isinstance(getattr(e, "reason", e), ssl.SSLError):
+        return tr("El certificado de ese servidor no es válido.")
+    return tr("No pude conectar con el servidor. Revisa la dirección y que esté encendido.")
+
+
+def rem_list(d, *keys):
+    for k in keys:
+        d = d.get(k) if isinstance(d, dict) else None
+    return [x for x in d if isinstance(x, dict) and x.get("id")] if isinstance(d, list) else []
+
+
+def rem_pages(method, keys, count, offset, **q):
+    """Todas las páginas de una lista. Termina también si el servidor no hace caso del desplazamiento y repite la primera."""
+    seen = {}
+    for _ in range(REM_TOP):
+        page = rem_list(rem_ask(method, **{**q, count: REM_PAGE, offset: len(seen)}), *keys)
+        new = {str(x["id"]): x for x in page if str(x["id"]) not in seen}
+        seen.update(new)
+        STATE["found"] = len(seen)
+        if not new:  # algunos mandan páginas más chicas de lo que se pide: se sigue hasta que no haya nada nuevo
+            break
+    return seen
+
+
+def rem_num(v, kind=int):
+    try:
+        v = kind(v)
+        return v if 0 <= v < 1e12 else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def rem_row(s, al):
+    """Una canción del servidor con los campos de la tabla «tracks». al: su disco."""
+    text = lambda *v: next((clean(x)[:500] for x in v if isinstance(x, str) and clean(x)), None)
+    ext = re.sub(r"[^a-z0-9]", "", str(s.get("suffix") or "").lower())[:8]
+    bits, kbps = rem_num(s.get("bitDepth")), rem_num(s.get("bitRate"))
+    codec = "ALAC" if ext in ("m4a", "mp4") and (bits >= 16 or kbps > 500) else REM_CODEC.get(ext, ext.upper())
+    size, dur = rem_num(s.get("size")), rem_num(s.get("duration"), float)
+    created = re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", str(s.get("created") or ""))
+    try:
+        at = calendar.timegm(time.strptime(created[0], "%Y-%m-%dT%H:%M:%S")) if created else 0
+    except (ValueError, OverflowError):
+        at = 0
+    genre = text(s.get("genre"), al.get("genre"))
+    return {"rid": str(s["id"])[:200], "alid": str(s.get("albumId") or s.get("parent") or "")[:200], "mtime": at, "size": size or round(kbps * 125 * dur),
+            "title": text(s.get("title")) or "?", "artist": text(s.get("displayArtist"), s.get("artist")),
+            "albumartist": text(s.get("displayAlbumArtist"), al.get("displayArtist"), al.get("artist")),
+            "album": text(s.get("album"), al.get("name"), al.get("title")) or "Sin título", "genre": norm_genre(genre) if genre else None,
+            "year": str(rem_num(s.get("year")) or rem_num(al.get("year")) or "") or None, "track": rem_num(s.get("track")), "disc": rem_num(s.get("discNumber")),
+            "duration": dur, "codec": codec, "sr": rem_num(s.get("samplingRate")), "bits": bits if codec in LOSSLESS else 0, "ch": rem_num(s.get("channelCount")),
+            "art": str(al.get("coverArt") or s.get("coverArt") or "")[:300]}
+
+
+def rem_catalog():
+    """{id: canción} con todo lo que tiene el servidor."""
+    albums = rem_pages("getAlbumList2", ("albumList2", "album"), "size", "offset", type="alphabeticalByName")
+    try:  # sin palabras, los servidores de hoy dan todas las canciones de corrido
+        songs = rem_pages("search3", ("searchResult3", "song"), "songCount", "songOffset", query='""', artistCount=0, albumCount=0)
+    except RemError:
+        songs = {}
+    got = Counter(str(s.get("albumId")) for s in songs.values())
+    # y a los que no, se les pregunta disco por disco
+    short = [i for i, al in albums.items() if got[i] < max(1, rem_num(al.get("songCount")))]
+    STATE.update(phase=tr("Leyendo el servidor"), total=len(short), done=0)
+
+    def one(i):
+        try:
+            return rem_list(rem_ask("getAlbum", id=i), "album", "song")
+        except RemError as e:
+            if e.code == 70:  # lo quitaron mientras tanto
+                return []
+            raise
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for i, page in zip(short, ex.map(one, short)):
+            songs.update({str(s["id"]): {**s, "albumId": i} for s in page})
+            STATE["done"] += 1
+    return {i: rem_row(s, albums.get(str(s.get("albumId")), {})) for i, s in songs.items() if not s.get("isDir") and not s.get("isVideo")}
+
+
+class RemoteSource(Source):
+    """Un servidor Subsonic. Si no contesta, se conserva el catálogo de la última vez."""
+    sid = "remoto"
+
+    def __init__(self, con=None):
+        self.con = con or CON
+
+    def scan(self):
+        c = rem_cfg()
+        REM.update(busy=True, error="")
+        try:
+            new = {i: json.dumps(t, ensure_ascii=False, sort_keys=True) for i, t in rem_catalog().items()}
+        except REM_FAILS as e:
+            REM["error"] = rem_why(e)
+            return False
+        finally:
+            REM["busy"] = False
+        with DBLOCK:
+            if rem_cfg() != c:  # lo desconectaron o lo cambiaron mientras se leía
+                return False
+            old = {r["id"]: r["body"] for r in self.con.execute("SELECT id,body FROM remote")}
+            if old == new:
+                return False
+            self.con.execute("DELETE FROM remote")
+            self.con.executemany("INSERT INTO remote VALUES(?,?)", new.items())
+            self.con.commit()
+        return True
+
+    def tracks(self):
+        with DBLOCK:
+            rows = [json.loads(r["body"]) for r in self.con.execute("SELECT body FROM remote")]
+        for t in rows:
+            # path no es un archivo: solo ordena y distingue. Nada de lo que abre archivos toca las canciones de otra fuente
+            t.update(path="remoto:" + t["rid"], pic_len=0, pic_off=None, group=t["alid"] or (t["albumartist"] or "") + "|" + t["album"],
+                     rel=t["rid"], where=t["rid"], group_rel=t["alid"], group_where=t["alid"])
+        return rows
+
+    def cover(self, T):
+        art = next((t["art"] for t in T if t["art"]), None)
+        return ("remote", art) if art else None
+
+    def audio(self, t):
+        """Solo para ALAC, que ningún navegador abre: se baja y se convierte, igual que los de la computadora."""
+        out = CACHE / (t["id"] + ".flac")
+        if not out.exists():
+            CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = CACHE / f"{t['id']}.{threading.get_ident()}.tmp.m4a"
+            try:
+                with rem_open("stream", id=t["rid"], format="raw") as r, open(tmp, "wb") as f:
+                    shutil.copyfileobj(r, f, 1 << 18)
+                if not alac_to_flac({**t, "path": str(tmp)}):
+                    return None
+            except REM_FAILS:
+                return None
+            finally:
+                tmp.unlink(missing_ok=True)
+        return str(out), "audio/flac"
+
+
+def rem_cover(art):
+    c = rem_cfg() or {}
+    f = CACHE / f"portada-{hid(str(c.get('url')) + '|' + art, 24)}.img"
+    try:
+        data = f.read_bytes()
+    except OSError:
+        with rem_open("getCoverArt", id=art, size=1000) as r:
+            data = r.read(20 << 20)
+        if not pic_kind(data):
+            raise ValueError
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f"{f.name}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(f)
+    return data, pic_kind(data)
+
+
+def pic_kind(b):
+    """El tipo se decide por lo que trae, no por lo que diga el servidor."""
+    return ("image/jpeg" if b[:3] == b"\xff\xd8\xff" else "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else
+            "image/webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else "image/gif" if b[:4] == b"GIF8" else None)
+
+
+def rem_lyrics(t):
+    try:
+        found = rem_ask("getLyricsBySongId", id=t["rid"]).get("lyricsList") or {}
+        best = None
+        for x in found.get("structuredLyrics") or []:
+            lines = [l for l in x.get("line") or [] if isinstance(l.get("value"), str)]
+            plain = "\n".join(l["value"] for l in lines).strip()
+            if not plain:
+                continue
+            synced = [{"t": max(0, (l["start"] - (x.get("offset") or 0)) / 1000), "line": l["value"]} for l in lines] if x.get("synced") else []
+            if synced or not best:
+                best = {"synced": synced, "plain": plain, "source": "servidor"}
+            if synced:
+                break
+        return best
+    except (*REM_FAILS, AttributeError, KeyError, TypeError):  # sin conexión, no tiene letras o las manda de otra forma
+        return None
+
+
+def rem_state():
+    c = rem_cfg()
+    with DBLOCK:
+        n = CON.execute("SELECT COUNT(*) FROM remote").fetchone()[0]
+    return {"on": bool(c), "url": c["url"] if c else "", "user": c["user"] if c else "", "n": n, "busy": REM["busy"], "error": REM["error"]}
+
+
+def rem_forget():
+    with DBLOCK:
+        CON.execute("DELETE FROM remote")
+        CON.commit()
+    for f in CACHE.glob("portada-*.img"):
+        f.unlink(missing_ok=True)
+    REM["error"] = ""
+    STATE["version"] += 1
+
+
+def rem_scan():
+    """Espera a que termine el escaneo que esté en marcha: ese empezó con el servidor de antes."""
+    for _ in range(600):
+        if not STATE["scanning"]:
+            break
+        time.sleep(0.5)
+    scan()
+
+
+def rem_post(act, data):
+    with REM_LOCK:
+        if act == "connect":
+            c = {"url": rem_url(data.get("url")), "user": str(data.get("user") or "").strip()[:200], "password": str(data.get("password") or "")[:500], "plain": False}
+            if not c["user"] or not c["password"]:
+                raise Bad(tr("Escribe el usuario y la contraseña."))
+            try:
+                try:
+                    rem_ask("ping", c)
+                except RemError as e:
+                    if e.code != 41:
+                        raise
+                    c["plain"] = True
+                    rem_ask("ping", c)
+            except REM_FAILS as e:
+                raise Bad(rem_why(e))
+            old = rem_cfg()
+            save_config({**load_config(), "remote": c})
+            if old and (old["url"], old["user"]) != (c["url"], c["user"]):
+                rem_forget()
+            REM["busy"] = True
+            threading.Thread(target=rem_scan, daemon=True).start()
+        elif act == "forget":
+            save_config({k: v for k, v in load_config().items() if k != "remote"})
+            rem_forget()
+        else:
+            raise Bad(tr("Acción desconocida."))
+    return rem_state()
 
 
 # ---------------------------------------------------------------- complemento: servidor para otras apps (Subsonic)
@@ -4254,7 +4589,7 @@ def sub_index():
     if SUB_IX["tracks"] is lib["tracks"]:
         return SUB_IX["ix"]
     groups = {}
-    for t in lib["tracks"].values():
+    for t in here_only(lib):  # lo de otro servidor no se vuelve a repartir desde aquí
         groups.setdefault(t["aid"], []).append(t)
     albums, artists = {}, {}
     for aid, T in groups.items():
@@ -4270,7 +4605,9 @@ def sub_index():
         artists.setdefault(arid, {"id": arid, "name": name, "find": sub_fold(name), "albums": []})["albums"].append(a)
     for ar in artists.values():
         ar["albums"].sort(key=lambda a: (a["year"], a["name"].lower()))
-    ix = {"lib": lib, "albums": albums, "artists": artists, "covers": lib["covers"], "bypk": lib["bypk"],
+    mine = {t["id"]: t for a in albums.values() for t in a["tracks"]}
+    ix = {"lib": {**lib, "tracks": mine}, "albums": albums, "artists": artists, "covers": lib["covers"],
+          "bypk": {k: i for k, i in lib["bypk"].items() if i in mine},
           "songs": [(sub_fold(f"{t['title']} {t['artist'] or ''} {t['altitle']}"), t)
                     for a in sorted(albums.values(), key=lambda a: a["find"]) for t in a["tracks"]]}
     SUB_IX.update(tracks=lib["tracks"], ix=ix)
@@ -4824,6 +5161,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(sug_get(int(pid), int(skip)))
                 except Bad as e:
                     return self.send_json({"error": str(e)}, 400)
+            if path == "/api/remote":
+                return self.send_json(rem_state())
             if path == "/api/listenbrainz":
                 return self.send_json(lb_state())
             if path == "/api/lyricsnet":
@@ -4887,6 +5226,11 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/api/listenbrainz/"):
             try:
                 return self.send_json(lb_post(path[18:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
+        if path.startswith("/api/remote/"):
+            try:
+                return self.send_json(rem_post(path[12:], data if isinstance(data, dict) else {}))
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/lyricsnet/"):
@@ -5014,7 +5358,10 @@ class H(BaseHTTPRequestHandler):
             return self.send_error(404)
         if c[0] == "file":
             return self.send_file(c[1], mimetypes.guess_type(c[1])[0] or "image/jpeg")
-        data, mime = cover_bytes(c)
+        try:
+            data, mime = cover_bytes(c)
+        except REM_FAILS:
+            return self.send_error(502)
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
@@ -5026,10 +5373,42 @@ class H(BaseHTTPRequestHandler):
         lib = build_library()
         t = lib["tracks"].get(track_id)
         src = t and lib["sources"].get(t["src"])
+        if isinstance(src, RemoteSource) and not (t["codec"] == "ALAC" and has_ffmpeg()):
+            return self.relay(t)
         got = src.audio(t) if src else None
         if not got:
             return self.send_error(404)
         self.send_audio(*got)
+
+    def relay(self, t):
+        """Pasa a la ventana el audio que manda el servidor, sin guardarlo. La ventana nunca ve su dirección ni la contraseña."""
+        rng = self.headers.get("Range")
+        try:
+            r = rem_open("stream", {"Range": rng} if rng else {}, id=t["rid"], format="raw")
+        except HTTPError as e:
+            return self.send_error(416 if e.code == 416 else 502)
+        except REM_FAILS:
+            return self.send_error(502)
+        with r:
+            ctype = r.headers.get_content_type()
+            if r.status not in (200, 206) or not (ctype.startswith("audio/") or ctype in ("application/octet-stream", "application/ogg", "video/mp4")):
+                return self.send_error(502)  # un error de Subsonic llega con estado 200, en JSON o XML
+            self.send_response(r.status)
+            self.send_header("Content-Type", ctype)
+            for h in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                if r.headers.get(h):
+                    self.send_header(h, re.sub(r"[^ -~]", "", r.headers[h]))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while True:
+                try:
+                    chunk = r.read1(262144)
+                except REM_FAILS:  # se cortó a la mitad: se cierra, y la ventana sabe que falta
+                    self.close_connection = True
+                    return
+                if not chunk:
+                    return
+                self.wfile.write(chunk)
 
     def send_audio(self, path, ctype):
         size = os.path.getsize(path)
@@ -5163,8 +5542,8 @@ class Rest(H):
             return True
 
     def song(self, m, i, q):
-        t = sub_get(build_library()["tracks"], i, tr("esa canción"))
-        if t["src"] == "local" and not os.path.isfile(t["path"]):
+        t = sub_get(sub_index()["lib"]["tracks"], i, tr("esa canción"))
+        if not os.path.isfile(t["path"]):
             raise SubError(70, tr("Ese archivo no está disponible."))
         if m == "download" and t["src"] == "local":  # el archivo tal cual, aunque sea ALAC
             return self.send_audio(t["path"], CTYPE.get(os.path.splitext(t["path"])[1].lower(), "application/octet-stream"))
@@ -5220,9 +5599,47 @@ def find_browser():
     return None
 
 
+def find_firefox():
+    """Para quien no tiene ninguno de los anteriores: Firefox no abre ventanas de aplicación, pero con un perfil propio se le quitan las barras."""
+    for n in ("firefox", "firefox-esr", "librewolf"):
+        p = shutil.which(n)
+        if p:
+            return p
+    p = "/Applications/Firefox.app/Contents/MacOS/firefox"
+    return p if platform.system() == "Darwin" and os.path.exists(p) else None
+
+
+FOX_CSS = "#navigator-toolbox{visibility:collapse!important}\n"
+FOX_PREFS = {"toolkit.legacyUserProfileCustomizations.stylesheets": True, "media.autoplay.default": 0, "media.autoplay.blocking_policy": 0,
+             "browser.shell.checkDefaultBrowser": False, "browser.aboutwelcome.enabled": False, "browser.startup.page": 0, "browser.tabs.warnOnClose": False,
+             "browser.startup.homepage_override.mstone": "ignore", "browser.sessionstore.resume_from_crash": False, "browser.tabs.inTitlebar": 0,
+             "termsofuse.bypassNotification": True, "browser.translations.automaticallyPopup": False, "signon.rememberSignons": False,
+             # que la ventana tampoco salga a internet por su cuenta
+             "datareporting.policy.dataSubmissionEnabled": False, "datareporting.healthreport.uploadEnabled": False, "toolkit.telemetry.unified": False,
+             "app.normandy.enabled": False, "app.update.auto": False, "browser.safebrowsing.malware.enabled": False, "browser.safebrowsing.phishing.enabled": False,
+             "browser.newtabpage.enabled": False, "network.captive-portal-service.enabled": False, "network.connectivity-service.enabled": False,
+             "extensions.update.enabled": False, "extensions.getAddons.cache.enabled": False, "services.settings.server": "data:,"}
+
+
+def firefox_profile():
+    prof = DATA / "window-firefox"
+    if os.path.exists("/snap/bin/firefox") and not shutil.which("firefox-esr"):  # el de Ubuntu no puede leer carpetas ocultas
+        prof = Path.home() / "snap/firefox/common/surco"
+    (prof / "chrome").mkdir(parents=True, exist_ok=True)
+    (prof / "chrome" / "userChrome.css").write_text(FOX_CSS, "utf-8")
+    (prof / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in FOX_PREFS.items()), "utf-8")
+    return prof
+
+
 def open_window(url):
-    exe = find_browser()
+    exe, quiet = find_browser(), {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if not exe:
+        exe = find_firefox()
+        try:
+            if exe:
+                return subprocess.Popen([exe, "--profile", str(firefox_profile()), "--name", "Surco", "--class", "Surco", "--new-window", url], **quiet)
+        except OSError:
+            pass
         webbrowser.open(url)
         return None
     prof = DATA / "window"
@@ -5231,8 +5648,7 @@ def open_window(url):
                              "--autoplay-policy=no-user-gesture-required", "--ozone-platform-hint=auto",
                              # que la ventana tampoco salga a internet por su cuenta
                              "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                             "--disable-domain-reliability", "--no-pings"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             "--disable-domain-reliability", "--no-pings"], **quiet)
 
 
 def main(argv=None):

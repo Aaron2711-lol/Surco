@@ -20,7 +20,7 @@ Surco es un reproductor para **la música que ya tienes en tu computadora**: arc
 6. [La pila](#parte-6--la-pila)
 7. [Listas de reproducción](#parte-7--listas-de-reproducción)
 8. [Configuración](#parte-8--configuración): tema claro u oscuro, carpetas de música, copia de tus listas e idioma
-9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, lanzamientos nuevos, letras de internet y ListenBrainz
+9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, música de otro servidor, lanzamientos nuevos, letras de internet y ListenBrainz
 10. [En el celular y en el reloj](#parte-10--en-el-celular-y-en-el-reloj): las apps para Android y Wear OS
 11. [Teclas](#parte-11--teclas)
 12. [Si algo sale mal](#si-algo-sale-mal)
@@ -81,9 +81,9 @@ chmod +x Surco-linux-x86_64
 
 ### Lo que necesitas tener
 
-- **Un navegador.** Surco se ve dentro de una ventana de navegador. Si tienes Chrome, Edge, Brave, Vivaldi o Chromium, se abre en una ventana propia, sin barra de direcciones. Windows ya trae Edge.
+- **Un navegador.** Surco se ve dentro de una ventana de navegador. Si tienes Chrome, Edge, Brave, Vivaldi, Chromium o Firefox, se abre en una ventana propia, sin barra de direcciones. Windows ya trae Edge. En una Mac que solo tenga Safari, se abre en una pestaña.
 - **Tu música en carpetas.** En tu disco, en un disco externo o en una nube que aparezca como carpeta (por ejemplo OneDrive).
-- **ffmpeg (opcional).** Solo si tienes archivos ALAC (un formato de Apple). Todo lo demás funciona sin él.
+- **ffmpeg (opcional).** Todos los formatos suenan sin él, menos ALAC (el de Apple). También sirve para mandar canciones más ligeras y portadas reducidas a [otras apps](#servidor-para-otras-apps).
 
 ---
 
@@ -363,6 +363,21 @@ Escucha tu biblioteca desde el celular, una tableta u otra computadora **de tu m
 
 > **Solo para tu casa.** La conexión no va cifrada: no abras ese puerto en tu módem. Para escuchar fuera de casa usa una red privada como Tailscale.
 
+### Música de otro servidor
+
+¿Ya tienes tu música en **Navidrome** u otro servidor compatible con **Subsonic**? Sus discos salen en tu estante, junto a los de tus carpetas. También sirve para oír la música de otro Surco que tenga encendido **Servidor para otras apps**.
+
+1. Enciende **Música de otro servidor** en Configuración.
+2. Escribe la dirección (por ejemplo `http://192.168.1.20:4533`), tu usuario y tu contraseña, y haz clic en **Conectar**.
+
+- La música no se descarga: suena desde el servidor, con la calidad original. Solo los archivos ALAC se bajan para convertirlos, y para eso hace falta ffmpeg.
+- Si un disco está completo en tus carpetas y también en el servidor, sale una vez: el de tus carpetas.
+- Tus listas pueden mezclar canciones de los dos lados. Las reproducciones se cuentan en Surco; al servidor no se le avisa.
+- Surco no cambia nada en el servidor. Las etiquetas de esos discos se corrigen allá.
+- Para que aparezca lo que agregues al servidor, haz clic en **Buscar música nueva**; también se revisa cada vez que abres Surco.
+
+> Tu contraseña se guarda en la configuración de Surco, en un archivo que solo tu usuario puede leer. Si el servidor está fuera de tu casa, usa una dirección `https://` o una red privada como Tailscale.
+
 ### Lanzamientos nuevos
 
 Te avisa cuando los artistas que sigues sacan un álbum, EP o sencillo.
@@ -540,7 +555,7 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 <summary><b>Para quien publica versiones nuevas</b></summary>
 
 1. Cambia `VERSION` en `surco.py`.
-2. Sube una etiqueta con el mismo número: `git tag v1.5.0 && git push origin v1.5.0`.
+2. Sube una etiqueta con el mismo número: `git tag v1.6.0 && git push origin v1.6.0`.
 3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
 4. Arma, firma y agrega las dos apps de Android a esa misma versión ([cómo](android/README.md#publicarlas)): sin ellas, sus enlaces de este manual no bajan nada.
 
