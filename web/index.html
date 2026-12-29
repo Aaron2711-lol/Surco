@@ -846,7 +846,7 @@ async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json(
  if(meta.enabled)metaLoad();
  const n=albums.reduce((s,a)=>s+a.tracks.length,0),ll=albums.reduce((s,a)=>s+a.tracks.filter(t=>LOSSLESS.has(t.codec)).length,0),hrs=albums.reduce((s,a)=>s+a.tracks.reduce((x,t)=>x+t.duration,0),0)/3600;
  $('#stats').textContent=n?[many(albums.length,'1 disco','{0} discos'),pistas(n),hrs>=1?many(Math.round(hrs),'1 hora','{0} horas'):Math.round(hrs*60)+' min',tr`${Math.round(ll/n*100)} % sin pérdida`].join(' · '):tr('Todavía no hay discos en el estante.');
- const {scrollLeft:x,scrollTop:y}=shelf;render();shelf.scrollTo({left:x,top:y,behavior:'instant'});if(view==='lists')drawLists();restore();colorize()}
+ const {scrollLeft:x,scrollTop:y}=shelf;render();shelf.scrollTo({left:x,top:y,behavior:'instant'});if(view==='lists')late(drawLists);restore();colorize()}
 
 /* ---------- estante ---------- */
 const shelf=$('#shelf'),pile=$('#pile'),wall=$('#wall');
@@ -1271,13 +1271,18 @@ function plSet(p){lists=lists.filter(x=>!x.archivo||x.name.toLowerCase()!==p.nam
 /* sugerencias: las calcula la computadora; el celular solo recibe la lista ya cambiada */
 let sugAll={},sug=null,sugSkip=0,sugAsk=0,sugDone=null,sugNew=new Set,sugOn=true;try{sugOn=localStorage.getItem('surco.sug')!=='0'}catch(e){}
 const sugTxt=n=>n?many(n,'1 sugerencia','{0} sugerencias'):'';
-async function sugCount(){if(APP)return;try{const r=await api('/api/suggest');sugAll=r.error?{}:r}catch(e){return}$$('[data-sugn]').forEach(b=>{b.textContent=sugTxt(sugAll[b.dataset.sugn]?.total)});if(openList&&!sug&&sugAll[openList]){sug={...sugAll[openList],id:openList};sugDraw()}}
+async function sugCount(){if(APP)return;try{const r=await api('/api/suggest');sugAll=r.error?{}:r}catch(e){return}$$('[data-sugn]').forEach(b=>{b.textContent=sugTxt(sugAll[b.dataset.sugn]?.total)});if(openList&&!sug&&sugAll[openList]){sug={...sugAll[openList],id:openList};late(sugDraw)}}
 /* vuelve a pintar la lista sin perder el foco ni el lugar */
+/* lo que se pidió al abrir una lista llega un momento después: si en ese instante se está tocando o arrastrando algo, se espera a que suelten */
+let hand=false,handLater=null;const letGo=()=>setTimeout(()=>{hand=false;const f=handLater;handLater=null;if(f)f()});
+for(const t of['pointerdown','dragstart'])listsEl.addEventListener(t,()=>hand=true,true);
+for(const t of['pointerup','pointercancel','dragend','drop'])addEventListener(t,e=>{if(hand&&!(t==='pointercancel'&&dragFrom>=0))letGo()},true);
+function late(draw){if(hand)handLater=draw;else draw()}
 function sugDraw(focus){const a=document.activeElement,was=!a||!listsEl.contains(a)?'':a.id?'#'+a.id:a.tagName.toLowerCase()+[...a.attributes].filter(x=>x.name.startsWith('data-')).map(x=>`[${x.name}="${CSS.escape(x.value)}"]`).join(''),y=listsEl.scrollTop,o=$('#pli'),oy=o?o.scrollTop:0;if(view!=='lists'||openList===null)return;drawListDetail();listsEl.scrollTop=y;if($('#pli'))$('#pli').scrollTop=oy;
  const f=focus?$(focus)||$('#sugT')||$('#plT'):was?listsEl.querySelector(was):null;if(f)f.focus({preventScroll:true})}
 async function sugLoad(focus){const id=openList;if(APP||!id)return;let r=null;try{r=await api(`/api/suggest/${id}?skip=${sugSkip}`)}catch(e){}if(openList!==id)return;
  if(r&&!r.error&&!r.items.length&&r.total&&sugSkip){sugSkip=0;return sugLoad(focus)}
- sug=r&&!r.error?{...r,id}:null;if(sug&&!sugSkip)sugAll[id]=sug;else if(!sug)delete sugAll[id];sugDraw(focus)}
+ sug=r&&!r.error?{...r,id}:null;if(sug&&!sugSkip)sugAll[id]=sug;else if(!sug)delete sugAll[id];late(()=>sugDraw(focus))}
 const sugIt=()=>sug.items.filter(x=>pkMap.has(x.pk));
 const OKS='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 function sugPanel(){const L=sugIt(),q=sug.asks.length?sug.asks[sugAsk%sug.asks.length]:null;
@@ -1313,7 +1318,7 @@ async function sugAct(b){const act=b.dataset.sug,pl=plById(openList),i=+b.datase
  await sugLoad(focus);const li=show>=0&&$('#pli')&&$('#pli').children[show];if(li&&matchMedia('(min-width:1180px)').matches)$('#pli').scrollTop=li.offsetTop-$('#pli').offsetTop-120}
 /* las peticiones que cambian listas van en fila para que el servidor las reciba en orden */
 function plCall(path,body){const r=plChain.then(()=>api(path,body)).then(r=>{if(r.error)throw new Error(r.error);return r});plChain=r.catch(()=>{});return r}
-async function loadLists(){try{lists=await api('/api/playlists')}catch(e){lists=[]}sugCount();if(view==='lists')drawLists()}
+async function loadLists(){try{lists=await api('/api/playlists')}catch(e){lists=[]}sugCount();if(view==='lists')late(drawLists)}
 function crateArt(pl){const m=new Map;for(const k of pl.items){const x=pkMap.get(k);if(x&&!m.has(x.al.id))m.set(x.al.id,x.al);if(m.size>=5)break}
  const als=[...m.values()],n=als.length;
  return`<span class="recs" aria-hidden="true">${als.map((al,i)=>{const u=listCover(al);return`<i style="--i:${i};left:${n>1?i*40/(n-1):20}%;--r:${((i-(n-1)/2)*3.2).toFixed(1)}deg;background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></i>`}).join('')}</span>`}

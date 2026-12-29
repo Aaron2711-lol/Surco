@@ -66,6 +66,32 @@ class Suggest(unittest.TestCase):
     def said(self, text):
         self.b.wait(f"document.querySelector('#sug .done span')?.textContent.includes('{text}')")
 
+    def test_late_suggestions_wait_for_the_hand(self):
+        """Llegan un momento después que la lista. Si redibujan a media pulsación o a medio arrastre, el gesto se pierde."""
+        real, go = surco.sug_get, threading.Event()
+        self.addCleanup(go.set)
+
+        def late(*a):
+            go.wait(8)
+            return real(*a)
+        with mock.patch.object(surco, "sug_get", late), mock.patch.object(surco, "sug_all", dict):
+            pid = self.rock
+            self.b.open(self.base + "/", ready="document.querySelectorAll('.spine[data-id]').length>0")
+            self.b.js("document.querySelector('#view [data-v=lists]').click()")
+            for start, end in (("new PointerEvent('pointerdown',{bubbles:true})", "new PointerEvent('pointerup',{bubbles:true})"),
+                               ("new DragEvent('dragstart',{bubbles:true,dataTransfer:new DataTransfer()})", "new DragEvent('dragend',{bubbles:true})")):
+                go.clear()
+                self.b.wait(f"!!document.querySelector('.crate[data-pl=\"{pid}\"]')")
+                self.b.js(f"document.querySelector('.crate[data-pl=\"{pid}\"]').click();window.row=document.querySelector('#pli li');row.dispatchEvent({start})")
+                go.set()
+                self.b.wait("performance.getEntriesByType('resource').some(e=>e.name.includes('/api/suggest/')&&e.responseEnd>0)")
+                self.assertTrue(self.b.js("new Promise(r=>setTimeout(()=>r(row.isConnected),400))"))
+                self.assertFalse(self.b.js("!!document.querySelector('#sug')"))
+                self.b.js(f"row.dispatchEvent({end})")
+                self.b.wait("!!document.querySelector('#sug')")  # al soltar, salen
+                self.b.js("performance.clearResourceTimings();document.querySelector('[data-back]').click()")
+        self.assertEqual(self.b.errors, [])
+
     def test_add_and_undo(self):
         before = self.items()
         self.open()

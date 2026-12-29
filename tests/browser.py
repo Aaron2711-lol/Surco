@@ -11,7 +11,7 @@ class Tab:
 
     def start(self):
         self.n, self.got, self.cv, self.sid = 0, {}, threading.Condition(), None
-        self.errors, self.urls = [], []
+        self.errors, self.urls, self.flying = [], [], {}
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -25,6 +25,10 @@ class Tab:
                 elif m["method"] == "Network.requestWillBeSent":
                     q = m["params"]["request"]
                     self.urls.append((q["method"], q["url"]))
+                    if "/api/" in q["url"] and not q["url"].endswith("/api/alive"):
+                        self.flying[m["params"]["requestId"]] = q["url"]
+                elif m["method"] in ("Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"):
+                    self.flying.pop(m["params"]["requestId"], None)
                 self.cv.notify_all()
         with self.cv:
             self.got[None] = True  # se cerró: nadie más va a contestar
@@ -47,6 +51,8 @@ class Tab:
         return r["result"]
 
     def open(self, url, ready="document.readyState==='complete'"):
+        with self.cv:
+            self.flying.clear()
         self.cmd("Page.navigate", url=url)
         self.wait(ready)
 
@@ -74,6 +80,8 @@ class Tab:
     def tap(self, sel):
         """Toca el centro del elemento como lo haría una persona: si otra cosa lo tapa, falla."""
         q = json.dumps(sel)
+        with self.cv:  # lo que está por llegar puede mover el elemento entre que se mide y se toca
+            self.cv.wait_for(lambda: not self.flying, 3)
         p = self.wait(f"""(()=>{{const e=document.querySelector({q});if(!e)return null;e.scrollIntoView({{block:'nearest',inline:'nearest',behavior:'instant'}});
           const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,h=document.elementFromPoint(x,y);
           return r.width&&h&&(e===h||e.contains(h))?{{x,y}}:null}})()""")
