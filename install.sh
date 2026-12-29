@@ -30,6 +30,6 @@ command -v update-desktop-database >/dev/null && update-desktop-database "$APPS"
 say "Listo. Abre Surco desde tu lanzador de apps o escribe: surco" "Done. Open Surco from your app launcher or type: surco"
 command -v ffmpeg >/dev/null || say "Opcional: instala ffmpeg para escuchar discos ALAC (sudo pacman -S ffmpeg)." \
   "Optional: install ffmpeg to play ALAC albums (sudo pacman -S ffmpeg)."
-command -v chromium >/dev/null || command -v google-chrome-stable >/dev/null || command -v brave >/dev/null || \
-  say "Opcional: con Chromium, Chrome o Brave instalado, Surco abre en su propia ventana." \
-    "Optional: with Chromium, Chrome or Brave installed, Surco opens in its own window."
+command -v chromium >/dev/null || command -v google-chrome-stable >/dev/null || command -v brave >/dev/null || command -v firefox >/dev/null || \
+  say "Opcional: con Chromium, Chrome, Brave o Firefox instalado, Surco abre en su propia ventana." \
+    "Optional: with Chromium, Chrome, Brave or Firefox installed, Surco opens in its own window."
