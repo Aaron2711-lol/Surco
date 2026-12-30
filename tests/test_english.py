@@ -63,7 +63,7 @@ def page_texts():
     js = src[src.rindex("<script>"):]
     plain = {m[2] for m in re.finditer(r"\btr\((['\"])((?:(?!\1).)*)\1", js)}
     pairs = re.findall(r"\bmany\([^']*?'([^']*)','([^']*)'", js)
-    return set(tagged(js)) | plain | {x for p in pairs for x in p} | (Fixed(src[:src.rindex("<script>")]).found - {"Surco", "USB bit-perfect", "Auto", "ListenBrainz", "Token"})
+    return set(tagged(js)) | plain | {x for p in pairs for x in p} | (Fixed(src[:src.rindex("<script>")]).found - {"Surco", "USB bit-perfect", "Auto", "ListenBrainz", "Last.fm", "Token"})
 
 
 def server_texts():

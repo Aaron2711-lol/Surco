@@ -600,6 +600,7 @@ CREATE TABLE IF NOT EXISTS sug_no(key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sug_artist(artist TEXT PRIMARY KEY, playlist_id INTEGER);
 CREATE TABLE IF NOT EXISTS playqueue(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT);
 CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS scrobbles(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS history(at INTEGER, by TEXT, song TEXT, PRIMARY KEY(at, by, song)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS releases(key TEXT PRIMARY KEY, artist TEXT, title TEXT, kind TEXT, date TEXT, source TEXT,
  url TEXT, found REAL, recent INTEGER, seen INTEGER DEFAULT 0, notified INTEGER DEFAULT 0);
@@ -3904,6 +3905,207 @@ def lb_worker():
         LB["wake"].clear()
 
 
+# ---------------------------------------------------------------- complemento: Last.fm
+# Apunta lo que se escucha en la cuenta del usuario. Solo manda: leer el historial de ahí pide una cuenta de pago. Cada quien pone su clave, porque
+# Surco es público y no puede llevar una dentro. Lo que falta mandar está en «scrobbles».
+LF = {"busy": False, "error": "", "token": "", "wake": threading.Event()}
+LF_LOCK = threading.Lock()  # una vuelta a la vez
+LF_HOME = "https://ws.audioscrobbler.com/2.0/"
+LF_PAGE = "https://www.last.fm/api/account/create"  # ahí se crea la clave
+LF_ALLOW = "https://www.last.fm/api/auth/?"         # ahí el usuario le da permiso
+LF_EVERY = 3600             # cada cuánto reintenta lo que no se pudo mandar
+LF_MANY = 50                # cuántas van en una petición
+LF_SHORT = 30               # segundos: las más cortas no cuentan
+
+
+class LfNo(Bad):
+    """Last.fm contestó que no. code: su número de error."""
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+def lf_cfg():
+    c = load_config().get("lastfm") or {}
+    return {"enabled": bool(c.get("enabled")), **{k: str(c.get(k) or "") for k in ("key", "secret", "session", "user")}, "url": str(c.get("url") or LF_HOME)}
+
+
+def lf_set(**kw):
+    cfg = load_config()
+    cfg["lastfm"] = {**lf_cfg(), **kw}
+    save_config(cfg)
+
+
+def lf_state():
+    c = lf_cfg()
+    with DBLOCK:
+        waiting = CON.execute("SELECT COUNT(*) FROM scrobbles").fetchone()[0]
+    return {"enabled": c["enabled"], "user": c["user"], "waiting": waiting, "busy": LF["busy"], "error": LF["error"], "allow": bool(LF["token"])}
+
+
+def lf_allow():
+    """La página donde el usuario dice que sí, en su navegador de siempre."""
+    return webbrowser.open(LF_ALLOW + urlencode({"api_key": lf_cfg()["key"], "token": LF["token"]}))
+
+
+def lf_post(act, data):
+    """Lo que se cambió en la página: enabled, o la clave y el secreto. allowed: ya dio permiso. url: solo para las pruebas."""
+    if act == "page":
+        return {"ok": webbrowser.open(LF_PAGE)}
+    if act == "allow":
+        return {"ok": bool(LF["token"]) and lf_allow()}
+    if act not in ("config", "allowed"):
+        raise Bad(tr("Acción desconocida."))
+    LF["error"] = ""
+    if act == "allowed":
+        if LF["token"] and not LF["busy"]:
+            LF["busy"] = True
+            threading.Thread(target=lf_session, daemon=True).start()
+        return lf_state()
+    if "enabled" in data:
+        lf_set(enabled=bool(data["enabled"]))
+        LF["token"] = ""
+    if "key" in data:
+        key, secret = (str(data.get(k) or "").strip().lower() for k in ("key", "secret"))
+        if not all(re.fullmatch(r"[0-9a-f]{32}", x) for x in (key, secret)):
+            raise Bad(tr("La clave y el secreto tienen 32 letras y números cada uno. Cópialos completos."))
+        LF.update(busy=True, token="")
+        threading.Thread(target=lf_connect, args=(key, secret, str(data.get("url") or LF_HOME)), daemon=True).start()
+    else:
+        LF["wake"].set()
+    return lf_state()
+
+
+def lf_try(*steps):
+    """Lo que salió mal, o nada."""
+    try:
+        for step in steps:
+            step()
+        return ""
+    except Bad as e:
+        return str(e)
+
+
+def lf_connect(key, secret, url):
+    """Primer paso: pide un permiso y abre la página donde se acepta. Hasta aquí sigue sirviendo la cuenta de antes."""
+    def ask():
+        token = str(lf_ask({"key": key, "secret": secret, "url": url}, "auth.getToken").get("token") or "")
+        if not token:
+            raise Bad(tr("Last.fm contestó algo que no entiendo."))
+        lf_set(enabled=True, key=key, secret=secret, url=url, session="", user="")
+        LF["token"] = token
+        lf_allow()
+    with LF_LOCK:
+        LF["error"] = lf_try(ask)
+        LF["busy"] = False
+
+
+def lf_session():
+    """Segundo paso: ya aceptó. Lo que esperaba se manda de una vez."""
+    def ask():
+        try:
+            who = lf_ask(lf_cfg(), "auth.getSession", token=LF["token"]).get("session")
+        except LfNo as e:
+            if e.code in (4, 15):  # el permiso caducó: hay que empezar otra vez
+                LF["token"] = ""
+            raise
+        if not isinstance(who, dict) or not who.get("key"):
+            raise Bad(tr("Last.fm contestó algo que no entiendo."))
+        lf_set(session=str(who["key"]), user=str(who.get("name") or "Last.fm"))
+        LF["token"] = ""
+    with LF_LOCK:
+        LF["error"] = lf_try(ask, lf_flush)
+        LF["busy"] = False
+
+
+def lf_heard(pk, at):
+    """Una canción que ya cuenta como escuchada. at: cuándo empezó."""
+    c, lib = lf_cfg(), build_library()
+    t = lib["tracks"].get(lib["bypk"].get(pk)) if c["enabled"] and c["user"] else None
+    artist = t and (t["raw"]["artist"] or t["raw"]["albumartist"])  # nunca uno sacado del nombre de una carpeta
+    if not artist or t["duration"] and t["duration"] <= LF_SHORT:
+        return
+    about = {"artist": artist, "track": t["title"], "timestamp": int(at), "album": t["raw"]["album"] and t["altitle"], "albumArtist": t["raw"]["albumartist"],
+             "trackNumber": t["track"], "duration": t["duration"] and round(t["duration"])}
+    with DBLOCK:
+        CON.execute("INSERT INTO scrobbles(body) VALUES(?)", (json.dumps({k: str(v)[:500] for k, v in about.items() if v}),))
+        CON.commit()
+    LF["wake"].set()
+
+
+def lf_sign(secret, q):
+    """La firma que piden: todo en orden alfabético y pegado, el secreto al final, en MD5."""
+    return hashlib.md5(("".join(k + q[k] for k in sorted(q)) + secret).encode("utf-8")).hexdigest()
+
+
+def lf_ask(c, method, **q):
+    q = {"method": method, "api_key": c["key"], **q}
+    q.update(api_sig=lf_sign(c["secret"], q), format="json")  # format no se firma
+    head = {"User-Agent": f"Surco/{VERSION} ( {GH_PAGE.split('/releases')[0]} )"}
+    try:
+        try:
+            r = urlopen(Request(c["url"], urlencode(q).encode("ascii"), head), timeout=30)
+        except HTTPError as e:
+            r = e
+        with r:
+            code, said = r.status, r.read(4 << 20)
+    except (OSError, HTTPException):
+        raise Bad(tr("No pude conectarme a Last.fm."))
+    try:
+        said = json.loads(said)
+    except ValueError:
+        said = None
+    if not isinstance(said, dict) or code != 200 and "error" not in said:
+        raise Bad(tr("Last.fm contestó con un error ({0}).", code))
+    if "error" in said:
+        no = said["error"]
+        raise LfNo(no, {4: tr("Ese permiso ya caducó. Haz clic en Conectar otra vez."), 15: tr("Ese permiso ya caducó. Haz clic en Conectar otra vez."),
+                        9: tr("Last.fm ya no le da permiso a Surco. Conéctalo otra vez."), 10: tr("Last.fm no reconoce esa clave. Cópiala otra vez."),
+                        13: tr("Ese secreto no es el de esa clave. Cópialo otra vez."), 14: tr("Todavía no le das permiso en la página de Last.fm."),
+                        26: tr("Last.fm suspendió esa clave."), 33: tr("Last.fm pide una cuenta Pro para usar esa clave.")}.get(no)
+                   or tr("Last.fm contestó con un error ({0}).", no))
+    return said
+
+
+def lf_flush():
+    """Manda lo que espera, lo más viejo primero. Si no aceptan un grupo por cómo viene se parte a la mitad, hasta dar con la que está mal."""
+    many = LF_MANY
+    while (c := lf_cfg())["user"]:
+        with DBLOCK:
+            some = CON.execute("SELECT id,body FROM scrobbles ORDER BY id LIMIT ?", (many,)).fetchall()
+        if not some:
+            return
+        try:
+            lf_ask(c, "track.scrobble", sk=c["session"], **{f"{k}[{i}]": v for i, r in enumerate(some) for k, v in json.loads(r["body"]).items()})
+        except LfNo as e:
+            if e.code == 9:
+                lf_set(session="", user="")
+            if e.code != 6:  # 6: algo de lo que se mandó está mal. Lo demás se arregla solo o lo arregla el usuario: mientras, esperan
+                raise
+            if len(some) > 1:
+                many = len(some) // 2
+                continue
+            many = LF_MANY
+        with DBLOCK:
+            CON.executemany("DELETE FROM scrobbles WHERE id=?", [(r["id"],) for r in some])
+            CON.commit()
+
+
+def lf_round():
+    """Manda lo que falte. No hace nada mientras el complemento esté apagado."""
+    with LF_LOCK:
+        c = lf_cfg()
+        if c["enabled"] and c["user"]:
+            LF["error"] = lf_try(lf_flush)
+
+
+def lf_worker():
+    while True:
+        lf_round()
+        LF["wake"].wait(LF_EVERY)
+        LF["wake"].clear()
+
+
 # ---------------------------------------------------------------- complemento: música de otro servidor (cliente de Subsonic)
 # Plan servidor-y-clientes, §4 (fase C1). Navidrome, Gonic, Airsonic u otro Surco: sus discos salen en el mismo estante. Aquí solo se guarda el
 # catálogo (tabla «remote») y las portadas; el audio pasa por Surco cada vez que suena. La ventana nunca recibe la contraseña.
@@ -5023,6 +5225,7 @@ def sub_call(m, q):
             for t, at in zip(T, times + [None] * len(T)):
                 at = lb_past(at)
                 count_play(t["pk"], at)
+                lf_heard(t["pk"], at)  # también lo del teléfono: él no habla con Last.fm
                 if q.get("c") != "Surco Android":  # solo pone al día la cuenta: a ListenBrainz manda lo suyo él mismo
                     lb_heard(t["pk"], at)
         return {}
@@ -5165,6 +5368,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(rem_state())
             if path == "/api/listenbrainz":
                 return self.send_json(lb_state())
+            if path == "/api/lastfm":
+                return self.send_json(lf_state())
             if path == "/api/lyricsnet":
                 return self.send_json(lyr_state())
             if path.startswith("/api/lyrics/"):
@@ -5228,6 +5433,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(lb_post(path[18:], data if isinstance(data, dict) else {}))
             except Bad as e:
                 return self.send_json({"error": str(e)}, 400)
+        if path.startswith("/api/lastfm/"):
+            try:
+                return self.send_json(lf_post(path[12:], data if isinstance(data, dict) else {}))
+            except Bad as e:
+                return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/remote/"):
             try:
                 return self.send_json(rem_post(path[12:], data if isinstance(data, dict) else {}))
@@ -5261,6 +5471,7 @@ class H(BaseHTTPRequestHandler):
                 at = lb_past(data.get("at"))
                 count_play(pk, at)
                 lb_heard(pk, at)
+                lf_heard(pk, at)
             return self.send_json({"ok": True})
         if path.startswith("/api/suggest/"):
             try:
@@ -5695,6 +5906,7 @@ def main(argv=None):
     threading.Thread(target=rel_worker, daemon=True).start()  # no hace nada mientras el complemento esté apagado
     threading.Thread(target=upd_worker, daemon=True).start()  # tampoco
     threading.Thread(target=lb_worker, daemon=True).start()  # tampoco
+    threading.Thread(target=lf_worker, daemon=True).start()  # ni esto
     sub_apply()  # el servidor para otras apps, solo si está encendido
     print(tr("Surco en {0}  (Ctrl+C para cerrar)", url), flush=True)
     try:

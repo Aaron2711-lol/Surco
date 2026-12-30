@@ -330,7 +330,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 .relart input{width:18px;height:18px;accent-color:var(--ink)}
 .relart .none{padding:12px;color:var(--mute)}
 .addon .btns{margin-top:12px}.addon .field{margin-top:14px}
-:is(#appAdd,#lbAdd) form{margin-top:14px}:is(#appAdd,#lbAdd) form p{margin:0;font-size:14px}:is(#appAdd,#lbAdd) a{color:inherit}:is(#appAdd,#lbAdd) .stats{margin:14px 0 0;font-size:14px}:is(#appAdd,#lbAdd) :is(.btns[hidden],.stats:empty){display:none}
+:is(#appAdd,#lbAdd,#lfAdd) form{margin-top:14px}:is(#appAdd,#lbAdd,#lfAdd) form p{margin:0;font-size:14px}:is(#appAdd,#lbAdd,#lfAdd) a{color:inherit}:is(#appAdd,#lbAdd,#lfAdd) .stats{margin:14px 0 0;font-size:14px}:is(#appAdd,#lbAdd,#lfAdd) :is(.btns[hidden],.stats:empty){display:none}
 #appLic summary{list-style:none}#appLic summary::-webkit-details-marker{display:none}
 #appLic pre{margin:14px 0 0;max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12.5px;color:var(--mute)}
 .rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
@@ -649,6 +649,21 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
         </form>
         <p class="stats" id="lbSay" role="status"></p>
         <div class="btns" id="lbBtns"><button class="btn ghost" id="lbEdit">Cambiar de cuenta</button></div>
+       </div>
+      </section>
+      <section class="addon" id="lfAdd" hidden>
+       <label class="sw"><input type="checkbox" id="lfOn"><span aria-hidden="true"></span>Last.fm</label>
+       <p>Apunta lo que oyes en tu cuenta de Last.fm: el título, el artista, el disco y la hora. También lo que oíste en el celular, cuando se sincroniza.</p>
+       <div id="lfBody" hidden>
+        <form id="lfForm">
+         <p><a href="https://www.last.fm/api/account/create">Crea una clave en la página de Last.fm</a> y pega aquí los dos datos que te da. Para crearla, Last.fm pide una cuenta Pro; si ya tienes una clave, usa esa.</p>
+         <input class="field" name="key" placeholder="Clave (API key)" aria-label="Clave (API key)" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+         <input class="field" name="secret" type="password" placeholder="Secreto (shared secret)" aria-label="Secreto (shared secret)" autocomplete="off" spellcheck="false" required>
+         <div class="btns"><button class="btn">Conectar</button></div>
+        </form>
+        <p class="stats" id="lfSay" role="status"></p>
+        <div class="btns" id="lfWait" hidden><button class="btn" id="lfDone">Ya le di permiso</button><button class="btn ghost" id="lfAgain">Abrir la página otra vez</button></div>
+        <div class="btns" id="lfBtns" hidden><button class="btn ghost" id="lfEdit">Cambiar de cuenta</button></div>
        </div>
       </section>
       <section class="addon" id="isle" hidden>
@@ -1153,7 +1168,7 @@ $('#pcEdit').addEventListener('click',()=>{pc.edit=true;pc.now(pc.st);$('#pcForm
 function pcFill(url){const [host,key]=url.replace(/^\w+:\/\//,'').split('#'),f=$('#pcForm');pc.edit=true;setView('set');pc.now(pc.st);
  f.url.value=host.replace(/\/$/,'');f.key.value=decodeURIComponent(key||'');f.scrollIntoView({block:'center'})}
 /* lo que se escucha, en la cuenta de ListenBrainz. En la computadora también se lee lo de antes, y al terminar cambian los conteos */
-if(!APP){$('#deskAdd').append($('#lbAdd'));
+if(!APP){$('#deskAdd').append($('#lbAdd'),$('#lfAdd'));$('#lfAdd').hidden=false;
  $('#lbForm a').addEventListener('click',async e=>{e.preventDefault();const u=e.target.href;if(!(await api('/api/listenbrainz/page',{}).catch(()=>({}))).ok)open(u,'_blank','noopener')})}
 const lb=addon('/api/listenbrainz',(s,a,was)=>{const f=$('#lbForm');if(!APP&&(s.busy||s.reading))setTimeout(a.load,700);if(was.reading&&!s.reading){loadLibrary();loadLists()}
  if(s.user&&(!was.user||was.busy&&!s.busy&&!s.error))f.reset();
@@ -1162,6 +1177,17 @@ const lb=addon('/api/listenbrainz',(s,a,was)=>{const f=$('#lbForm');if(!APP&&(s.
 $('#lbOn').addEventListener('change',e=>{lb.edit=false;lb.set('config',{enabled:e.target.checked})});
 $('#lbForm').addEventListener('submit',e=>{e.preventDefault();lb.set('config',{token:e.target.token.value.trim()})});
 $('#lbEdit').addEventListener('click',()=>{lb.edit=true;lb.now(lb.st);$('#lbForm').token.focus()});
+/* lo mismo en Last.fm, desde la computadora. Se conecta en dos pasos: la clave, y dar permiso en su página */
+const lf=addon('/api/lastfm',(s,a,was)=>{const f=$('#lfForm');if(s.busy)setTimeout(a.load,700);if(s.user&&!was.user)f.reset();
+ const wait=s.allow&&!a.edit,form=!wait&&(!s.user||a.edit);$('#lfOn').checked=s.enabled;$('#lfBody').hidden=!s.enabled;f.hidden=!form;$('#lfWait').hidden=!wait;$('#lfBtns').hidden=form||wait;
+ f.querySelector('button').disabled=$('#lfDone').disabled=s.busy;
+ $('#lfSay').textContent=s.busy?tr('Conectando…'):[wait&&!s.error&&tr('Dale permiso a Surco en la página que se abrió y vuelve aquí.'),s.user&&tr`Conectado como ${s.user}.`,s.error,s.waiting&&many(s.waiting,'1 canción espera a que se pueda mandar.','{0} canciones esperan a que se puedan mandar.')].filter(Boolean).join(' ')});
+$('#lfOn').addEventListener('change',e=>{lf.edit=false;lf.set('config',{enabled:e.target.checked})});
+$('#lfForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;lf.set('config',{key:f.key.value.trim(),secret:f.secret.value.trim()})});
+$('#lfForm a').addEventListener('click',async e=>{e.preventDefault();const u=e.target.href;if(!(await api('/api/lastfm/page',{}).catch(()=>({}))).ok)open(u,'_blank','noopener')});
+$('#lfDone').addEventListener('click',()=>lf.set('allowed',{}));
+$('#lfAgain').addEventListener('click',()=>api('/api/lastfm/allow',{}));
+$('#lfEdit').addEventListener('click',()=>{lf.edit=true;lf.now(lf.st);$('#lfForm').key.focus()});
 const addons=()=>{pc.load();lb.load()};
 /* la canción en la barra de estado, desde Android 16: la app la manda y pide el permiso; aquí se enciende y se dice qué falta */
 function isle(m){const miss={permiso:tr('Falta que le permitas a Surco mandar notificaciones.'),ajustes:tr('Quizá solo la veas entre tus notificaciones: Android no deja que Surco la suba junto a la hora. Si este dispositivo puede, la opción está en sus ajustes.')}[m.estado];
@@ -1632,7 +1658,7 @@ function drawSet(){if(APP){addons();drawTree();return}drawDirs();drawM3u();$('#s
  $('#updOn').checked=upd.enabled;$('#updAuto').checked=upd.auto;$('#updBody').hidden=!upd.enabled;updStat();
  $('#relOn').checked=rel.enabled;$('#relBody').hidden=!rel.enabled;if(rel.enabled)drawRelArt();
  $('#lnOn').checked=lyNet.enabled;$('#lnEmbed').checked=lyNet.embed;$('#lnBody').hidden=!lyNet.enabled;
- $('#mtOn').checked=meta.enabled;$('#mtMb').checked=!!meta.mb;$('#mtBody').hidden=!meta.enabled;subLoad();farLoad();lb.load()}
+ $('#mtOn').checked=meta.enabled;$('#mtMb').checked=!!meta.mb;$('#mtBody').hidden=!meta.enabled;subLoad();farLoad();lb.load();lf.load()}
 $('#setBtn').addEventListener('click',()=>setView(view==='set'?before:'set'));
 function setView(v){if(!['shelf','pile','lists','news','meta','set'].includes(v)||v==='news'&&!rel.enabled||v==='meta'&&!meta.enabled)v='shelf';
  if(v==='set'&&view!==v)before=view;view=v;$$('.top [data-v]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
