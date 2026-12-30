@@ -70,6 +70,8 @@ class Library(private val store: Store, private val files: Files, private val ch
 
     private fun build() = Shelf(assemble(store.songs().filter { counts(it.path) }, files.roots, files.nameless, store.faces().filterValues { it }.keys))
 
+    private fun keys(s: Shelf) = s.tracks.values.associate { it.song.path to it.pk }
+
     // ---------- qué carpetas cuentan
     private fun counts(path: String) = folders.on(parent(path))
     private fun sheets() = files.lists().filter { counts(it.path) }
@@ -175,6 +177,7 @@ class Library(private val store: Store, private val files: Files, private val ch
             val music = todo.isNotEmpty() || gone.isNotEmpty() || stale
             stale = false
             news = music || synchronized(this) { lists != null && sources != sheets }
+            val was = if (todo.any { it.path in known }) keys(shelf()) else emptyMap()
             val pool = Executors.newFixedThreadPool(READERS)
             try {
                 for (some in todo.chunked(100)) {
@@ -186,6 +189,10 @@ class Library(private val store: Store, private val files: Files, private val ch
             }
             if (gone.isNotEmpty()) store.forget(gone, gone.mapTo(HashSet(), ::parent) - (known.keys - gone.toSet()).mapTo(HashSet(), ::parent))
             val fresh = if (music) build() else null // mientras se arma, los demás siguen con la de antes
+            if (fresh != null && was.isNotEmpty()) {
+                val now = keys(fresh)
+                store.follow(was.entries.filter { (p, k) -> p in now && k !in fresh.byKey }.associate { (p, k) -> k to now.getValue(p) })
+            }
             if (news) synchronized(this) {
                 if (fresh != null) shelf = fresh
                 lists = null

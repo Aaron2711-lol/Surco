@@ -679,6 +679,36 @@ def reindex(p):
     STATE["version"] += 1
 
 
+def path_keys(con=None):
+    """La clave de cada archivo: {ruta: «artista|disco|título»}."""
+    return {t["path"]: t["pk"] for t in assemble(con, [LocalSource([], con)])[2].values()}
+
+
+def follow_keys(was, con=None):
+    """A una canción que ya se conocía le cambiaron las etiquetas, y con ellas su clave: sus listas y sus reproducciones se van con ella.
+    was: las claves de antes. Si otra canción se sigue llamando así, lo que había es de esa."""
+    con, now = con or CON, path_keys(con)
+    still = set(now.values())
+    moved = {}
+    for p in sorted(was):
+        if p in now and was[p] not in still:
+            moved.setdefault(was[p], now[p])
+    if not moved:
+        return
+    with DBLOCK:
+        for old, new in moved.items():
+            con.execute("INSERT INTO plays SELECT ?,n,last FROM plays WHERE key=? ON CONFLICT(key) DO UPDATE SET n=n+excluded.n,last=MAX(last,excluded.last)", (new, old))
+            con.execute("DELETE FROM plays WHERE key=?", (old,))
+            con.execute("UPDATE OR REPLACE sug_no SET key=? WHERE key=?", (new, old))
+        for (pid,) in con.execute("SELECT DISTINCT playlist_id FROM playlist_items").fetchall():
+            items = [r[0] for r in con.execute("SELECT track_key FROM playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+            new = list(dict.fromkeys(moved.get(k, k) for k in items))
+            if new != items:
+                con.execute("DELETE FROM playlist_items WHERE playlist_id=?", (pid,))
+                con.executemany("INSERT INTO playlist_items VALUES(?,?,?)", [(pid, i, k) for i, k in enumerate(new)])
+        con.commit()
+
+
 def flush(batch, con=None):
     if not batch:
         return
@@ -852,6 +882,7 @@ class LocalSource(Source):
         def work(x):
             return track_row(*x)
 
+        was = path_keys(con) if any(x[0] in known for x in todo) else None
         batch = []
         with ThreadPoolExecutor(max_workers=8) as ex:
             for row in ex.map(work, todo, chunksize=16):
@@ -871,6 +902,8 @@ class LocalSource(Source):
                 rows.append((d, os.path.join(d, names[0])))
             con.executemany("INSERT OR REPLACE INTO images VALUES(?,?)", rows)
             con.commit()
+        if was:
+            follow_keys(was, con)
         lost = [d for d in lost if any(p.startswith(d.rstrip("/\\") + os.sep) for p in known)]
         if lost:
             STATE["error"] = tr("no pude leer {0}. Conservé sus discos; revisa que esté conectada.", ", ".join(lost))
@@ -2772,7 +2805,7 @@ def meta_apply(items):
     Devuelve el id del lote."""
     known = {t["path"] for t in here_only()}
     batch = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
-    fails, first = 0, ""
+    fails, first, was = 0, "", path_keys()
     META.update(done=0, total=len(items), error="")
     try:
         for it in items:
@@ -2804,6 +2837,7 @@ def meta_apply(items):
                 first = first or f"{os.path.basename(str(path))}: {msg}"
             META["done"] += 1
     finally:
+        follow_keys(was)
         if fails:
             META["error"] = (tr("1 archivo no se pudo cambiar.") if fails == 1 else tr("{0} archivos no se pudieron cambiar.", fails)) + " " + first
         META["last_batch"] = batch
@@ -2814,7 +2848,7 @@ def meta_undo(batch):
     """Vuelve a poner los valores de antes en cada archivo del lote que siga como Surco lo dejó."""
     with DBLOCK:
         rows = [dict(r) for r in CON.execute("SELECT * FROM meta_undo WHERE batch=?", (batch,))]
-    restored = skipped = 0
+    restored, skipped, was = 0, 0, path_keys()
     for r in rows:
         try:
             after = json.loads(r["after"])
@@ -2826,6 +2860,7 @@ def meta_undo(batch):
             restored += 1
         except Exception:
             skipped += 1
+    follow_keys(was)
     with DBLOCK:
         CON.execute("DELETE FROM meta_undo WHERE batch=?", (batch,))
         CON.commit()

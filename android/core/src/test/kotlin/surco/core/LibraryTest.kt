@@ -45,6 +45,29 @@ class LibraryTest {
         assertTrue("Tema 1" !in titles() && "Tema 5" !in titles() && "Tema 2" in titles())
     }
 
+    @Test fun aSongKeepsItsListsWhenItsTagsChange() {
+        val all = library.shelf().tracks.values
+        val one = all.first { it.song.path.endsWith("Verano/1.mp3") }
+        val old = one.pk
+        val other = all.first { it.song.path.startsWith(File(root, "Los Faros").path) }.pk
+        val list = store.create("L", listOf(other, old))
+        repeat(3) { store.played(old, 5.0) }
+        store.share(listOf(Shared(old, 0, 3)))
+        store.settle(list, Twin(list.id, "x", "y", "L", "L", list.items, list.items))
+        // otro archivo en el mismo lugar, con otro título
+        File(root, "Compilados/Verano/1.mp3").run {
+            writeBytes(File(source, "Compilados/Verano/1.mp3").readBytes().let { b -> String(b, Charsets.ISO_8859_1).replace("Tema 1", "Tema X").toByteArray(Charsets.ISO_8859_1) })
+            setLastModified(1_000_000)
+        }
+        library.scan()
+        val new = library.shelf().tracks.values.first { it.song.path == one.song.path }.pk
+        assertTrue(new != old, new)
+        assertEquals(listOf(other, new), store.playlist(list.id).items)
+        assertEquals(mapOf(new to 3), store.plays())
+        assertEquals(mapOf(new to 3), store.shared())
+        assertEquals(listOf(other, new) to listOf(other, new), store.twins().single().let { it.items to it.farItems })
+    }
+
     @Test fun aMissingCardKeepsItsMusic() {
         folder.away = File(root, "Los Faros").path
         library.scan()

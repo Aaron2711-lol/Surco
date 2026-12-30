@@ -187,6 +187,21 @@ class Store(private val sql: Sql, private val now: () -> Double = { System.curre
         }
     }
 
+    /** A unas canciones les cambiaron las etiquetas, y con ellas su clave: sus listas y sus reproducciones se van con ellas. moved: {antes: ahora}. */
+    fun follow(moved: Map<String, String>) = sql.atomic {
+        for ((old, new) in moved) {
+            for (t in listOf("plays", "heard")) {
+                sql.run("INSERT INTO $t SELECT ?,n,last FROM $t WHERE key=? ON CONFLICT(key) DO UPDATE SET n=n+excluded.n,last=MAX(last,excluded.last)", new, old)
+                sql.run("DELETE FROM $t WHERE key=?", old)
+            }
+            sql.run("INSERT INTO shared SELECT ?,n FROM shared WHERE key=? ON CONFLICT(key) DO UPDATE SET n=n+excluded.n", new, old)
+            sql.run("DELETE FROM shared WHERE key=?", old)
+        }
+        fun List<String>.now() = map { moved[it] ?: it }.distinct()
+        for (l in playlists()) if (l.items.now() != l.items) fill(l.id, l.items.now())
+        for (t in twins()) sql.run("UPDATE twins SET items=?,far_items=? WHERE list=?", "${JSONArray(t.items.now())}", "${JSONArray(t.farItems.now())}", t.list)
+    }
+
     // ---------- lo que comparte con la computadora
     /** Las listas que están en los dos lados, y cómo quedó cada una la última vez. */
     fun twins() = sql.query("SELECT list,far,made,name,far_name,items,far_items FROM twins") { r ->
