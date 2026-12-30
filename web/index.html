@@ -86,6 +86,8 @@ body.has-bar .app,.rec{padding-bottom:var(--barh)}
 .spine:hover,.spine:focus-visible{transform:rotate(180deg) translateY(12px)}
 .spine.dim{opacity:.18}
 .ghost .spine{cursor:default;pointer-events:none}
+.hits{flex:none;max-height:46%;overflow-y:auto;padding:14px max(2.5vw,16px) 6px;border-bottom:1px solid var(--line)}.hits[hidden],.wall:is(.listed,.newsed,.metaed,.setted)>.hits{display:none}
+.hits h3{display:flex;align-items:baseline;gap:8px;margin:0 0 6px;font-size:15px}.hits h3 span{color:var(--mute);font-weight:400}.hits .pli li{grid-template-columns:40px minmax(0,1fr) auto auto}.hits .btn{margin:6px 0}
 .pile{flex:1;overflow-y:auto;padding:22px max(2.5vw,16px) 30px;display:none}
 .wall.piled .shelf{display:none}.wall.piled .pile{display:block}
 .pile h3{font:700 14px/1 Archivo,sans-serif;margin:18px 0 8px}
@@ -331,7 +333,9 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 .relart .none{padding:12px;color:var(--mute)}
 .addon .btns{margin-top:12px}.addon .field{margin-top:14px}
 :is(#appAdd,#lbAdd,#lfAdd) form{margin-top:14px}:is(#appAdd,#lbAdd,#lfAdd) form p{margin:0;font-size:14px}:is(#appAdd,#lbAdd,#lfAdd) a{color:inherit}:is(#appAdd,#lbAdd,#lfAdd) .stats{margin:14px 0 0;font-size:14px}:is(#appAdd,#lbAdd,#lfAdd) :is(.btns[hidden],.stats:empty){display:none}
-#appLic summary{list-style:none}#appLic summary::-webkit-details-marker{display:none}
+#appLic summary,#changes summary{list-style:none}#appLic summary::-webkit-details-marker,#changes summary::-webkit-details-marker{display:none}
+#changes{margin-bottom:12px}#changes h4{margin:18px 0 6px;font-size:15px}#changes ul{margin:0;padding-left:18px}#changes li{margin:4px 0}
+.toast button{margin-left:12px;text-decoration:underline;font-weight:700;pointer-events:auto}
 #appLic pre{margin:14px 0 0;max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12.5px;color:var(--mute)}
 .rels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .rels li{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
@@ -543,7 +547,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
 <div class="app">
  <header class="top">
   <button class="round" id="sideBtn" aria-label="Menú de Surco" aria-controls="side" aria-expanded="false"><svg class="spiral logo" viewBox="0 0 120 120" aria-hidden="true"><path class="g0"/><circle class="nd" cx="60" cy="60" r="11"/></svg></button>
-  <input class="search" id="q" type="search" placeholder="Buscar disco o artista" aria-label="Buscar disco o artista">
+  <input class="search" id="q" type="search" placeholder="Buscar en tu música" aria-label="Buscar disco, artista o canción">
   <button class="round" id="findBtn" aria-label="Buscar"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5"/><path d="M11.4 11.4 16 16"/></svg></button>
   <div class="seg" role="group" aria-label="Ordenar" id="sort">
    <button data-s="genre" aria-pressed="true">Género</button><button data-s="artist" aria-pressed="false">Artista</button><button data-s="az" aria-pressed="false">A–Z</button><button data-s="plays" aria-pressed="false">Más escuchados</button>
@@ -578,6 +582,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
   </div>
  </aside>
  <main class="wall" id="wall">
+  <section class="hits" id="hits" aria-label="Canciones" hidden></section>
   <div class="shelf" id="shelf"></div>
   <div class="pile" id="pile"></div>
   <div class="lists" id="lists"></div>
@@ -676,6 +681,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
       <p>Cada pista suena desde el archivo original, sin recomprimir. Los lomos se engrosan con las pistas del disco y con las veces que lo escuchas. Surco solo lee tus archivos: los modifica únicamente si apruebas un cambio en un complemento.</p>
       <p class="stats" id="ffNote" hidden>Instala ffmpeg para escuchar tus discos ALAC: Surco los convierte a FLAC, sin pérdida.</p>
       <p id="ver"></p>
+      <details class="fold" id="changes"><summary class="btn ghost">Qué cambió</summary><div></div></details>
       <details id="appLic" hidden><summary class="btn ghost">Licencias</summary><pre tabindex="0"></pre></details>
      </section>
     </div>
@@ -865,7 +871,8 @@ async function loadLibrary(){const d=await fetch('/api/library').then(r=>r.json(
 
 /* ---------- estante ---------- */
 const shelf=$('#shelf'),pile=$('#pile'),wall=$('#wall');
-function groups(){const list=albums.filter(al=>!query||(al.title+' '+al.artist+' '+al.genre).toLowerCase().includes(query));
+const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/[‘’]/g,"'").replace(/‐/g,'-').toLowerCase(); /* «cancion» encuentra «Canción» */
+function groups(){const q=plain(query),list=albums.filter(al=>!q||plain(al.title+' '+al.artist+' '+al.genre).includes(q));
  const byArt=(a,b)=>a.artist.localeCompare(b.artist,'es',{sensitivity:'base'})||(a.year||'').localeCompare(b.year||'')||a.title.localeCompare(b.title,'es');
  const letter=s=>{const c=s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/^(the|el|la|los|las)\s+/i,'').charAt(0).toUpperCase();return/[A-Z]/.test(c)?c:'#'};
  const g=new Map,add=(n,al)=>(g.get(n)||g.set(n,[]).get(n)).push(al);
@@ -877,7 +884,20 @@ function groups(){const list=albums.filter(al=>!query||(al.title+' '+al.artist+'
 const width=al=>Math.round(Math.min(48,15+Math.min(al.tracks.length,22)*.95+Math.log2(1+alPlays(al))*3.2));
 const spine=al=>{const c=al.color||al.fb;return`<button class="spine" data-id="${al.idx}" style="--c:${c};--fg:${fgOf(c)};--w:${width(al)}px" aria-label="${esc(tr`${al.title}, de ${al.artist}`)}"><span>${esc(al.title)}</span><i>${esc(al.artist)}</i></button>`};
 const slab=al=>{const c=al.color||al.fb;return`<button class="slab" data-id="${al.idx}" style="--c:${c};--fg:${fgOf(c)};--pw:${86+hash(al.title)%15}%"><b>${esc(al.title)}</b><i>${esc(al.artist)}</i></button>`};
-function render(){
+/* canciones que coinciden: todas las palabras, y al menos una en el título; si no, buscar un artista las daría todas. Primero las que empiezan así */
+const hitsEl=$('#hits'),HITS=5,HITS_ALL=200;let hits=[],hitsOpen=false;
+function findSongs(){const q=plain(query),W=q.split(/\s+/).filter(Boolean),out=[];if(q.length<2)return out;
+ for(const al of albums)for(const t of al.tracks){const ti=t.find??=plain(t.title),who=t.findBy??=plain((t.artist||'')+' '+al.artist);
+  if(W.some(w=>ti.includes(w))&&W.every(w=>ti.includes(w)||who.includes(w)))out.push({t,al,n:ti===q?0:ti.startsWith(q)?1:(' '+ti).includes(' '+q)?2:ti.includes(q)?3:4})}
+ return out.sort((a,b)=>a.n-b.n||(b.t.plays||0)-(a.t.plays||0)||a.t.title.localeCompare(b.t.title,'es'))}
+function drawHits(){hits=findSongs();hitsEl.hidden=!hits.length;if(!hits.length){hitsEl.innerHTML='';return}
+ const some=hits.slice(0,hitsOpen?HITS_ALL:HITS);
+ hitsEl.innerHTML=`<h3>${tr('Canciones')}<span>${num(hits.length)}</span></h3><ol class="pli">${some.map(({t,al},i)=>{const u=listCover(al);
+  return`<li data-tid="${t.id}" class="${cur&&cur.t.id===t.id?'now':''}"><span class="mc" style="background-color:${al.color||al.fb}${u?`;background-image:url('${u}')`:''}"></span><button class="plt" data-hit="${i}"><span>${esc(t.title)}</span><i>${esc((t.artist||al.artist)+' — '+al.title)}</i></button><time>${t.duration?fmtT(t.duration):''}</time><button class="more" data-hmore="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr`Más opciones para «${t.title}»`)}">${DOTS}</button></li>`}).join('')}</ol>${hits.length>HITS?`<button class="btn ghost" data-hall aria-expanded="${hitsOpen}">${hitsOpen?tr('Ver menos'):tr('Ver más canciones')}</button>`:''}`}
+hitsEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.hall!==undefined){hitsOpen=!hitsOpen;drawHits();hitsEl.querySelector('[data-hall]').focus({preventScroll:true});return}
+ const {t,al}=hits[+(d.hit??d.hmore)];if(d.hmore)trackMenu(b,al,t);else playAlbum(al,al.tracks.indexOf(t))});
+function render(){drawHits();
  if(!albums.length){ghost();return}
  shelf.style.opacity='';$('#drop').hidden=true;
  const G=groups();
@@ -1370,7 +1390,7 @@ function drawListDetail(){const pl=plById(openList);if(!pl){openList=null;drawLi
   <div class="${sugs&&sugOn&&n?'plcols':''}">${sugs&&sugOn?sugPanel():''}<div>
   ${n?`<p class="hint" id="plHint">${own?`<span class="tap">${tr('Mantén presionada una pista y arrástrala para cambiar el orden.')}</span><span class="mouse">${tr('Arrastra las pistas para cambiar el orden, o enfoca el asa y usa las flechas ↑ ↓.')}</span>`:pl.auto?tr('Se arma sola con las canciones que más has escuchado.'):tr`Viene del archivo «${esc(pl.archivo)}» y cambia con él.`+(pl.faltan?' '+many(pl.faltan,'Falta 1 pista que no está aquí.','Faltan {0} pistas que no están aquí.'):'')}</p><ol class="pli${n>300?' big':''}" id="pli" aria-describedby="plHint">${pl.items.map(row).join('')}</ol><div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>${tr('surco de salida')}</span></div>`
    :`<div class="lye"><div><span class="mini" aria-hidden="true"></span><h3>${tr('Esta caja está vacía')}</h3><p>${tr('Abre un disco y usa el menú ⋯ de una pista, o «Agregar a lista», para llenarla.')}</p></div></div>`}</div></div>`}
-function markList(){$$('#pli li[data-tid],#sug li').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
+function markList(){$$('#pli li[data-tid],#sug li,#hits li').forEach(li=>li.classList.toggle('now',!!cur&&li.dataset.tid===cur.t.id))}
 function openPl(id){openList=id;listNote='';sug=sugDone=null;sugSkip=sugAsk=0;sugNew=new Set;if(!APP&&id&&sugAll[id])sug={...sugAll[id],id};drawLists();sugLoad();listsEl.scrollTop=0;const h=$('#plT');if(h)h.focus({preventScroll:true})}
 function playList(pl,pos,shuffle){const rows=pl.items.map((k,p)=>({p,x:pkMap.get(k)})).filter(r=>r.x);if(!rows.length)return;
  let items=rows.map(r=>r.x),start=Math.max(0,rows.findIndex(r=>r.p===pos));
@@ -1417,7 +1437,7 @@ listsEl.addEventListener('drop',e=>{const li=e.target.closest('#pli li');if(drag
 listsEl.addEventListener('dragend',()=>{dragFrom=-1;clearOver();$$('#pli .dragging').forEach(x=>x.classList.remove('dragging'))});
 
 /* ---------- carpetas y escaneo ---------- */
-let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),4500)}
+let toastT;function toast(m,does,fn){const t=$('#toast');t.textContent=m;if(does){const b=document.createElement('button');b.textContent=does;b.onclick=()=>{t.classList.remove('show');fn()};t.append(b)}t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),does?12000:4500)}
 let dirs=[];
 function drawDirs(){$('#dirs').innerHTML=dirs.length?dirs.map((d,i)=>`<li><code>${esc(d)}</code><button class="round" data-rm="${i}" aria-label="${tr('Quitar carpeta')}"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button></li>`).join(''):`<li class="none">${tr('Todavía no hay carpetas.')}</li>`}
 async function setDirs(list){const r=await api('/api/dirs',{dirs:list});if(r.error){toast(r.error);return false}dirs=list;drawDirs();poll();return true}
@@ -1516,9 +1536,19 @@ $('#lyAct').addEventListener('click',async e=>{const b=e.target.closest('button'
  else if(b.matches('[data-lyall]')){const r=await api('/api/lyricsnet/batch',{ids:cur.al.tracks.map(t=>t.id)});if(r.error){toast(r.error);return}lyNet=r;lnWas=true;lyActs();setTimeout(lnLoad,1500)}});
 
 /* ---------- complemento: actualizaciones (apagado por defecto; quien consulta GitHub es el servidor) ---------- */
+/* lo que trajo cada versión, sin internet. Solo lo que nota quien lo usa; lo más nuevo arriba */
+const CHANGES=[['1.7.0',[tr('El buscador también encuentra canciones por su título, y ya no importan los acentos.'),tr('Qué cambió: esta lista, y un aviso cuando Surco se actualiza.'),tr('Last.fm, en la computadora: apunta lo que oyes en tu cuenta.'),tr('Ventana propia en Linux aunque no tengas Chromium ni Firefox.')]],
+ ['1.6.0',[tr('Música de otro servidor: Navidrome, otro compatible con Subsonic u otro Surco, en tu mismo estante.'),tr('Ventana propia también con Firefox.'),tr('Las listas muy largas abren más rápido.')]],
+ ['1.5.0',[tr('Sugerencias para completar cada lista, en la computadora.')]],
+ ['1.4.0',[tr('La barra de avance tiene la forma de la canción, y hay agujas de volumen, en la computadora.')]],
+ ['1.3.0',[tr('Surco para Android y para relojes con Wear OS.'),tr('La lista «Más escuchadas» y ListenBrainz.'),tr('Tema claro u oscuro, y Surco en inglés.')]]];
+$('#changes div').innerHTML=CHANGES.map(([v,L])=>`<h4>${v}</h4><ul>${L.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('');
+/* avisa una vez por versión. Quien lo abre por primera vez no actualizó nada: no tiene nada guardado */
+function showChanges(){try{const was=localStorage.getItem('surco.ver'),old=was||VIEW0;localStorage.setItem('surco.ver',VER);
+ if(old&&was!==VER&&CHANGES.some(c=>c[0]===VER))toast(tr`Surco se actualizó a la ${VER}.`,tr('Ver qué cambió'),()=>{setView('set');$('#changes').open=true;$('#changes').scrollIntoView({block:'center'})})}catch(e){}}
 let upd={enabled:false,auto:false,state:'idle'},VER='',updT,idleSince=Date.now(),notesOpen=false;
 try{if(!APP&&!localStorage.getItem('surco.addonsSeen'))$('#setBtn').classList.add('dot')}catch(e){}
-async function updLoad(){try{upd=await fetch('/api/update').then(r=>r.json())}catch(e){return}if(!VER){VER=upd.version;$('#ver').textContent=tr`Versión ${VER}`}updDraw();clearTimeout(updT);
+async function updLoad(){try{upd=await fetch('/api/update').then(r=>r.json())}catch(e){return}if(!VER){VER=upd.version;$('#ver').textContent=tr`Versión ${VER}`;showChanges()}updDraw();clearTimeout(updT);
  if(upd.state==='downloading'||upd.checking)updT=setTimeout(updLoad,800);else if(upd.enabled)updT=setTimeout(updLoad,upd.auto&&upd.state==='ready'?15000:600000);
  if(upd.state==='ready'&&updWant){updWant=false;updApply()}
  if(upd.latest&&upd.enabled){let k='';try{k=localStorage.getItem('surco.updNotified')}catch(e){}if(k!==upd.latest){try{localStorage.setItem('surco.updNotified',upd.latest)}catch(e){}
@@ -1664,12 +1694,12 @@ function setView(v){if(!['shelf','pile','lists','news','meta','set'].includes(v)
  if(v==='set'&&view!==v)before=view;view=v;$$('.top [data-v]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
  wall.classList.toggle('piled',v==='pile');wall.classList.toggle('listed',v==='lists');wall.classList.toggle('newsed',v==='news');wall.classList.toggle('metaed',v==='meta');wall.classList.toggle('setted',v==='set');$('#sort').hidden=$('#sortBtn').hidden=v!=='shelf'&&v!=='pile';
  if(v==='news')drawNews();if(v==='meta')drawMeta();if(v==='set')drawSet();
- const ph=v==='lists'?tr('Buscar lista'):tr('Buscar disco o artista');$('#q').placeholder=ph;$('#q').setAttribute('aria-label',ph);
+ const l=v==='lists';$('#q').placeholder=l?tr('Buscar lista'):tr('Buscar en tu música');$('#q').setAttribute('aria-label',l?tr('Buscar lista'):tr('Buscar disco, artista o canción'));
  if(v==='lists'){drawLists();loadLists()}if(v!=='set')try{localStorage.setItem('surco.view',v)}catch(e){}}
 $('#sort').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSort(b.dataset.s);render()}});
 $('#sortBtn').addEventListener('click',e=>openMenu(e.currentTarget,[{head:tr('Ordenar por')},...$$('#sort button').map(b=>({label:b.textContent,fn:()=>{setSort(b.dataset.s);render();shelf.scrollTo(0,0);pile.scrollTop=0}}))]));
 $('#view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
-let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();if(view==='set')setView(before==='pile'?before:'shelf');render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim().toLowerCase();if(view==='set')setView(before==='pile'?before:'shelf');hitsOpen=false;hitsEl.scrollTop=0;render();if(view==='lists'&&openList===null)drawLists();if(view==='meta')drawMeta()},120)});
 $('#bPlay').innerHTML=PLAY;$('#rPlay').innerHTML=PLAY;
 $('#findBtn').addEventListener('click',()=>{const q=$('#q');q.classList.add('on');q.focus();q.classList.remove('on')});
 setSort(sortMode);setView(view);ghost();pose();grow(true);

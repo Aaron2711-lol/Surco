@@ -1,4 +1,4 @@
-"""La ventana: Chromium y parecidos; si no hay, Firefox sin barras; si tampoco, el navegador de siempre."""
+"""La ventana: Chromium y parecidos; si no hay, Firefox sin barras; si tampoco, el motor web del sistema, en Linux; y si no, el navegador de siempre."""
 import os, tempfile, unittest
 from pathlib import Path
 from unittest import mock
@@ -8,9 +8,9 @@ URL = "http://127.0.0.1:8642/"
 
 
 class Window(unittest.TestCase):
-    def open(self, chromium, firefox, **popen):
+    def open(self, chromium, firefox, webkit=None, **popen):
         with mock.patch.object(surco, "find_browser", lambda: chromium), mock.patch.object(surco, "find_firefox", lambda: firefox), \
-             mock.patch.object(surco.subprocess, "Popen", **popen) as run, mock.patch.object(surco.webbrowser, "open") as web:
+             mock.patch.object(surco, "find_webkit", lambda: webkit), mock.patch.object(surco.subprocess, "Popen", **popen) as run, mock.patch.object(surco.webbrowser, "open") as web:
             surco.open_window(URL)
         return [c.args[0] for c in run.call_args_list], web.called
 
@@ -26,6 +26,19 @@ class Window(unittest.TestCase):
         prefs = (prof / "user.js").read_text("utf-8")
         self.assertIn('user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);', prefs)
         self.assertIn('user_pref("media.autoplay.default", 0);', prefs)
+
+    def test_the_web_engine_of_the_system(self):
+        (cmd,), web = self.open(None, None, "/x/python3")
+        self.assertEqual((cmd[0], cmd[2], cmd[3], web), ("/x/python3", surco.GTK_WINDOW, URL, False))
+        compile(surco.GTK_WINDOW, "ventana", "exec")
+
+    def test_the_python_of_the_system_does_not_get_our_libraries(self):
+        with mock.patch.dict(os.environ, {"LD_LIBRARY_PATH": "/tmp/_MEI", "LD_LIBRARY_PATH_ORIG": "/suya"}):
+            self.assertEqual(surco.own_env()["LD_LIBRARY_PATH"], "/tmp/_MEI")
+            with mock.patch.object(surco.sys, "frozen", True, create=True):
+                self.assertEqual(surco.own_env()["LD_LIBRARY_PATH"], "/suya")
+                del os.environ["LD_LIBRARY_PATH_ORIG"]
+                self.assertNotIn("LD_LIBRARY_PATH", surco.own_env())
 
     def test_otherwise_the_usual_browser(self):
         self.assertEqual(self.open(None, None), ([], True))

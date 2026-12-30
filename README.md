@@ -20,7 +20,7 @@ Surco es un reproductor para **la música que ya tienes en tu computadora**: arc
 6. [La pila](#parte-6--la-pila)
 7. [Listas de reproducción](#parte-7--listas-de-reproducción)
 8. [Configuración](#parte-8--configuración): tema claro u oscuro, carpetas de música, copia de tus listas e idioma
-9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, música de otro servidor, lanzamientos nuevos, letras de internet y ListenBrainz
+9. [Complementos](#parte-9--complementos): actualizaciones, revisar metadatos, servidor para otras apps, música de otro servidor, lanzamientos nuevos, letras de internet, ListenBrainz y Last.fm
 10. [En el celular y en el reloj](#parte-10--en-el-celular-y-en-el-reloj): las apps para Android y Wear OS
 11. [Teclas](#parte-11--teclas)
 12. [Si algo sale mal](#si-algo-sale-mal)
@@ -81,7 +81,7 @@ chmod +x Surco-linux-x86_64
 
 ### Lo que necesitas tener
 
-- **Un navegador.** Surco se ve dentro de una ventana de navegador. Si tienes Chrome, Edge, Brave, Vivaldi, Chromium o Firefox, se abre en una ventana propia, sin barra de direcciones. Windows ya trae Edge. En una Mac que solo tenga Safari, se abre en una pestaña.
+- **Un navegador.** Surco se ve dentro de una ventana de navegador. Si tienes Chrome, Edge, Brave, Vivaldi, Chromium o Firefox, se abre en una ventana propia, sin barra de direcciones. Windows ya trae Edge. En Linux sin ninguno de ellos, Surco usa el motor web del sistema (WebKitGTK), si está instalado. En una Mac que solo tenga Safari, se abre en una pestaña.
 - **Tu música en carpetas.** En tu disco, en un disco externo o en una nube que aparezca como carpeta (por ejemplo OneDrive).
 - **ffmpeg (opcional).** Todos los formatos suenan sin él, menos ALAC (el de Apple). También sirve para mandar canciones más ligeras y portadas reducidas a [otras apps](#servidor-para-otras-apps).
 
@@ -109,7 +109,7 @@ Cada barra de color es **un disco**, visto de lado como en un estante de verdad.
 | # | Qué es | Para qué sirve |
 | --- | --- | --- |
 | **1** | Volver a escanear | Si agregaste canciones nuevas y no aparecen, haz clic aquí. |
-| **2** | Buscar | Escribe el nombre de un disco o de un artista. |
+| **2** | Buscar | Escribe el nombre de un disco, un artista o una canción. Los acentos no importan. |
 | **3** | Ordenar | Agrupa los discos por **Género**, **Artista**, **A–Z** o **Más escuchados**. |
 | **4** | Vistas | **Estante** (esta), **Pila** ([Parte 6](#parte-6--la-pila)) y **Listas** ([Parte 7](#parte-7--listas-de-reproducción)). |
 | **5** | Configuración | El tema, tus carpetas de música y los complementos ([Parte 8](#parte-8--configuración)). El punto rojo indica que hay una recomendación. |
@@ -239,7 +239,7 @@ Haz clic en **Configuración**, arriba a la derecha. Para volver a tus discos, h
 | **2** | Tocadiscos | Las agujas de volumen, por si no las quieres. |
 | **3** | Carpetas de música | Dónde busca Surco tus canciones. |
 | **4** | Copia de tus listas | Para llevarlas a otro reproductor. |
-| **5** | Acerca de Surco | Qué versión tienes. |
+| **5** | Acerca de Surco | Qué versión tienes y **Qué cambió** en cada una. |
 | **6** | Complementos | Funciones extra que vienen apagadas ([Parte 9](#parte-9--complementos)). |
 
 ### Tema
@@ -411,6 +411,24 @@ Guarda tu historial en [ListenBrainz](https://listenbrainz.org), un servicio lib
 
 > **¿Qué envía?** El artista, el título, el disco, el número y la duración de cada canción que oyes, y a qué hora. Tu historial de ListenBrainz **es público**.
 
+### Last.fm
+
+Apunta lo que oyes en tu cuenta de [Last.fm](https://www.last.fm). Se conecta desde la computadora; lo que oyes en el celular se apunta cuando se sincroniza.
+
+Necesitas una **clave (API key)**. Desde el 1 de diciembre de 2026, Last.fm [pide una cuenta Pro para crear una nueva](https://support.last.fm/t/121188). Las que ya existían siguen apuntando sin Pro.
+
+**Paso 1.** Enciende **Last.fm** en Configuración y pega tu clave y tu secreto.
+
+**Paso 2.** Haz clic en **Conectar**. Se abre la página de Last.fm: dale permiso a Surco.
+
+**Paso 3.** Regresa a Surco y haz clic en **Ya le di permiso**.
+
+- Las canciones de 30 segundos o menos no se apuntan.
+- Sin internet, lo que oyes se guarda y se manda después.
+- Surco no lee tu historial de Last.fm, porque eso también pide una cuenta Pro.
+
+> **¿Qué envía?** El artista, el título, el disco, el número y la duración de cada canción que oyes, y a qué hora.
+
 ---
 
 ## Parte 10 · En el celular y en el reloj
@@ -510,7 +528,7 @@ Cierra Surco y borra su carpeta de datos (ver [Dónde guarda sus datos](#dónde-
 <details>
 <summary><b>Por qué está hecho así</b></summary>
 
-- **La ventana es de tu navegador, no de Electron.** Electron mete un Chromium completo en cada app, y la mayoría pasa de [100 MB](https://www.electronjs.org/docs/latest/why-electron). Surco pesa entre 10 y 24 MB porque usa el navegador que ya tienes, que además recibe sus parches de seguridad por su cuenta. **Lo que se pierde:** si no hay Chrome, Edge, Brave, Vivaldi, Chromium ni Firefox (una Mac con solo Safari, por ejemplo), se abre en una pestaña.
+- **La ventana es de tu navegador, no de Electron.** Electron mete un Chromium completo en cada app, y la mayoría pasa de [100 MB](https://www.electronjs.org/docs/latest/why-electron). Surco pesa entre 10 y 24 MB porque usa el navegador que ya tienes, que además recibe sus parches de seguridad por su cuenta. **Lo que se pierde:** si no hay ninguno de los compatibles (una Mac con solo Safari, por ejemplo), se abre en una pestaña.
 - **Una página para todo.** La computadora y el celular muestran la misma, así que un arreglo llega a los dos. El reloj tiene su propia pantalla, porque ahí no se pueden mostrar páginas.
 - **Python, sin paquetes externos.** Hay menos que actualizar y menos que se rompa con los años. A cambio, cosas como leer las etiquetas de cada formato están escritas aquí.
 - **SQLite para guardar tus datos.** Es un solo archivo en tu computadora: no hay que instalar ni configurar un servidor de base de datos.
@@ -568,7 +586,7 @@ Cuando una versión nueva de Surco cambia la forma de la base de datos, primero 
 <summary><b>Para quien publica versiones nuevas</b></summary>
 
 1. Cambia `VERSION` en `surco.py`.
-2. Sube una etiqueta con el mismo número: `git tag v1.6.0 && git push origin v1.6.0`.
+2. Sube una etiqueta con el mismo número: `git tag v1.7.0 && git push origin v1.7.0`.
 3. El flujo **Ejecutables** corre las pruebas (`python -m unittest discover -s tests`, necesita ffmpeg), comprueba que la etiqueta coincida con `VERSION`, arma los cuatro ejecutables y `Surco-codigo.zip`, y los publica en Releases. De ahí los toma el complemento de actualizaciones.
 4. Arma, firma y agrega las dos apps de Android a esa misma versión ([cómo](android/README.md#publicarlas)): sin ellas, sus enlaces de este manual no bajan nada.
 

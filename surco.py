@@ -22,7 +22,7 @@ from xml.etree import ElementTree
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
@@ -5842,6 +5842,82 @@ def firefox_profile():
     return prof
 
 
+# Linux sin ninguno de los dos: el motor web del sistema (WebKitGTK), que suele venir con el escritorio. Corre en el Python del sistema, porque el
+# ejecutable de Surco trae uno propio sin las piezas de GTK.
+GTK_WINDOW = """
+import sys, gi
+gi.require_version("Gtk", "3.0")
+try:
+    gi.require_version("WebKit2", "4.1")
+except ValueError:
+    gi.require_version("WebKit2", "4.0")
+from gi.repository import GLib, Gtk, WebKit2 as W
+if len(sys.argv) < 3:
+    sys.exit(0)
+url, data = sys.argv[1:3]
+GLib.set_prgname("Surco")
+GLib.set_application_name("Surco")
+ctx = W.WebContext.new_with_website_data_manager(W.WebsiteDataManager(base_data_directory=data, base_cache_directory=data + "/cache"))
+view = W.WebView(web_context=ctx, website_policies=W.WebsitePolicies(autoplay=W.AutoplayPolicy.ALLOW))
+win = Gtk.Window(title="Surco")
+win.set_default_size(1440, 900)
+win.add(view)
+win.connect("destroy", Gtk.main_quit)
+
+
+def out(uri):  # lo que no es Surco se abre en el navegador de siempre
+    if uri.startswith(("http://", "https://")):
+        Gtk.show_uri_on_window(win, uri, 0)
+
+
+def decide(_, d, kind):
+    if kind == W.PolicyDecisionType.RESPONSE:
+        return False
+    uri = d.get_navigation_action().get_request().get_uri()
+    if kind == W.PolicyDecisionType.NAVIGATION_ACTION and (uri.startswith((url, "about:", "blob:")) or not d.get_navigation_action().is_user_gesture()):
+        return False
+    d.ignore()
+    out(uri)
+    return True
+
+
+def allow(_, r):  # avisos de lanzamientos y de actualizaciones: la página ya preguntó
+    r.allow() if isinstance(r, W.NotificationPermissionRequest) else r.deny()
+    return True
+
+
+view.connect("decide-policy", decide)
+view.connect("permission-request", allow)
+view.load_uri(url)
+win.show_all()
+Gtk.main()
+"""
+
+
+def own_env():
+    """El entorno sin lo que le agrega el ejecutable de Surco: con sus bibliotecas, el Python del sistema no arranca."""
+    e = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        e.pop("LD_LIBRARY_PATH", None)
+        if e.get("LD_LIBRARY_PATH_ORIG"):
+            e["LD_LIBRARY_PATH"] = e["LD_LIBRARY_PATH_ORIG"]
+    return e
+
+
+def find_webkit():
+    """El Python del sistema, si puede abrir una ventana con WebKitGTK."""
+    if platform.system() != "Linux":
+        return None
+    for p in ("/usr/bin/python3", shutil.which("python3")):
+        try:
+            if p and os.path.exists(p) and not subprocess.run([p, "-c", GTK_WINDOW], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                             timeout=20, env=own_env()).returncode:
+                return p
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None
+
+
 def open_window(url):
     exe, quiet = find_browser(), {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if not exe:
@@ -5851,6 +5927,9 @@ def open_window(url):
                 return subprocess.Popen([exe, "--profile", str(firefox_profile()), "--name", "Surco", "--class", "Surco", "--new-window", url], **quiet)
         except OSError:
             pass
+        py = find_webkit()
+        if py:
+            return subprocess.Popen([py, "-c", GTK_WINDOW, url, str(DATA / "window-webkit")], env=own_env(), **quiet)
         webbrowser.open(url)
         return None
     prof = DATA / "window"
