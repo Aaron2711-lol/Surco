@@ -82,6 +82,7 @@ class Suggest(unittest.TestCase):
                                ("new DragEvent('dragstart',{bubbles:true,dataTransfer:new DataTransfer()})", "new DragEvent('dragend',{bubbles:true})")):
                 go.clear()
                 self.b.wait(f"!!document.querySelector('.crate[data-pl=\"{pid}\"]')")
+                self.b.wait(f"document.querySelector('[data-sugn=\"{pid}\"]').textContent===''")  # ya sin las de la vuelta anterior, que se enseñan al instante
                 self.b.js(f"document.querySelector('.crate[data-pl=\"{pid}\"]').click();window.row=document.querySelector('#pli li');row.dispatchEvent({start})")
                 go.set()
                 self.b.wait("performance.getEntriesByType('resource').some(e=>e.name.includes('/api/suggest/')&&e.responseEnd>0)")

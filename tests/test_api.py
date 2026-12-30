@@ -72,7 +72,7 @@ class AfterUpdate(unittest.TestCase):
         port = free_port()
         busy = socket.socket(); busy.bind(("127.0.0.1", port)); busy.listen()
         threading.Timer(2, busy.close).start()
-        for w in ("rel_worker", "upd_worker", "lb_worker"):  # no terminan nunca: se quedarían trabajando durante las demás pruebas
+        for w in ("rel_worker", "upd_worker", "lb_worker", "lf_worker"):  # no terminan nunca: se quedarían trabajando durante las demás pruebas
             off = mock.patch.object(surco, w, lambda: None)
             off.start()
             self.addCleanup(off.stop)
