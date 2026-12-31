@@ -151,11 +151,29 @@ La primera vez, Surco lee la canción completa para sacar su forma, y la guarda.
 | --- | --- | --- |
 | **1** | ⏮ ⏯ ⏭ | Anterior, pausa o reproducir, y siguiente. |
 | **2** | Barra de tiempo | Tiene la forma de la canción. Arrástrala para adelantar o regresar. |
-| **3** | Calidad | La calidad real del archivo que suena, por ejemplo «FLAC · 24 bit · 96 kHz». |
+| **3** | Calidad | La calidad real del archivo que suena, por ejemplo «FLAC · 24 bit · 96 kHz». Si sale por Bluetooth, dice eso. Haz clic para ver el recorrido del sonido. |
 | **4** | Volumen | Arrastra para subir o bajar. |
 | **5** | Letra | Abre la letra de la canción que suena. |
 
 > Las teclas multimedia de tu teclado (▶ ⏸ ⏭ ⏮) también funcionan.
+
+### Recorrido del sonido
+
+La misma canción no llega igual a unos audífonos Bluetooth que a unos de cable. El recorrido dice por dónde pasa, del archivo a tus oídos, y si algo la convierte o la comprime:
+
+- **En la computadora:** haz clic en la calidad, en la barra de reproducción.
+- **En el celular:** abre el disco y toca el botón que dice por dónde sale, por ejemplo **Bluetooth**.
+
+Surco solo dice lo que tu sistema le cuenta:
+
+| | Aparato y tipo de salida | Frecuencia | Códec Bluetooth |
+| --- | --- | --- | --- |
+| **Linux** | Sí | Sí | Sí |
+| **Windows** | Sí | Sí | No |
+| **Mac** | Sí | Sí | No |
+| **Android** | Sí | Según la salida | Sí, desde Android 12 |
+
+En Android, para ver el códec toca **Ver el códec**: Android pide permiso y vincula Surco con tus audífonos. Se hace una vez.
 
 ---
 

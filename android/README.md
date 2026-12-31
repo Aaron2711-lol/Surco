@@ -61,6 +61,7 @@ Todos los mensajes son JSON en texto.
 | `{op:"permiso"}` | Pedir permiso para leer la música. Cuando el usuario decide, la app manda `biblioteca` |
 | `{op:"sonido", exacta?, parejo?, mezcla?}` | Cómo quiere el sonido el usuario: la salida USB exacta, el volumen parejo, y cuántos segundos mezclar entre canciones (0: nada). Trae solo lo que cambió. La app contesta con `sonido` y `salida` |
 | `{op:"dormir", v, min?, fin?}` | Temporizador: pausar en `min` minutos, o al terminar la pista (`fin`). Sin ninguno de los dos, quitarlo |
+| `{op:"camino", codec?}` | Preguntar por dónde sale el sonido. Con `codec:true`, pedirle al usuario lo que falte para saber con qué comprime el Bluetooth. La app contesta con `camino` |
 | `{op:"isla", on?, ajustes?}` | La canción junto a la hora: encenderla o apagarla (`on`), o abrir los ajustes de Android donde se permite lo que falte. La app contesta con `isla` |
 | `{op:"salir"}` | Se tocó «atrás» y no había nada que cerrar en la página |
 
@@ -87,6 +88,7 @@ Todos los mensajes son JSON en texto.
 | `{ev:"muda"}` | Android no pudo abrir la salida de audio. No es culpa de la pista: la música se pausa en vez de saltársela |
 | `{ev:"apagada"}` | Android no pudo abrir la salida USB exacta, y la app la apagó |
 | `{ev:"salida", on, dac, estado, bits?, hz?}` | Si al DAC USB le llega la música tal cual (ver abajo). Se manda al saludar, al conectar o quitar un DAC y cuando cambia lo que recibe. Antes de Android 14 no se manda, y la página no muestra el interruptor |
+| `{ev:"camino", sys, name?, kind, hz?, codec?, codecHz?, codecBits?, ask}` | Por dónde sale el sonido: el nombre del aparato, de qué tipo es (`bt`, `usb`, `cable`, `bocina`, `hdmi`, `red` o nada), a qué frecuencia junta Android los sonidos para él y el códec Bluetooth. Lo que Android no dice no viene. `ask`: el códec se sabría si el usuario vincula sus audífonos. Se manda al saludar, cuando lo pide la página y al cambiar de aparato o de códec |
 | `{ev:"isla", on, estado}` | Si el usuario encendió la canción junto a la hora, y qué falta para que se vea: `"permiso"` (el de mandar notificaciones), `"ajustes"` (Android no la deja subir) o nada (`"lista"`). Se manda al saludar, al cambiarla y al volver a la app. Antes de Android 16 no se manda, y la página no muestra el interruptor |
 | `{ev:"sonido", parejo, mezcla, medidas, pistas}` | Cómo quedó el sonido, y cuántas de las pistas traen su volumen medido. Se manda al saludar, al cambiarlo y cuando cambia la biblioteca |
 | `{ev:"biblioteca"}` | Empezó un escaneo o cambió la biblioteca: la página vuelve a preguntar `/api/status` |
@@ -303,3 +305,12 @@ El primer Android 16 no sube ninguna de fábrica; `test_47` de `tests/celular.py
 ## Licencias
 
 Surco es MIT, pero la app incluye trabajo de otros: el decodificador ALAC de Apple y las bibliotecas de Android y de Kotlin, todos con la licencia Apache 2.0, que pide conservar sus avisos y entregar una copia. Están en `../web/licencias.txt`, y en la app se leen en Configuración → Acerca de Surco → Licencias; la del reloj las lleva dentro, junto con las de las letras. **Si agregas una biblioteca, agrégala ahí.** `Alac.kt` conserva la licencia Apache 2.0.
+
+## Recorrido del sonido
+
+`Way.kt` cuenta por dónde sale la música y `core/Way.kt` entiende lo que dice Android. La computadora contesta lo mismo en `/api/output`. Lo que hay que saber:
+
+- El códec Bluetooth lo da `BluetoothA2dp.getCodecStatus`, que no está en el SDK pero Android sí deja llamar. Pide el permiso `BLUETOOTH_CONNECT` y que el usuario haya vinculado la app con esos audífonos (`CompanionDeviceManager`): sin lo segundo lanza `SecurityException`.
+- Se lee del texto del objeto y no de sus números: los códecs de fabricante, como el SSC de Samsung, no están en las listas de Android, y sus 24 bits tampoco.
+- La vinculación la guarda Android. Se quita al desinstalar Surco.
+- De una salida USB normal o HDMI, Android no dice a qué frecuencia trabaja. La página lo dice así, en vez de suponerla.

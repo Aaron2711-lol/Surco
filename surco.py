@@ -11,7 +11,7 @@ ffmpeg es opcional: si está instalado, los discos ALAC se convierten a FLAC
 (sin pérdida) para que suenen en Chromium.
 """
 import argparse, base64, calendar, csv, functools, hashlib, hmac, io, ipaddress, json, mimetypes, os, platform, random, re, secrets, select, shutil, signal, socket, socketserver, sqlite3, ssl
-import math, struct, subprocess, sys, threading, time, unicodedata, webbrowser, zlib
+import math, struct, subprocess, sys, threading, time, unicodedata, uuid, webbrowser, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
@@ -22,7 +22,7 @@ from xml.etree import ElementTree
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 FROZEN = getattr(sys, "frozen", False)  # ejecutable de un solo archivo (PyInstaller)
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) if FROZEN else Path(__file__).resolve().parent
 WEB = APP_DIR / "web"
@@ -3637,6 +3637,171 @@ def pick_folder(title=tr("Elige tu carpeta de música")):
     return None
 
 
+# ---------------------------------------------------------------- por dónde sale el sonido
+# Para «Recorrido del sonido»: a qué aparato manda el sistema la música y en qué la convierte. Solo se pregunta; no se cambia nada.
+# Cada función devuelve name, kind (bt, usb, cable, bocina, hdmi, red o ""), hz, bits y codec. Lo que el sistema no dice va en None.
+OUT = {"at": 0.0, "is": None}
+OUT_LOCK = threading.Lock()
+BT_CODECS = {"sbc": "SBC", "sbc_xq": "SBC XQ", "aac": "AAC", "aac_eld": "AAC-ELD", "ldac": "LDAC", "aptx": "aptX", "aptx_hd": "aptX HD",
+             "aptx_ll": "aptX LL", "aptx_ll_duplex": "aptX LL", "faststream": "FastStream", "faststream_duplex": "FastStream", "lc3": "LC3",
+             "lc3plus_hr": "LC3plus HR", "lc3plus_h3": "LC3plus", "cvsd": "CVSD", "msbc": "mSBC", "lc3_swb": "LC3-SWB"}
+
+
+def out_ask(*cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8, env={**own_env(), "LC_ALL": "C"})
+    if r.returncode:
+        raise OSError(cmd[0])
+    return r.stdout
+
+
+def pactl_blocks(text):
+    """Lo que dice «pactl list»: por cada cosa, su número, sus renglones y sus propiedades."""
+    for part in re.split(r"(?m)^(?=[A-Z][\w -]* #\d+$)", text):
+        m = re.match(r"[A-Z][\w -]* #(\d+)\n", part)
+        if m:
+            yield {"n": m[1], "says": dict(re.findall(r"(?m)^\t([A-Z][\w ]*): (.*)$", part)), "has": dict(re.findall(r'(?m)^\t\t([\w.-]+) = "(.*)"$', part)),
+                   "port": dict((a, b) for a, b in re.findall(r"(?m)^\t\t(\S+): .*\(type: ([^,)]+)", part))}
+
+
+def out_window(pid):
+    """¿Ese proceso es la ventana de Surco? El usuario pudo mandarla a otra salida que la de todos."""
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            return os.fsencode(str(DATA / "window")) in f.read()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def out_linux():
+    sinks = list(pactl_blocks(out_ask("pactl", "list", "sinks")))
+    mine = [x["says"].get("Sink") for x in pactl_blocks(out_ask("pactl", "list", "sink-inputs")) if out_window(x["has"].get("application.process.id"))]
+    main = re.search(r"(?m)^Default Sink: (.*)$", out_ask("pactl", "info"))
+    s = next((x for x in sinks if x["n"] in mine), None) or next((x for x in sinks if main and x["says"].get("Name") == main[1]), None)
+    if not s:
+        return None
+    has, port = s["has"], s["port"].get(s["says"].get("Active Port", ""), "").lower()
+    spec = re.search(r"(\d+)?(?:le|be|ne)?(?:-32)? \d+ch (\d+)Hz", s["says"].get("Sample Specification", ""))
+    codec = (has.get("api.bluez5.codec") or has.get("bluetooth.codec") or "").lower()
+    bus, form = has.get("device.bus", ""), has.get("device.form_factor", "")
+    kind = ("bt" if codec or bus == "bluetooth" or has.get("device.api", "").startswith("bluez") else "hdmi" if port == "hdmi" or ".hdmi" in s["says"].get("Name", "")
+            else "usb" if bus == "usb" else "cable" if port in ("headphones", "headset") or form in ("headphone", "headset")
+            else "bocina" if port == "speaker" or form in ("speaker", "internal") else "")
+    bits = int(spec[1]) if spec and spec[1] else None
+    return {"name": has.get("device.description") or s["says"].get("Description"), "kind": kind, "hz": int(spec[2]) if spec else None,
+            "bits": 24 if bits == 32 and "float" in s["says"]["Sample Specification"] else bits,
+            "codec": BT_CODECS.get(codec) or ("Opus" if codec.startswith("opus") else codec.upper()) or None}
+
+
+def out_mac_read(data):
+    for part in data.get("SPAudioDataType") or []:
+        for d in part.get("_items") or []:
+            if d.get("coreaudio_default_audio_output_device") == "spaudio_yes":
+                by = str(d.get("coreaudio_device_transport") or "").replace("coreaudio_device_type_", "")
+                name, hz = d.get("_name"), str(d.get("coreaudio_device_srate") or "")
+                kind = ("bt" if by.startswith("bluetooth") else "usb" if by == "usb" else "hdmi" if by in ("hdmi", "displayport") else "red" if by == "airplay"
+                        else "" if by != "builtin" else "cable" if re.search("headphone|auricular|audífono", f"{name} {d.get('coreaudio_output_source')}", re.I) else "bocina")
+                return {"name": name, "kind": kind, "hz": int(float(hz)) if re.fullmatch(r"\d+(\.\d+)?", hz) else None, "bits": None, "codec": None}
+    return None
+
+
+def out_mac():
+    return out_mac_read(json.loads(out_ask("system_profiler", "SPAudioDataType", "-json")))
+
+
+def out_wave(b):
+    """La forma del audio en un WAVEFORMATEX de Windows: frecuencia y bits que de verdad se usan."""
+    if len(b) < 16:
+        return None, None
+    tag, _, hz, _, _, bits = struct.unpack_from("<HHIIHH", b)
+    if tag == 0xFFFE and len(b) >= 20:  # WAVEFORMATEXTENSIBLE: 24 bits pueden viajar en cajas de 32
+        bits = struct.unpack_from("<H", b, 18)[0] or bits
+    return hz or None, bits or None
+
+
+def out_windows_kind(bus, form):
+    """bus: por dónde está conectado. form: EndpointFormFactor."""
+    bus = (bus or "").upper()
+    return "bt" if bus.startswith("BTH") else "hdmi" if form == 9 else "usb" if bus.startswith("USB") else "cable" if form in (3, 5) else "bocina" if form == 1 else "red" if form == 0 else ""
+
+
+def out_windows():
+    """Le pregunta a la API de audio de Windows (MMDevice), que es COM: cada método se llama por su lugar en la tabla."""
+    import ctypes
+    from ctypes import POINTER, byref, c_long, c_ulong, c_ushort, c_void_p, c_wchar_p
+    ole = ctypes.OleDLL("ole32")
+    ole.CoTaskMemFree.restype = None
+    ole.CoTaskMemFree.argtypes = [c_void_p]
+
+    class Key(ctypes.Structure):
+        _fields_ = [("id", ctypes.c_ubyte * 16), ("n", c_ulong)]
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", c_ulong), ("data", c_void_p)]
+
+    class Any(ctypes.Union):
+        _fields_ = [("text", c_wchar_p), ("number", c_ulong), ("blob", Blob)]
+
+    class Value(ctypes.Structure):  # PROPVARIANT
+        _fields_ = [("type", c_ushort), ("r1", c_ushort), ("r2", c_ushort), ("r3", c_ushort), ("is_", Any)]
+
+    def guid(text):
+        return (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+    def call(it, i, *args):
+        """El método i de un objeto COM. args: pares (tipo, valor)."""
+        table = ctypes.cast(it, POINTER(POINTER(c_void_p)))[0]
+        r = ctypes.WINFUNCTYPE(c_long, c_void_p, *[t for t, _ in args])(table[i])(it, *[v for _, v in args])
+        if r < 0:
+            raise OSError(f"0x{r & 0xFFFFFFFF:08X}")
+
+    mine, held = False, []
+    try:
+        ole.CoInitializeEx(None, 0)
+        mine = True
+    except OSError:  # este hilo ya usa COM de otra forma: así también sirve
+        pass
+    try:
+        def new():
+            held.append(c_void_p())
+            return held[-1]
+        every, dev, props = new(), None, None
+        ole.CoCreateInstance(byref(guid("BCDE0395-E52F-467C-8E3D-C4579291692E")), None, 23, byref(guid("A95664D2-9614-4F35-A746-DE8DB63617E6")), byref(every))
+        dev = new()
+        call(every, 4, (c_long, 0), (c_long, 1), (c_void_p, ctypes.addressof(dev)))  # GetDefaultAudioEndpoint(eRender, eMultimedia)
+        props = new()
+        call(dev, 4, (c_ulong, 0), (c_void_p, ctypes.addressof(props)))  # OpenPropertyStore(STGM_READ)
+
+        def get(key, n):
+            k, v = Key(guid(key), n), Value()
+            call(props, 5, (c_void_p, ctypes.addressof(k)), (c_void_p, ctypes.addressof(v)))  # GetValue
+            try:
+                return (v.is_.text if v.type == 31 else v.is_.number if v.type == 19 else
+                        ctypes.string_at(v.is_.blob.data, v.is_.blob.size) if v.type == 65 and v.is_.blob.data else None)
+            finally:
+                ole.PropVariantClear(byref(v))
+        hz, bits = out_wave(get("f19f064d-082c-4e27-bc73-6882a1bb8e4c", 0) or b"")
+        return {"name": get("a45c254e-df1c-4efd-8020-67d146a850e0", 14), "hz": hz, "bits": bits, "codec": None,
+                "kind": out_windows_kind(get("a45c254e-df1c-4efd-8020-67d146a850e0", 24), get("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0))}
+    finally:
+        for it in reversed(held):
+            if it:
+                call(it, 2)  # Release
+        if mine:
+            ole.CoUninitialize()
+
+
+def out_state():
+    s = platform.system()
+    with OUT_LOCK:  # la página pregunta seguido, y en una Mac contestar toma alrededor de un segundo
+        if time.time() - OUT["at"] > 2:
+            try:
+                OUT["is"] = {"Linux": out_linux, "Windows": out_windows, "Darwin": out_mac}[s]()
+            except (OSError, KeyError, ValueError, AttributeError, subprocess.SubprocessError):
+                OUT["is"] = None  # sin pactl, sin tarjeta de sonido o en un sistema que no conocemos
+            OUT["at"] = time.time()
+        return {"sys": {"Darwin": "macOS"}.get(s, s), **(OUT["is"] or {})}
+
+
 def cover_bytes(c):
     """(imagen, tipo MIME) de una entrada de LIB["covers"]."""
     if c[0] == "remote":
@@ -5377,6 +5542,8 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/status":
                 cfg = load_config()
                 return self.send_json({**STATE, "dirs": cfg.get("dirs", []), "ffmpeg": has_ffmpeg(), "m3u_dir": cfg.get("m3u_dir", "")})
+            if path == "/api/output":
+                return self.send_json(out_state())
             if path == "/api/releases":
                 return self.send_json(rel_state())
             if path == "/api/library":

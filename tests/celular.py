@@ -579,6 +579,22 @@ class Phone(Base):
         self.assertEqual(sh(f"pidof {APP}"), pid)
         self.now("Norte")
 
+    def test_50_where_the_sound_goes(self):
+        """Recorrido del sonido, por la bocina. Un celular virtual no tiene Bluetooth: el códec se comprueba a mano, con audífonos."""
+        self.play()
+        self.now("Norte")
+        self.page.tap("#rWay")
+        read = "[...document.querySelectorAll('#wayBody li')].map(e=>e.textContent)"
+        self.page.wait(f"{read}.length===4")
+        steps = self.page.js(read)
+        self.assertTrue(re.search(r"Android(La convierte a|La deja en) (44\.1|48) kHz", steps[2]), steps)
+        self.assertIn("Bocina integrada", steps[3])
+        self.assertNotIn("Con pérdida", "".join(steps))
+        key("BACK")
+        self.page.wait("document.querySelector('#way').hidden&&!document.querySelector('#rec').hidden")
+        # el permiso de dispositivos cercanos no se pide al abrir: solo si alguien quiere ver el códec
+        self.assertNotIn("BLUETOOTH_CONNECT: granted=true", sh(f"dumpsys package {APP}"))
+
     def test_44_the_hidden_page_gives_up_its_memory(self):
         """Fuera de la vista, si a Android le falta memoria suelta la página antes que la música, y la app no la abre hasta que se vuelve a ver."""
         page = lambda: sh("ps -A -o PID,NAME | grep 'webview:sandboxed'").strip().split(" ")[0]

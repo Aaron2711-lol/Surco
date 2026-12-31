@@ -98,6 +98,9 @@ class App : Application() {
     /** La salida USB exacta; antes de Android 14 no existe. */
     val usb by lazy { if (Build.VERSION.SDK_INT >= 34) Usb(this) else null }
 
+    /** Por dónde sale el sonido. */
+    val way by lazy { Way(this) }
+
     /** La canción junto a la hora; antes de Android 16 no existe. */
     val isle by lazy { if (Build.VERSION.SDK_INT >= 36) Isle(this) else null }
 
