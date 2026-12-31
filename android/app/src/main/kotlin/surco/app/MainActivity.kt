@@ -10,6 +10,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.res.Configuration
 import android.graphics.Insets
 import android.graphics.Rect
@@ -171,6 +172,7 @@ class MainActivity : Activity() {
             }
             "permiso" -> ask()
             "sonido" -> app.tune(m)
+            "camino" -> if (m.optBoolean("codec")) link() else app.way.tell()
             "isla" -> app.isle?.let { if (m.optBoolean("ajustes")) allow(it) else turn(it, m.optBoolean("on")) }
             "salir" -> moveTaskToBack(true)
             "hola" -> {
@@ -179,6 +181,7 @@ class MainActivity : Activity() {
                 tellThrift()
                 app.remote.receive(m)
                 app.usb?.tell()
+                app.way.tell()
                 app.tellTaste()
                 app.isle?.tell()
                 fill()
@@ -249,6 +252,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Lo nuevo obligaría a traer otra biblioteca")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == LINK) return app.way.tell()
         picked?.invoke(data?.data.takeIf { result == RESULT_OK })
         picked = null
     }
@@ -267,6 +271,10 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        if (code == LINK) {
+            if (app.way.allowed) link() else nearby = !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)
+            return
+        }
         if (code != 1) return // el de las notificaciones lo ve onResume
         refused = !app.files.allowed
         refresh()
@@ -277,6 +285,25 @@ class MainActivity : Activity() {
         app.library.rescan()
         app.remote.say("biblioteca")
     }
+
+    // ---------- con qué comprime el Bluetooth: Android lo dice si el usuario vincula Surco con sus audífonos
+    private var nearby = false // dijo que no, y Android ya no vuelve a preguntar
+
+    private fun link() {
+        if (Build.VERSION.SDK_INT < 31) return
+        if (app.way.allowed) return app.way.link({ sender ->
+            try {
+                @Suppress("DEPRECATION") // lo nuevo obligaría a traer otra biblioteca
+                startIntentSenderForResult(sender, LINK, null, 0, 0, 0)
+            } catch (_: IntentSender.SendIntentException) {
+                unlinked()
+            }
+        }, ::unlinked)
+        if (nearby) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        else requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), LINK)
+    }
+
+    private fun unlinked() = Toast.makeText(this, tr("Android no pudo vincular los audífonos. Revisa que sigan conectados."), Toast.LENGTH_LONG).show()
 
     // ---------- la canción junto a la hora
     @RequiresApi(36)
@@ -458,6 +485,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        const val LINK = 3
         const val OLDEST = 123 // la página usa light-dark()
         val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
             KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)

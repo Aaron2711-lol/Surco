@@ -34,6 +34,9 @@ class PageBase(unittest.TestCase):
         cls.d = tempfile.mkdtemp()
         demo(cls.d)
         library(cls.d)
+        out = mock.patch.object(surco, "out_state", lambda: {"sys": "Linux"})  # que no dependa de los audífonos de quien corre las pruebas
+        out.start()
+        cls.addClassCleanup(out.stop)
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), surco.H)
         cls.srv.daemon_threads = True
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()

@@ -420,7 +420,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
  .peek b span{display:block;font:400 13px/1.3 "Courier Prime",monospace;color:var(--mute)}
  .ctl button,.round{width:48px;height:48px}.more{width:48px;height:48px}
  .tl button[data-i],.menu button{min-height:48px}.menu button{font-size:16px}
- .search{height:44px}.seg button{min-height:40px}.pill{min-height:44px}#setBtn{min-width:44px}.sw{min-height:44px}
+ .search{height:44px}.seg button{min-height:40px}.pill{min-height:44px}button.fmt{min-height:44px}#setBtn{min-width:44px}.sw{min-height:44px}
  input[type=range]{height:44px}
  input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
 }
@@ -539,6 +539,22 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
  grid-template-areas:"c c c" ". . ." "t t t" "s s s" "w k l"}
 [data-fold=h] .big .bt{text-align:center}[data-fold=h] .big .bt :is(b,span){-webkit-line-clamp:2}
 [data-fold=h] .lyr{inset:0 0 auto;z-index:41;width:auto;height:var(--ya);border:0;border-bottom:1px solid var(--line);box-shadow:none}[data-fold=h] .lines{padding:16vh 0 20vh}
+/* por dónde pasa la canción desde el archivo hasta los audífonos. Punto lleno: igual; a la mitad: convertida; vacío: con pérdida; punteado: no se sabe */
+.way{z-index:36}.way .lybody{padding:20px 22px 28px}
+.way h3{font:700 19px/1.3 Archivo,sans-serif;margin:0 0 6px;text-wrap:balance}.way .why{margin:0 0 24px;color:var(--mute);font-size:14px;line-height:1.5}
+.steps{list-style:none;margin:0;padding:0}.steps li{position:relative;padding:0 0 22px 34px;overflow-wrap:anywhere}
+.steps li::before{content:"";position:absolute;left:4px;top:4px;width:12px;height:12px;border-radius:50%;border:2px solid var(--ink);background:var(--ink);box-sizing:border-box}
+.steps .cv::before{background:linear-gradient(90deg,var(--ink) 50%,var(--panel) 50%)}.steps .pe::before{background:var(--panel)}.steps .q::before{background:var(--panel);border:2px dotted var(--mute)}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:9px;top:20px;bottom:0;width:2px;background:var(--line)}
+.steps b,.steps span,.steps small{display:block;line-height:1.45}.steps b{font-size:15px}.steps span{font-size:14px}.steps small{font-size:13px;color:var(--mute)}
+.steps .pill{margin-top:8px}
+button.fmt{cursor:pointer;color:inherit;max-width:230px;overflow:hidden;text-overflow:ellipsis}button.fmt.hi{color:var(--bg)}
+@media (min-width:1101px){body:not(.inapp) #rWay{display:none}}
+@media (max-width:599px){
+ :root:not([data-fold=h]) .lyr.way{z-index:47;top:auto;bottom:0;left:0;width:auto;max-height:80dvh;border:solid var(--line);border-width:1px 0 0;border-radius:18px 18px 0 0;box-shadow:0 -24px 60px -20px rgb(0 0 0/.5);animation-name:rise}
+}
+@media (max-width:600px) and (max-height:500px){:root .lyr.way{z-index:47;top:0;bottom:var(--ch);width:100%;max-height:none;border:0;border-radius:0}}
+[data-fold=h] .way{z-index:42}
 </style>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('surco.theme')||''}catch(e){}</script>
 <script id="en" type="application/json"></script>
@@ -774,7 +790,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
    <button class="round" id="rClose" aria-label="Regresar al estante"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button>
   </div>
   <div class="chips" id="rChips"></div>
-  <div class="acts" id="rActs"><button class="pill" id="rLyr" aria-controls="lyr" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Letra</button><button class="pill" id="rLater">Reproducir después</button><button class="pill" id="rAdd" aria-haspopup="menu" aria-expanded="false">Agregar a lista</button><button class="pill" id="rMeta" hidden>Revisar metadatos</button></div>
+  <div class="acts" id="rActs"><button class="pill" id="rLyr" aria-controls="lyr" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Letra</button><button class="pill" id="rLater">Reproducir después</button><button class="pill" id="rAdd" aria-haspopup="menu" aria-expanded="false">Agregar a lista</button><button class="pill" id="rWay" aria-controls="way" aria-expanded="false" hidden></button><button class="pill" id="rMeta" hidden>Revisar metadatos</button></div>
   <div class="tlh"><span id="rTlh">Lista de pistas</span><span id="rLen"></span></div>
   <ol class="tl" id="rTracks"></ol>
   <div class="runout" aria-hidden="true"><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5"/><circle cx="17" cy="17" r="11"/><circle cx="17" cy="17" r="3" style="fill:var(--line);stroke:none"/></svg><span>surco de salida</span></div>
@@ -790,7 +806,7 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
   <button id="bNext" aria-label="Siguiente"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M14 3v12M3 3l9 6-9 6z" fill="currentColor" stroke="currentColor" stroke-width="1.6"/></svg></button>
  </div>
  <div class="seek"><time id="bCur">0:00</time><input type="range" id="bSeek" min="0" max="1000" value="0" aria-label="Posición"><time id="bDur">0:00</time></div>
- <span class="fmt" id="bFmt"></span>
+ <button class="fmt" id="bFmt" aria-controls="way" aria-expanded="false"></button>
  <label class="vol"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 7h3l4-3v10l-4-3H2zM12 6c1.5 1.5 1.5 4.5 0 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="sr">Volumen</span><input type="range" id="bVol" min="0" max="100" value="100"></label>
  <button class="pill lyb" id="bLyr" aria-controls="lyr" aria-expanded="false" aria-label="Letra"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="ptxt">Letra</span></button>
  <button class="round" id="bSmall" aria-label="Ver el estante"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6 6 6-6"/></svg></button>
@@ -802,6 +818,10 @@ body.inapp #impF{width:auto}body.inapp :is(.vol,.desk,#impF input){display:none}
   <div class="lyact" id="lyAct"></div>
  </div>
  <div class="lybody" id="lyBody" tabindex="-1"></div>
+</aside>
+<aside class="lyr way" id="way" hidden aria-labelledby="wayE wayT">
+ <div class="lyh"><div class="nh"><div><p class="eyebrow" id="wayE">Recorrido del sonido</p><h2 id="wayT"></h2><p id="waySub"></p></div><button class="round" id="wayClose" aria-label="Cerrar el recorrido"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1.8"/></svg></button></div></div>
+ <div class="lybody" id="wayBody" tabindex="-1"></div>
 </aside>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="cfg" id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="askT" aria-describedby="askP">
@@ -951,7 +971,7 @@ function fillAlbum(al){openAl=al;dress([$('#rSleeve'),$('#rLbl')],al);
  $('#rChips').innerHTML=[al.year,al.genre!==UNSORTED&&al.genre,pistas(al.tracks.length),fm.length===1?fm[0]:fm.length?tr('Formatos mixtos'):'',p?many(p,'1 reproducción','{0} reproducciones'):'',al.tracks.some(t=>t.codec==='ALAC')&&!ffmpeg?tr('ALAC: instala ffmpeg'):''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
  $('#rMeta').hidden=!meta.enabled||!!al.tracks[0].src;const ma=meta.enabled&&(meta.albums||[]).find(x=>x.id===al.id);$('#rMeta').textContent=ma?tr`Revisar metadatos (${ma.issues.reduce((s,i)=>s+i.n,0)})`:tr('Revisar metadatos');
  drawTracks()}
-function drawTracks(){const al=openAl;if(!al)return;
+function drawTracks(){const al=openAl;wayBadge();if(!al)return;
  if(qMode()){const pl=plById(qctx.list);$('#rTlh').textContent=pl?tr`Lista · ${pl.name}`:tr('Lista de reproducción');
   $('#rTracks').innerHTML=queue.map((x,i)=>{const t=x.t,now=i===qi;return`<li><button data-i="${i}" class="${now?'now':''}"><b>${i+1}</b><span>${esc(t.title)} <i>· ${esc(t.artist||x.al.artist)}</i></span>${now?'<span class="eq"><i></i><i></i><i></i></span>':`<time>${t.duration?fmtT(t.duration):'–:––'}</time>`}</button><button class="more" data-more="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr`Más opciones para «${t.title}»`)}">${DOTS}</button></li>`}).join('');
   const tot=queue.reduce((s,x)=>s+(x.t.duration||0),0);$('#rLen').textContent=durTxt(tot);$('#rTracks').classList.toggle('paused',au.paused);return}
@@ -1020,7 +1040,7 @@ function next(d){if(!cur)return;if(d<0&&au.currentTime>3){au.currentTime=0;retur
  if(d>0&&upNext.length){queue.splice(qi+1,0,upNext.shift());playAt(qi+1);return}
  const j=qi+d;if(j>=0&&j<queue.length)playAt(j);else if(d<0)au.currentTime=0}
 function showBar(){const {al,t}=cur;bar.hidden=false;document.body.classList.add('has-bar');dress([$('#bCover'),...bDeck.querySelectorAll('.sleeve,.lbl')],al);tint(bar,al);grow();
- $('#bTitle').textContent=t.title;$('#bArtist').textContent=(t.artist||al.artist)+' — '+al.title;const f=fmtOf(t);$('#bFmt').textContent=f;$('#bFmt').classList.toggle('hi',LOSSLESS.has(t.codec));$('#bFmt').hidden=!f;document.title=t.title+' · Surco'}
+ $('#bTitle').textContent=t.title;$('#bArtist').textContent=(t.artist||al.artist)+' — '+al.title;wayAsk();document.title=t.title+' · Surco'}
 function syncDeck(){const on=!!(cur&&openAl&&cur.al.id===openAl.id&&!au.paused);deck.classList.toggle('on',on);bDeck.classList.toggle('on',!au.paused);$('#rPlay').innerHTML=on?PAUSE:PLAY;$('#rPlay').setAttribute('aria-label',on?tr('Pausar'):tr('Reproducir disco'));
  vuRun();$('#bPlay').innerHTML=au.paused?PLAY:PAUSE;$('#bPlay').setAttribute('aria-label',au.paused?tr('Reproducir'):tr('Pausar'));$('#rTracks').classList.toggle('paused',au.paused);if(MS)MS.playbackState=au.paused?'paused':'playing'}
 const MS=!APP&&navigator.mediaSession; /* en el celular, la pantalla de bloqueo es cosa de la app */
@@ -1040,7 +1060,7 @@ function hear(){const at=au.currentTime,now=Date.now()/1000,more=Math.max(0,Math
 function bump({al,t}){t.plays=(t.plays||0)+1;const s=document.querySelector(`.spine[data-id="${al.idx}"]`);if(s)s.style.setProperty('--w',width(al)+'px')}
 sk.addEventListener('input',()=>{seeking=true;seekP(sk.value/10);$('#bCur').textContent=fmtT(sk.value/1000*(au.duration||0))});
 sk.addEventListener('change',()=>{if(au.duration)au.currentTime=sk.value/1000*au.duration;seeking=false});
-$('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
+$('#bVol').addEventListener('input',e=>{au.volume=e.target.value/100;wayDraw();setP(e.target,e.target.value);try{localStorage.setItem('surco.vol',au.volume)}catch(x){}});
 $('#bPlay').addEventListener('click',toggle);$('#bPrev').addEventListener('click',()=>next(-1));$('#bNext').addEventListener('click',()=>next(1));
 /* ---------- la forma de la canción y las agujas (solo en la computadora) ----------
  Cada canción se lee otra vez, aparte de la que suena: pasar la música por un analizador del navegador la convertiría a la frecuencia de la salida.
@@ -1096,7 +1116,7 @@ function grow(on=big){big=on&&grows();const now=big&&!!cur&&rec.hidden&&(lyr.hid
  if(now&&side.classList.contains('open'))openSide(false);
  $('.app').inert=now;$('#bCover').setAttribute('aria-label',grows()&&!now?tr('Abrir el reproductor'):tr('Ver el disco que suena'))}
 cover.addEventListener('change',()=>grow(!typing()));
-function barTap(){if(!cur)return;if(!grows()||grown()){openAlbum(cur.al,true);return}if(!rec.hidden)closeAlbum();if(!lyr.hidden)closeLyrics();grow(true)}
+function barTap(){if(!cur)return;if(!way.hidden)closeWay();if(!grows()||grown()){openAlbum(cur.al,true);return}if(!rec.hidden)closeAlbum();if(!lyr.hidden)closeLyrics();grow(true)}
 /* cómo está puesto el teléfono. Dónde se dobla y dónde quedan las cámaras lo dice la app, en píxeles de la pantalla: un WebView no lo sabe.
  Un doblez lejos del centro no sirve para dividir (los de tres partes, o dos apps a la vez) y extendido del todo no estorba */
 function pose(m=screenIs){screenIs=m;const k=1/devicePixelRatio,f=m.pliegue,c=m.camaras,W=innerWidth,H=innerHeight,was=laptop();
@@ -1118,7 +1138,7 @@ dock();phone.addEventListener('change',dock);
 $('#sideBtn').addEventListener('click',()=>openSide(true));$('#scrim').addEventListener('click',()=>openSide(false));
 side.addEventListener('click',e=>{if(phone.matches&&e.target.closest('.btn'))openSide(false)});
 /* cierra lo que esté encima de todo; false si no había nada */
-function closeTop(){if(!$('#ask').hidden)askEnd(null);else if(!lyr.hidden)closeLyrics();else if(!rec.hidden)closeAlbum();else if(grown())grow(false);else if(side.classList.contains('open'))openSide(false);else if(view==='set')setView(before);
+function closeTop(){if(!$('#ask').hidden)askEnd(null);else if(!way.hidden)closeWay();else if(!lyr.hidden)closeLyrics();else if(!rec.hidden)closeAlbum();else if(grown())grow(false);else if(side.classList.contains('open'))openSide(false);else if(view==='set')setView(before);
  else if(out)pull(null);else return false;return true}
 /* con algo escrito, irse dejaría el estante a medias. En la pantalla de afuera la búsqueda va encima del encabezado, así que se quita aunque esté vacía */
 function endSearch(){const q=$('#q');if(!q.value&&!(cover.matches&&q===document.activeElement))return false;q.value='';q.blur();q.dispatchEvent(new Event('input'));return true}
@@ -1130,11 +1150,11 @@ if(APP){document.body.classList.add('inapp');
   if(m.n){const r=appWait.get(m.n);appWait.delete(m.n);if(r)r(m.data)}
   else if(m.ev==='estado')au.state(m);else if(m.ev==='contada'&&x)bump(x);else if(m.ev==='falla'&&x)unsupported(x.t);
   else if(m.ev==='pantalla')pose(m);else if(m.ev==='ahorro')root.toggleAttribute('data-calm',m.on);else if(m.ev==='complementos')addons();else if(m.ev==='conectar')pcFill(m.url);
-  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);else if(m.ev==='isla')isle(m);
+  else if(m.ev==='atras')appBack();else if(m.ev==='biblioteca'){poll();if(view==='set')drawTree()}else if(m.ev==='sonido')sound(m);else if(m.ev==='salida')usb(m);else if(m.ev==='camino')wayIs(m);else if(m.ev==='isla')isle(m);
   else if(m.ev==='apagada')toast(tr('Android no pudo abrir el DAC sin tocar la música. Apagué «USB bit-perfect» para que suene de la forma normal.'));
   else if(m.ev==='muda')toast(tr('Android no pudo abrir la salida de audio. Si usas un DAC USB, desconéctalo y vuelve a conectarlo.'))}}
 /* cómo suena: arreglado o tal cual. La cuenta la lleva la app, que al encender una cosa apaga la contraria; aquí solo se pide y se avisa */
-function sound(m){$('#sound').hidden=false;$('#evenOn').checked=m.parejo;
+function sound(m){tuned=m;wayDraw();$('#sound').hidden=false;$('#evenOn').checked=m.parejo;
  $('#evenSay').textContent=m.pistas&&!m.medidas?tr('Tus pistas no traen su volumen medido (ReplayGain), así que no hay con qué emparejarlas.')
   :tr('Todas las canciones suenan igual de fuerte. En un disco completo, las tranquilas lo siguen siendo.')
   +(m.medidas<m.pistas?' '+tr`Lo traen medido ${num(m.medidas)} de ${num(m.pistas)} pistas; las demás se mueven como la mayoría.`:'');
@@ -1218,7 +1238,7 @@ if(APP){$('#appAdd').hidden=$('#appLic').hidden=false;
  $('#appLic').addEventListener('toggle',async()=>{const p=$('#appLic pre');if(p.textContent)return; /* los avisos del código y las letras de otros */
   p.textContent=(await Promise.all(['/licencias.txt','/fonts/OFL-Archivo.txt','/fonts/OFL-CourierPrime.txt'].map(u=>fetch(u).then(r=>r.text())))).join('\n\n\n')})}
 /* salida USB exacta, desde Android 14: la app sabe qué recibe el DAC y aquí solo se cuenta */
-function usb(m){const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
+function usb(m){usbIs=m;wayDraw();const d=tr`«${m.dac}»`,f=m.hz?`${m.bits} bit · ${+(m.hz/1000).toFixed(1)} kHz`:'';
  $('#usb').hidden=false;$('#usbOn').checked=!!m.on;
  $('#usbSay').textContent={sin:tr('Conecta un DAC USB para usarlo.'),
   no:tr`Este dispositivo no lo permite con ${d}: la música sale por ahí, pero Android la convierte.`,
@@ -1232,6 +1252,48 @@ document.addEventListener('keydown',e=>{const tag=e.target.tagName;if(e.key==='E
  if(tag==='INPUT'&&e.target.type!=='range'||tag==='TEXTAREA')return;
  if(e.code==='Space'&&tag!=='BUTTON'&&cur){e.preventDefault();toggle()}
  else if(e.key==='MediaTrackNext')next(1);else if(e.key==='MediaTrackPrevious')next(-1)});
+
+/* ---------- recorrido del sonido ----------
+ Qué le pasa a la canción entre el archivo y los audífonos. De la salida sabe el sistema: en la computadora lo cuenta el servidor y en el celular, la app.
+ Lo que nadie dice sale como «no disponible»: aquí no se adivina */
+const way=$('#way');let goesTo=null,usbIs=null,tuned=null,wayT=0,wayOpener=null;
+const kHz=v=>+(v/1000).toFixed(1)+' kHz';
+function wayAsk(){wayDraw();if(APP)appSend({op:'camino'});else fetch('/api/output').then(r=>r.json()).then(wayIs).catch(()=>{})}
+function wayIs(m){goesTo=m;wayDraw()}
+function wayRead(){const {t}=cur,o=goesTo||{},sys=o.sys||(APP?'Android':tr('Sistema')),whole=LOSSLESS.has(t.codec),exact=!!usbIs&&usbIs.estado==='si',bt=!exact&&o.kind==='bt',S=[];
+ S.push(['',tr('Archivo'),fmtOf(t)||tr('Formato desconocido'),(whole?tr('Sin pérdida'):tr('Con pérdida'))+(t.src?' · '+tr('desde tu servidor'):'')]);if(!whole)S[0][0]='pe';
+ const does=APP?tuned?[tuned.parejo&&tr('Volumen parejo'),tuned.mezcla&&tr('Mezcla entre canciones')].filter(Boolean):[]:au.volume<1?[tr`Volumen al ${Math.round(au.volume*100)} %`]:[],alac=!APP&&t.codec==='ALAC';
+ S.push(does.length?['cv','Surco',does.join(' · '),tr('Le cambia el volumen; no la comprime')]:['','Surco',tr('No le cambia nada'),alac?tr('La pasa a FLAC, sin pérdida, para poder tocarla'):'']);
+ const conv=!exact&&!!(o.hz&&t.sr&&o.hz!==t.sr),less=!exact&&!!(whole&&o.bits&&t.bits&&o.bits<t.bits);
+ if(exact)S.push(['','Android',tr('No la toca'),tr('«USB bit-perfect» está encendido')]);
+ else if(conv||less)S.push(['cv',sys,tr`La convierte a ${[less&&o.bits+' bit',conv&&kHz(o.hz)].filter(Boolean).join(' · ')}`,less||o.hz<t.sr?tr('El archivo trae más que eso'):tr('No le agrega detalle')]);
+ else if(o.hz)S.push(['',sys,tr`La deja en ${kHz(o.hz)}`,tr('La junta con los demás sonidos')]);
+ else S.push(['q',sys,o.kind?tr('No dice a qué frecuencia la manda'):tr('No dice por dónde sale'),'']);
+ if(bt)S.push(['pe','Bluetooth',o.codec?[o.codec,o.codecBits&&o.codecBits+' bit',(o.codecHz||o.hz)&&kHz(o.codecHz||o.hz)].filter(Boolean).join(' · '):tr('Códec no disponible'),tr('Con pérdida'),!!o.ask]);
+ if(exact)S.push(['',usbIs.dac||tr('Dispositivo USB'),`${usbIs.bits} bit · ${kHz(usbIs.hz)}`,tr('Recibe la canción tal cual')]);
+ else if(o.kind||o.name){const k={bt:tr('Por Bluetooth'),usb:tr('Por USB'),cable:tr('Por cable'),bocina:tr('Bocina integrada'),hdmi:tr('Por HDMI o DisplayPort'),red:tr('Por la red')}[o.kind]||'';S.push(o.name?['',o.name,k,'']:['',k,'',''])}
+ const say=bt?whole?[tr('Comprimida por Bluetooth'),tr('El archivo no tiene pérdida, pero el Bluetooth la comprime para mandarla.')]:[tr('Comprimida dos veces'),tr('El archivo ya venía comprimido, y el Bluetooth la comprime otra vez.')]
+  :!whole?[tr('Comprimida desde el archivo'),tr('El archivo ya viene con pérdida. Surco no la comprime más.')]
+  :exact?[tr('Llega sin cambios'),tr('El DAC recibe exactamente lo que trae el archivo.')]
+  :!o.kind&&!o.hz?[tr('Sin pérdida hasta donde sé'),tr('El sistema no me dice por dónde sale el sonido.')]
+  :conv||less?[tr('Convertida, sin comprimir'),tr('El sistema la adapta a la salida. La diferencia casi nunca se oye.')]
+  :o.hz&&!does.length?[tr('Sin pérdida'),tr('Nada la comprime ni la convierte a otra frecuencia.')]:[tr('Sin comprimir'),does.length?tr('Surco le cambia el volumen, pero nada la comprime.'):tr('El sistema pudo haberla convertido a otra frecuencia; no lo dice.')];
+ return{S,say,short:bt?['Bluetooth',o.codec].filter(Boolean).join(' · '):exact?tr('Sin cambios'):''}}
+function wayBadge(w=cur&&wayRead()){const f=$('#bFmt'),r=$('#rWay'),open=String(!way.hidden);r.hidden=!(cur&&openAl&&cur.al.id===openAl.id);f.setAttribute('aria-expanded',open);r.setAttribute('aria-expanded',open);if(!w)return;
+ const {t}=cur,s=w.short||fmtOf(t)||tr('Recorrido');f.textContent=s;f.classList.toggle('hi',LOSSLESS.has(t.codec)&&!w.short.startsWith('Bluetooth'));f.hidden=false;f.title=tr('Recorrido del sonido');f.setAttribute('aria-label',tr`Recorrido del sonido: ${s}`);
+ r.textContent=w.short||tr('Recorrido')}
+function wayDraw(){if(!cur)return;const w=wayRead(),{t,al}=cur;wayBadge(w);if(way.hidden)return;
+ $('#wayT').textContent=t.title;$('#waySub').textContent=(t.artist||al.artist)+' — '+al.title;
+ const h=`<h3>${esc(w.say[0])}</h3><p class="why">${esc(w.say[1])}</p><ol class="steps">${w.S.map(([k,n,x,y,ask])=>`<li class="${k}"><b>${esc(n)}</b>${x?`<span>${esc(x)}</span>`:''}${y?`<small>${esc(y)}</small>`:''}${ask?`<small>${tr('Para decirte cuál es, Android pide vincular Surco con estos audífonos. Se hace una vez.')}</small><button class="pill" id="wayCodec">${tr('Ver el códec')}</button>`:''}</li>`).join('')}</ol>`;
+ const b=$('#wayBody');if(b.dataset.was!==h){const had=document.activeElement&&document.activeElement.id==='wayCodec';b.dataset.was=h;b.innerHTML=h;if(had&&!$('#wayCodec'))b.focus({preventScroll:true})}}
+function openWay(){if(!cur)return;wayOpener=document.activeElement;way.hidden=false;wayAsk();clearInterval(wayT);wayT=setInterval(()=>{if(!document.hidden)wayAsk()},3000);$('#wayClose').focus({preventScroll:true})}
+function closeWay(){way.hidden=true;clearInterval(wayT);wayBadge();if(wayOpener&&wayOpener.isConnected)wayOpener.focus({preventScroll:true})}
+for(const b of ['#bFmt','#rWay'])$(b).addEventListener('click',()=>way.hidden?openWay():closeWay());
+$('#wayClose').addEventListener('click',closeWay);
+$('#wayBody').addEventListener('click',e=>{if(e.target.id==='wayCodec')appSend({op:'camino',codec:true})});
+/* en el celular va encima de todo: tocar fuera la cierra, como cualquier hoja */
+document.addEventListener('click',e=>{if(!way.hidden&&matchMedia('(max-width:599px)').matches&&!e.target.closest('#way,#bFmt,#rWay')){e.preventDefault();e.stopPropagation();closeWay()}},true);
+if(!APP&&navigator.mediaDevices)navigator.mediaDevices.addEventListener('devicechange',()=>setTimeout(()=>{if(cur)wayAsk()},1200)); /* el sistema tarda un poco en mudar el sonido */
 
 /* ---------- letras ---------- */
 const lyr=$('#lyr'),lyBody=$('#lyBody'),lyCache=new Map,reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -1537,7 +1599,8 @@ $('#lyAct').addEventListener('click',async e=>{const b=e.target.closest('button'
 
 /* ---------- complemento: actualizaciones (apagado por defecto; quien consulta GitHub es el servidor) ---------- */
 /* lo que trajo cada versión, sin internet. Solo lo que nota quien lo usa; lo más nuevo arriba */
-const CHANGES=[['1.7.0',[tr('El buscador también encuentra canciones por su título, y ya no importan los acentos.'),tr('Qué cambió: esta lista, y un aviso cuando Surco se actualiza.'),tr('Last.fm, en la computadora: apunta lo que oyes en tu cuenta.'),tr('Ventana propia en Linux aunque no tengas Chromium ni Firefox.'),tr('Si le corriges el título, el artista o el disco a una canción, se queda en tus listas y conserva sus reproducciones.')]],
+const CHANGES=[['1.8.0',[tr('Recorrido del sonido: por dónde pasa la canción del archivo a tus audífonos, y si algo la convierte o la comprime.')]],
+ ['1.7.0',[tr('El buscador también encuentra canciones por su título, y ya no importan los acentos.'),tr('Qué cambió: esta lista, y un aviso cuando Surco se actualiza.'),tr('Last.fm, en la computadora: apunta lo que oyes en tu cuenta.'),tr('Ventana propia en Linux aunque no tengas Chromium ni Firefox.'),tr('Si le corriges el título, el artista o el disco a una canción, se queda en tus listas y conserva sus reproducciones.')]],
  ['1.6.0',[tr('Música de otro servidor: Navidrome, otro compatible con Subsonic u otro Surco, en tu mismo estante.'),tr('Ventana propia también con Firefox.'),tr('Las listas muy largas abren más rápido.')]],
  ['1.5.0',[tr('Sugerencias para completar cada lista, en la computadora.')]],
  ['1.4.0',[tr('La barra de avance tiene la forma de la canción, y hay agujas de volumen, en la computadora.')]],

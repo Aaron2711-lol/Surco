@@ -18,6 +18,7 @@ const native=window.SurcoNative={onmessage:null,postMessage(txt){const m=JSON.pa
    for(const d in app.rules)if((d+'/').startsWith(path+'/'))delete app.rules[d];app.rules[path]=on;return send({n:m.n,data:{ok:true}})}
   fetch(m.path,{method:'POST',headers:{'Content-Type':'application/json','X-Surco':'1','X-Puente':'1'},body:JSON.stringify({...m.body,...a})}).then(r=>r.json()).then(data=>send({n:m.n,data}));return}
  if(m.v!==undefined)s.v=m.v;
+ if(m.op==='camino'){if(m.codec)Object.assign(app.way,app.paired);send({ev:'camino',sys:'Android',...app.way});return}
  if(m.op==='hola'){hi=true;state(s.cola?{cola:s.cola}:{});return}
  if(m.op==='abrir'){s.cola=m;s.i=m.i;s.suena=true;go(0)}
  else if(m.op==='cola'){s.cola=m;s.i=m.i}
@@ -46,6 +47,8 @@ const app=window.app={log:[],send,ops:o=>app.log.filter(m=>m.op===o),
  addons:{'/api/sync':{enabled:false,url:'',last:0,busy:false,error:''},'/api/listenbrainz':{enabled:false,user:'',waiting:0,busy:false,error:''}},
  /* lo que el usuario eligió en el selector de archivos de Android, por ruta de la API */
  answer:{},
+ /* por dónde sale el sonido, y lo que se sabe además cuando el usuario vincula sus audífonos */
+ way:{name:'Bocina',kind:'bocina',hz:48000},paired:{},
  /* textos que trae la app: lo que dicen, y cuáles leyó la página */
  texts:{},read:[]};
 const real=window.fetch;
