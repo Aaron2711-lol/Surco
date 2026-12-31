@@ -1,0 +1,42 @@
+# Temporal, solo en la rama «recorrido»: qué contesta cada sistema sobre su salida de audio.
+name: Salida de audio
+on:
+  push:
+    branches: [recorrido]
+permissions:
+  contents: read
+jobs:
+  salida:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Aparatos que hay
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -c "Get-Service Audiosrv,AudioEndpointBuilder | Format-Table Name,Status; Start-Service Audiosrv; Get-CimInstance Win32_SoundDevice | Format-List Name,Status; Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -Auto" || true
+          else system_profiler SPAudioDataType -json; fi
+      - name: Lo que contesta Surco
+        shell: bash
+        env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: "1" }
+        run: |
+          python - <<'P'
+          import platform, time, threading, traceback, surco
+          f = {"Windows": surco.out_windows, "Darwin": surco.out_mac}[platform.system()]
+          def one(n):
+              t = time.time()
+              try: print(n, "directo:", f(), round(time.time() - t, 2), "s", flush=True)
+              except Exception: traceback.print_exc()
+          one("principal")
+          for i in range(3):
+              h = threading.Thread(target=one, args=(f"hilo {i}",)); h.start(); h.join()
+          print("out_state:", surco.out_state())
+          P
